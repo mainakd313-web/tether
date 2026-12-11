@@ -10,6 +10,8 @@ The app does what a web page can't. It keeps the band connected in the backgroun
 
 It isn't on the App Store. You install it with SideStore, which is free and signs apps with your own Apple Account. An app signed this way stops opening after 7 days unless SideStore refreshes it, and SideStore can do that by itself.
 
+The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone](https://mainakd313-web.github.io/tether/iphone/)** and follow its three steps. They are the same as these:
+
 1. Install SideStore with [its guide](https://docs.sidestore.io). On iOS 27 you can instead do it on the iPhone alone with [siboot](https://github.com/FrizzleM/siboot), following the steps in its README. It's a good idea to use a separate, free Apple Account for SideStore.
 2. On the iPhone, open the [latest release](https://github.com/mainakd313-web/tether/releases/latest) in Safari and download **Tether.ipa**.
 3. In SideStore, tap **My Apps**, then **+**, and choose Tether.ipa from Downloads.

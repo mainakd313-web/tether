@@ -12,6 +12,7 @@ on:
       - js/**
       - fonts/**
       - icons/**
+      - iphone/**
       - tests/**
       - LICENSE
       - NOTICE.md
@@ -37,7 +38,7 @@ jobs:
       - name: Copy the app files
         run: |
           mkdir site
-          cp -r index.html manifest.webmanifest css js fonts icons LICENSE NOTICE.md site/
+          cp -r index.html manifest.webmanifest css js fonts icons iphone LICENSE NOTICE.md site/
           touch site/.nojekyll
 
       - name: Push to the gh-pages branch

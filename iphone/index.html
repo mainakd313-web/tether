@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Get Tether on your iPhone</title>
+<meta name="description" content="Install the free Tether app for the Samsung Galaxy Fit3 on an iPhone, in three steps.">
+<meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101419" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+/* The install steps for the Tether iPhone app, in the web app's grouped-list style. The step numbers,
+   set large in the steps green, carry the page: the content is a sequence and nothing else. */
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/archivo-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --paper: #eef1f5;
+  --surface: #ffffff;
+  --ink: #18202c;
+  --muted: #5d6777;
+  --accent: #1b9a69;
+  --focus: #2563eb;
+  --font: "Archivo", -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #101419; --surface: #1a1f27; --ink: #e9edf3; --muted: #9aa4b4; --accent: #2fbf86; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.5 var(--font); -webkit-text-size-adjust: 100%; }
+main { max-width: 34rem; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
+h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85%; margin: 8px 0 10px; }
+.lead { color: var(--muted); margin: 0 0 24px; }
+.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: step; }
+.step {
+  counter-increment: step;
+  display: grid; grid-template-columns: 2.4rem 1fr; column-gap: 10px;
+  background: var(--surface); border-radius: 18px; padding: 18px 18px 20px 14px;
+}
+.step::before {
+  content: counter(step);
+  font-size: 2.4375rem; line-height: 1; font-weight: 800; font-stretch: 75%; text-align: center;
+  color: var(--accent);
+}
+.step > div { min-width: 0; }
+.step h2 { font-size: 1.25rem; line-height: 1.25; font-weight: 700; margin: 4px 0 10px; }
+.step p { margin: 0 0 12px; }
+.step p:last-child { margin-bottom: 0; }
+.btn {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0 18px;
+  border: 0; border-radius: 999px; background: var(--ink); color: var(--paper);
+  font: 650 1rem/1 var(--font); text-decoration: none; cursor: pointer;
+}
+.btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+code {
+  display: block; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper);
+  font: 0.8125rem/1.45 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere;
+  -webkit-user-select: all; user-select: all;
+}
+.status { min-height: 1.2em; margin: 8px 0 12px !important; color: var(--muted); font-size: 0.8125rem; text-align: center; }
+.note { color: var(--muted); font-size: 0.8125rem; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+footer { margin: 22px 4px 0; color: var(--muted); font-size: 0.8125rem; }
+footer p { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Get Tether on your iPhone</h1>
+  <p class="lead">Free, and you only do it once. Use Wi-Fi and allow about 15 minutes.</p>
+
+  <ol class="steps">
+    <li class="step"><div>
+      <h2>Get two free apps</h2>
+      <div class="pair">
+        <a class="btn" href="https://apps.apple.com/app/id1543537943">a-Shell mini</a>
+        <a class="btn" href="https://apps.apple.com/app/id1441195209">WireGuard</a>
+      </div>
+    </div></li>
+
+    <li class="step"><div>
+      <h2>Install SideStore</h2>
+      <p>SideStore is what puts Tether on your iPhone. Copy this line, open a-Shell mini, paste it and press Return.</p>
+      <code id="line">curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
+      <button class="btn" id="copy" type="button">Copy the line</button>
+      <p class="status" id="copied" role="status"></p>
+      <p>siboot opens and walks you through the rest. When it asks for an Apple Account, use a spare one, not your main one.</p>
+      <p>When it's done, open Settings, then General, then VPN &amp; Device Management, and trust that account. Then, in SideStore's settings, turn on EMProxy (WireGuard) Server.</p>
+    </div></li>
+
+    <li class="step"><div>
+      <h2>Install Tether</h2>
+      <p>Turn on Loopback in WireGuard, then tap:</p>
+      <a class="btn" id="install" href="sidestore://install?url=https%3A%2F%2Fgithub.com%2Fmainakd313-web%2Ftether%2Freleases%2Flatest%2Fdownload%2FTether.ipa">Install Tether</a>
+      <p class="status" id="build" role="status"></p>
+      <p>Open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
+      <p class="note">If the Tether page is connected in Bluefy, disconnect it first. The band talks to one app at a time.</p>
+    </div></li>
+  </ol>
+
+  <footer>
+    <p>Once a week, turn on Loopback in WireGuard, open SideStore and tap Refresh All. Apps from a free Apple Account stop opening after 7 days without it.</p>
+    <p>Stuck on step 2? See <a href="https://github.com/FrizzleM/siboot">siboot's guide</a>. Tether is free software, not made by Samsung.</p>
+  </footer>
+</main>
+<script>
+const line = document.getElementById("line");
+const copied = document.getElementById("copied");
+document.getElementById("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(line.textContent.trim());
+    copied.textContent = "Copied. Now open a-Shell mini and paste it.";
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    copied.textContent = "Selected. Tap Copy in the menu.";
+  }
+});
+
+// Offer the install button only once a build of the app is published.
+const install = document.getElementById("install");
+const build = document.getElementById("build");
+fetch("https://api.github.com/repos/mainakd313-web/tether/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+  .then((r) => (r.ok ? r.json() : r.status === 404 ? {} : null))
+  .then((release) => {
+    if (!release) return;  // GitHub didn't answer: leave the button as it is
+    const ipa = (release.assets || []).find((a) => a.name === "Tether.ipa");
+    if (ipa) {
+      const day = new Date(release.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      build.textContent = `Build ${release.tag_name.replace(/^ios-/, "")}, from ${day}.`;
+    } else {
+      install.removeAttribute("href");
+      install.setAttribute("aria-disabled", "true");
+      build.textContent = "Not ready yet: the app is still being built. Check again soon.";
+    }
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>
