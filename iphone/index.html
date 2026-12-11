@@ -58,12 +58,14 @@ h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85
   font: 650 1rem/1 var(--font); text-decoration: none; cursor: pointer;
 }
 .btn:disabled { opacity: 0.4; cursor: default; }
+.btn.quiet { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--muted); font-weight: 600; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 code {
   display: block; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper);
   font: 0.8125rem/1.45 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere;
   -webkit-user-select: all; user-select: all;
 }
+[hidden] { display: none !important; }  /* code's display: block would otherwise show the hidden link */
 .status { min-height: 1.2em; margin: 8px 0 12px !important; color: var(--muted); font-size: 0.8125rem; text-align: center; }
 .note { color: var(--muted); font-size: 0.8125rem; }
 a { color: inherit; }
@@ -89,22 +91,24 @@ footer p { margin: 0 0 8px; }
     <li class="step"><div>
       <h2>Start siboot</h2>
       <p>siboot is a free tool that installs Tether for you. Copy this line, open a-Shell mini, paste it and press Return.</p>
-      <code id="line">curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
+      <!-- a-Shell runs a typed line without a shell, so the two commands go through sh -c. -->
+      <code id="line">sh -c 'printf %s https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa | pbcopy; curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh'</code>
       <button class="btn" id="copy-line" type="button">Copy the line</button>
       <p class="status" id="line-status" role="status"></p>
-      <p>siboot opens in a-Shell mini and shows what to turn on, such as Loopback in WireGuard. Follow its buttons.</p>
+      <p>The line starts siboot and copies Tether's link for the next step. siboot then shows what to turn on, such as Loopback in WireGuard. Follow its buttons.</p>
+      <p class="note">Tether's link doesn't go in a-Shell mini's text screen, which only takes commands. It goes in siboot's page, in step 3.</p>
     </div></li>
 
     <li class="step"><div>
       <h2>Install Tether</h2>
-      <code id="link">https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
-      <button class="btn" id="copy-link" type="button">Copy Tether's link</button>
-      <p class="status" id="link-status" role="status"></p>
-      <p>In siboot, on the Install tab, choose Custom .ipa, paste the link and tap Install.</p>
+      <p>In siboot, under Install, tap the app's name and choose Custom .ipa. Tap the box that says Paste a download link, paste, and tap Get. Then tap Install.</p>
       <p>The first time, siboot has you pair it with a code in Settings and sign in with an Apple Account. A spare account is safest. Then trust that account in Settings, under General, then VPN &amp; Device Management.</p>
-      <p class="note">If you're asked to turn on Developer Mode, the iPhone restarts. Then open a-Shell mini, type siboot, press Return and carry on.</p>
+      <p class="note">If siboot closes, or the iPhone restarts for Developer Mode, open a-Shell mini, type siboot and press Return.</p>
       <p>Last, open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
       <p class="note">If the Tether page is connected in Bluefy, disconnect it first. The band talks to one app at a time.</p>
+      <code id="link" hidden>https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
+      <button class="btn quiet" id="copy-link" type="button">Nothing to paste? Copy Tether's link</button>
+      <p class="status" id="link-status" role="status"></p>
     </div></li>
   </ol>
 
@@ -119,6 +123,7 @@ async function copyFrom(source, status, copiedText) {
     await navigator.clipboard.writeText(source.textContent.trim());
     status.textContent = copiedText;
   } catch {
+    source.hidden = false;  // the link's text shows only when it has to be copied by hand
     const range = document.createRange();
     range.selectNodeContents(source);
     getSelection().removeAllRanges();
@@ -136,7 +141,7 @@ const link = document.getElementById("link");
 const linkStatus = document.getElementById("link-status");
 const copyLink = document.getElementById("copy-link");
 copyLink.addEventListener("click", () =>
-  copyFrom(link, linkStatus, "Copied. Now paste it in siboot."));
+  copyFrom(link, linkStatus, "Copied. Go back to a-Shell mini and paste it in siboot's box."));
 
 // Say which build the link gets, and hold the button back until a build is published.
 fetch("https://api.github.com/repos/mainakd313-web/tether/releases/latest", { headers: { Accept: "application/vnd.github+json" } })

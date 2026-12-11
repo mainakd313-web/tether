@@ -14,7 +14,7 @@ The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone]
 
 1. Install a-Shell mini and WireGuard from the App Store.
 2. Start siboot: paste the install line from [its README](https://github.com/FrizzleM/siboot#how-to-use-it) into a-Shell mini and press Return. siboot shows what to turn on, such as Loopback in WireGuard.
-3. On siboot's Install tab, choose **Custom .ipa**, paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` and tap **Install**. The first time, siboot pairs with the iPhone and asks for an Apple Account. A separate, free one is a good idea. Then trust that account in Settings, under General, then VPN & Device Management.
+3. In siboot, under **Install**, tap the app's name and choose **Custom .ipa**. Paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**. The link goes in siboot's page, not in a-Shell's text screen, which only takes commands. (The setup page's line copies the link for you before it starts siboot.) The first time, siboot pairs with the iPhone and asks for an Apple Account. A separate, free one is a good idea. Then trust that account in Settings, under General, then VPN & Device Management.
 4. If the Tether web page is open in Bluefy, close it. The band talks to one app at a time.
 5. Open Tether, tap **Search for my band** and choose your band.
 6. Under **Messages on your band**, tap **Set up** and follow the steps. They create a Shortcuts automation that passes each text to the band.
