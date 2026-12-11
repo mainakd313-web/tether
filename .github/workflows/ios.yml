@@ -119,7 +119,12 @@ jobs:
           tail -c 3000000 "$RUNNER_TEMP/build.log" > "$out/build.log"
           cp "$RUNNER_TEMP/checks.log" "$out/checks.log"
           cd "$out"
+          # GitHub refuses empty files ("Bad Content-Length"), and errors.txt is empty after a clean build.
+          [ -s errors.txt ] || echo "No errors." > errors.txt
+          for f in checks.log build.log; do [ -s "$f" ] || echo "(This step didn't run.)" > "$f"; done
           gh release view build-log -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create build-log -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
               --title "Build log" --notes "Logs from the latest iPhone app build, for fixing build problems."
-          gh release upload build-log status.txt errors.txt checks.log build.log -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload build-log errors.txt checks.log build.log -R "$GITHUB_REPOSITORY" --clobber
+          # Last, so a new status.txt means the other logs above are from the same build.
+          gh release upload build-log status.txt -R "$GITHUB_REPOSITORY" --clobber
