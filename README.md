@@ -1,10 +1,25 @@
 # Tether
 
-A free web page that connects a Samsung Galaxy Fit3 to an iPhone (or a computer) without Samsung's Galaxy Wearable app.
+Free software that connects a Samsung Galaxy Fit3 to an iPhone without Samsung's Galaxy Wearable app. It comes as an iPhone app and as a web page.
 
-It reads steps, heart rate, sleep, blood oxygen and stress from the band. It also sets the band's time and language, sends a note to the band, rings the band so you can find it, and switches watch faces. Your data stays in the browser on your own device. Nothing is uploaded.
+It reads steps, heart rate, sleep, blood oxygen and stress from the band. It also sets the band's time and language and rings the band so you can find it. The web page also sends notes to the band and switches watch faces. Your data stays on your own device. Nothing is uploaded.
 
-## Using it on an iPhone
+## The iPhone app
+
+The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts and iMessages on the band, and rings the band for calls.
+
+It isn't on the App Store. You install it with SideStore, which is free and signs apps with your own Apple Account. An app signed this way stops opening after 7 days unless SideStore refreshes it, and SideStore can do that by itself.
+
+1. Install SideStore with [its guide](https://docs.sidestore.io). On iOS 27 you can instead do it on the iPhone alone with [siboot](https://github.com/FrizzleM/siboot), following the steps in its README. It's a good idea to use a separate, free Apple Account for SideStore.
+2. On the iPhone, open the [latest release](https://github.com/mainakd313-web/tether/releases/latest) in Safari and download **Tether.ipa**.
+3. In SideStore, tap **My Apps**, then **+**, and choose Tether.ipa from Downloads.
+4. If the Tether web page is open in Bluefy, close it. The band talks to one app at a time.
+5. Open Tether, tap **Search for my band** and choose your band.
+6. Under **Messages on your band**, tap **Set up** and follow the steps. They create a Shortcuts automation that passes each text to the band.
+
+To update, download the newest Tether.ipa and add it in SideStore the same way. Your data stays.
+
+## The web page on an iPhone
 
 Safari can't use Bluetooth, so open the page in **Bluefy**, a free browser from the App Store.
 
@@ -23,12 +38,11 @@ The band talks to one device at a time. When you switch from a computer back to 
 
 ## What it can't do
 
-These need Samsung's app or iPhone system access that no web page has:
+The web page only works while it's open, and it can't show the iPhone's messages or calls on the band. The iPhone app does both, within what iOS allows:
 
-- Show iPhone messages, calls or app notifications on the band
-- Sync in the background, or while the page is closed
-- Write to Apple Health
-- Update the band's firmware
+- iOS doesn't let an app read other apps' notifications, so WhatsApp and similar apps don't reach the band. On iOS 27, a Shortcuts automation with the Notification trigger may pass them to Tether.
+- iOS doesn't tell apps who is calling, so the band shows "Incoming call". Calls only reach the band while Tether is running.
+- Neither the app nor the web page can write to Apple Health or update the band's firmware.
 
 ## Try it without a band
 
@@ -55,6 +69,12 @@ npm test
 Any static host works, because Tether is plain HTML, CSS and JavaScript. It must be served over `https://`, which Bluefy requires. GitHub Pages and Cloudflare Pages are both free and provide https.
 
 Publish these files and folders: `index.html`, `manifest.webmanifest`, `css/`, `js/`, `fonts/`, `icons/`, `LICENSE`, `NOTICE.md`. The `tools/` and `tests/` folders are only for development.
+
+## Build the iPhone app
+
+GitHub Actions builds the app on every change to `ios/` and publishes an unsigned `Tether.ipa` as a release ([.github/workflows/ios.yml](.github/workflows/ios.yml)). Each build first runs the protocol checks in `ios/Fit3Kit`.
+
+On a Mac with Xcode, `brew install xcodegen`, then run `xcodegen generate` in `ios/` and open `Tether.xcodeproj`. Run the protocol checks with `swift run Fit3KitChecks` in `ios/Fit3Kit`.
 
 ## License
 
