@@ -57,7 +57,7 @@ h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85
   border: 0; border-radius: 999px; background: var(--ink); color: var(--paper);
   font: 650 1rem/1 var(--font); text-decoration: none; cursor: pointer;
 }
-.btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.btn:disabled { opacity: 0.4; cursor: default; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 code {
   display: block; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper);
@@ -87,49 +87,58 @@ footer p { margin: 0 0 8px; }
     </div></li>
 
     <li class="step"><div>
-      <h2>Install SideStore</h2>
-      <p>SideStore is what puts Tether on your iPhone. Copy this line, open a-Shell mini, paste it and press Return.</p>
+      <h2>Start siboot</h2>
+      <p>siboot is a free tool that installs Tether for you. Copy this line, open a-Shell mini, paste it and press Return.</p>
       <code id="line">curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
-      <button class="btn" id="copy" type="button">Copy the line</button>
-      <p class="status" id="copied" role="status"></p>
-      <p>siboot opens and walks you through the rest. When it asks for an Apple Account, use a spare one, not your main one.</p>
-      <p>When it's done, open Settings, then General, then VPN &amp; Device Management, and trust that account. Then, in SideStore's settings, turn on EMProxy (WireGuard) Server.</p>
+      <button class="btn" id="copy-line" type="button">Copy the line</button>
+      <p class="status" id="line-status" role="status"></p>
+      <p>siboot opens in a-Shell mini and shows what to turn on, such as Loopback in WireGuard. Follow its buttons.</p>
     </div></li>
 
     <li class="step"><div>
       <h2>Install Tether</h2>
-      <p>Turn on Loopback in WireGuard, then tap:</p>
-      <a class="btn" id="install" href="sidestore://install?url=https%3A%2F%2Fgithub.com%2Fmainakd313-web%2Ftether%2Freleases%2Flatest%2Fdownload%2FTether.ipa">Install Tether</a>
-      <p class="status" id="build" role="status"></p>
-      <p>Open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
+      <code id="link">https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
+      <button class="btn" id="copy-link" type="button">Copy Tether's link</button>
+      <p class="status" id="link-status" role="status"></p>
+      <p>In siboot, on the Install tab, choose Custom .ipa, paste the link and tap Install.</p>
+      <p>The first time, siboot has you pair it with a code in Settings and sign in with an Apple Account. A spare account is safest. Then trust that account in Settings, under General, then VPN &amp; Device Management.</p>
+      <p class="note">If you're asked to turn on Developer Mode, the iPhone restarts. Then open a-Shell mini, type siboot, press Return and carry on.</p>
+      <p>Last, open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
       <p class="note">If the Tether page is connected in Bluefy, disconnect it first. The band talks to one app at a time.</p>
     </div></li>
   </ol>
 
   <footer>
-    <p>Once a week, turn on Loopback in WireGuard, open SideStore and tap Refresh All. Apps from a free Apple Account stop opening after 7 days without it.</p>
-    <p>Stuck on step 2? See <a href="https://github.com/FrizzleM/siboot">siboot's guide</a>. Tether is free software, not made by Samsung.</p>
+    <p>Once a week, turn on Loopback in WireGuard, open a-Shell mini, type siboot and tap Refresh all under My apps. Apps from a free Apple Account stop opening after 7 days without it.</p>
+    <p>Stuck? See <a href="https://github.com/FrizzleM/siboot">siboot's guide</a>. Tether is free software, not made by Samsung.</p>
   </footer>
 </main>
 <script>
-const line = document.getElementById("line");
-const copied = document.getElementById("copied");
-document.getElementById("copy").addEventListener("click", async () => {
+async function copyFrom(source, status, copiedText) {
   try {
-    await navigator.clipboard.writeText(line.textContent.trim());
-    copied.textContent = "Copied. Now open a-Shell mini and paste it.";
+    await navigator.clipboard.writeText(source.textContent.trim());
+    status.textContent = copiedText;
   } catch {
     const range = document.createRange();
-    range.selectNodeContents(line);
+    range.selectNodeContents(source);
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    copied.textContent = "Selected. Tap Copy in the menu.";
+    status.textContent = "Selected. Tap Copy in the menu.";
   }
-});
+}
 
-// Offer the install button only once a build of the app is published.
-const install = document.getElementById("install");
-const build = document.getElementById("build");
+const line = document.getElementById("line");
+const lineStatus = document.getElementById("line-status");
+document.getElementById("copy-line").addEventListener("click", () =>
+  copyFrom(line, lineStatus, "Copied. Now open a-Shell mini and paste it."));
+
+const link = document.getElementById("link");
+const linkStatus = document.getElementById("link-status");
+const copyLink = document.getElementById("copy-link");
+copyLink.addEventListener("click", () =>
+  copyFrom(link, linkStatus, "Copied. Now paste it in siboot."));
+
+// Say which build the link gets, and hold the button back until a build is published.
 fetch("https://api.github.com/repos/mainakd313-web/tether/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
   .then((r) => (r.ok ? r.json() : r.status === 404 ? {} : null))
   .then((release) => {
@@ -137,11 +146,10 @@ fetch("https://api.github.com/repos/mainakd313-web/tether/releases/latest", { he
     const ipa = (release.assets || []).find((a) => a.name === "Tether.ipa");
     if (ipa) {
       const day = new Date(release.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-      build.textContent = `Build ${release.tag_name.replace(/^ios-/, "")}, from ${day}.`;
+      linkStatus.textContent = `Build ${release.tag_name.replace(/^ios-/, "")}, from ${day}.`;
     } else {
-      install.removeAttribute("href");
-      install.setAttribute("aria-disabled", "true");
-      build.textContent = "Not ready yet: the app is still being built. Check again soon.";
+      copyLink.disabled = true;
+      linkStatus.textContent = "Not ready yet: the app is still being built. Check again soon.";
     }
   })
   .catch(() => {});

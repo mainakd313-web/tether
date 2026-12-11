@@ -8,18 +8,20 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band. It als
 
 The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts and iMessages on the band, and rings the band for calls.
 
-It isn't on the App Store. You install it with SideStore, which is free and signs apps with your own Apple Account. An app signed this way stops opening after 7 days unless SideStore refreshes it, and SideStore can do that by itself.
+It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot.
 
 The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone](https://mainakd313-web.github.io/tether/iphone/)** and follow its three steps. They are the same as these:
 
-1. Install SideStore with [its guide](https://docs.sidestore.io). On iOS 27 you can instead do it on the iPhone alone with [siboot](https://github.com/FrizzleM/siboot), following the steps in its README. It's a good idea to use a separate, free Apple Account for SideStore.
-2. On the iPhone, open the [latest release](https://github.com/mainakd313-web/tether/releases/latest) in Safari and download **Tether.ipa**.
-3. In SideStore, tap **My Apps**, then **+**, and choose Tether.ipa from Downloads.
+1. Install a-Shell mini and WireGuard from the App Store.
+2. Start siboot: paste the install line from [its README](https://github.com/FrizzleM/siboot#how-to-use-it) into a-Shell mini and press Return. siboot shows what to turn on, such as Loopback in WireGuard.
+3. On siboot's Install tab, choose **Custom .ipa**, paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` and tap **Install**. The first time, siboot pairs with the iPhone and asks for an Apple Account. A separate, free one is a good idea. Then trust that account in Settings, under General, then VPN & Device Management.
 4. If the Tether web page is open in Bluefy, close it. The band talks to one app at a time.
 5. Open Tether, tap **Search for my band** and choose your band.
 6. Under **Messages on your band**, tap **Set up** and follow the steps. They create a Shortcuts automation that passes each text to the band.
 
-To update, download the newest Tether.ipa and add it in SideStore the same way. Your data stays.
+Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. To update Tether, install it from the same link again. Your data stays.
+
+If you already use SideStore, download Tether.ipa from the [latest release](https://github.com/mainakd313-web/tether/releases/latest) and add it in SideStore under **My Apps** with **+**.
 
 ## The web page on an iPhone
 

@@ -87,7 +87,7 @@ jobs:
           gh release create "ios-${{ github.run_number }}" Tether.ipa \
             --target "$GITHUB_SHA" --latest \
             --title "Tether for iPhone, build ${{ github.run_number }}" \
-            --notes "To install or update: on the iPhone, download Tether.ipa from this page. Then open SideStore, tap My Apps, tap +, and choose Tether.ipa in Downloads."
+            --notes "To install or update on iOS 27: in siboot, on the Install tab, choose Custom .ipa and paste https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa. All the steps: https://mainakd313-web.github.io/tether/iphone/. With SideStore: download Tether.ipa from this page, then in SideStore tap My Apps, tap +, and choose it in Downloads."
           # Keep the three newest builds.
           gh release list --limit 100 --json tagName --jq '.[].tagName' | { grep '^ios-' || true; } | tail -n +4 |
             while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
