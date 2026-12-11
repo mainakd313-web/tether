@@ -10,7 +10,8 @@ public final class HealthSync {
         public var steps = 0
         public var readings = 0
         public var stages = 0
-        public var total: Int { steps + readings + stages }
+        public var details = 0
+        public var total: Int { steps + readings + stages + details }
     }
 
     /// Seconds without anything from the band before a running sync gives up.
@@ -97,7 +98,8 @@ public final class HealthSync {
     }
 
     public var summary: String {
-        "saved \(saved.steps) step minutes, \(saved.readings) readings, \(saved.stages) sleep stages" +
+        "saved \(saved.steps) step minutes, \(saved.readings) readings, \(saved.stages) sleep stages, " +
+            "\(saved.details) nights of sleep detail" +
             (unread > 0 ? "; \(unread) batch(es) left on the band unread" : "")
     }
 
@@ -148,6 +150,16 @@ public final class HealthSync {
                 changed = store.addSleepStages(stages, now: now) || changed
                 saved.stages += stages.count
                 log("saved \(stages.count) sleep stages")
+            }
+            if type == HealthCodec.DataType.sleepDetail {
+                // Sent once per night and gone from the band once confirmed: keep it as it came.
+                let info = HealthCodec.parseSleepDetail(payload)?.first
+                if store.addSleepDetail(payload, info: info, now: now) {
+                    read = true
+                    saved.details += 1
+                    let night = info?.sleepId.map { ", night " + String($0.prefix(12)) } ?? ""
+                    log("kept a night's sleep detail (\(payload.count) bytes\(night))")
+                }
             }
             if !read, let name = HealthCodec.DataType.name(type) {
                 // A kind of data we store but could not read: leave it on the band instead of losing it.

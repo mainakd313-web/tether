@@ -305,7 +305,7 @@ do {
     store.addVitals([VitalRecord(type: 10, start: nowMs - 60_000, end: nowMs - 30_000, value: 72, min: 60, max: 95)], now: now)
     check(store.heartRate?.value == 72 && store.heartRate?.min == 60, "store keeps latest heart rate")
     store.addVitals([VitalRecord(type: 10, start: nowMs - 99_999_999, end: nowMs - 99_999_999, value: 140)], now: now)
-    check(store.heartRate?.value == 72, "store ignores stale heart rate")
+    check(store.heartRate?.value == 72, "store keeps the newer heart rate over an older one")
     store.addVitals([VitalRecord(type: 10, start: nowMs - 1000, end: nil, value: 300)], now: now)
     check(store.heartRate?.value == 72, "store ignores impossible heart rate")
 
@@ -434,6 +434,159 @@ do { // a band that never answers
     check(sync.syncing && busy, "sync running while waiting")
     clock.advance(HealthSync.quietTimeout + 1)
     check(!sync.syncing && !busy && status == "The band didn't send its data. Tap Sync to try again.", "quiet band times out: \(status)")
+}
+
+// --- Readings measured weeks ago (the real band held only hand-measured stress and SpO2) -----
+do {
+    let store = HealthStore(fileURL: nil)
+    let now = Date(timeIntervalSince1970: 1_797_000_000)
+    let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+    let day: Int64 = 86_400_000
+    store.addVitals([VitalRecord(type: 19, start: nowMs - 20 * day, end: nil, value: 17),
+                     VitalRecord(type: 112, start: nowMs - 20 * day, end: nil, value: 99)], now: now)
+    check(store.stress?.value == 17 && store.spo2?.value == 99, "20-day-old stress and blood oxygen are shown")
+    store.addVitals([VitalRecord(type: 19, start: nowMs - 30 * day, end: nil, value: 80)], now: now)
+    check(store.stress?.value == 17, "an older reading doesn't replace a newer one")
+    store.addVitals([VitalRecord(type: 112, start: nowMs + day, end: nil, value: 90),
+                     VitalRecord(type: 112, start: nowMs - 200 * day, end: nil, value: 91)], now: now)
+    check(store.spo2?.value == 99, "future and 200-day-old readings are ignored")
+}
+
+// --- Sleep detail (type 139): kept byte for byte, and confirmed only once stored ----------------
+let detailNight = [UInt8](repeating: 0xab, count: 16)
+let detailUuid = [UInt8](repeating: 0xcd, count: 16)
+let detailAt = ms("2026-12-11T01:30:00Z")
+func sleepDetailPayload() -> [UInt8] {  // synthetic: the layout of a real record, made-up values
+    let blob = (0..<84).map { UInt8($0) }
+    let fields: [[UInt8]] = [[117], detailUuid, [5], bandSeconds(detailAt), [151], le4(1), [153], le4(2),
+                             [83], detailNight, [173], le4(blob.count), blob]
+    let body = Array(fields.joined())
+    let header: [UInt8] = [0x82, 3, 0xe0, 0x10, 0x00, 139, 0]
+    return header + le4(body.count) + body
+}
+do {
+    let payload = sleepDetailPayload()
+    let info = HealthCodec.parseSleepDetail(payload)?.first
+    check(info?.uuid == detailUuid.hex && info?.sleepId == detailNight.hex && info?.at == detailAt &&
+          info?.bytes == payload.count - 11, "sleep detail record read")
+    check(HealthCodec.parseSleepDetail(Array(payload.dropLast())) == nil, "truncated sleep detail rejected")
+    check(HealthCodec.replyFor(payload).reply == [0x42, 2, 0xe0, 0x10, 0x00, 4, 2, 1, 1], "sleep detail ack bytes")
+
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tether-detail-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = HealthStore(fileURL: dir.appendingPathComponent("health.json"))
+    check(store.addSleepDetail(payload, info: info, now: Date()), "sleep detail stored")
+    check(store.sleepDetail(detailUuid.hex) == payload, "sleep detail kept byte for byte")
+    for i in 0..<40 {
+        store.addSleepDetail([UInt8(i)], info: SleepDetailInfo(uuid: "n\(i)", sleepId: nil, at: Int64(i) * 1000, bytes: 1),
+                             now: Date())
+    }
+    check(store.sleepDetailCount == 30 && store.sleepDetail(detailUuid.hex) != nil, "sleep detail capped at the newest 30 nights")
+    let broken = HealthStore(fileURL: dir.appendingPathComponent("missing/health.json"))
+    check(!broken.addSleepDetail(payload, info: info, now: Date()), "a failed sleep detail save is reported")
+
+    // Through the sync: confirmed after it was stored, and not confirmed when it couldn't be.
+    let clock = FakeClock(Date(timeIntervalSince1970: 1_797_000_000))
+    var sent: [[UInt8]] = []
+    let fresh = HealthStore(fileURL: dir.appendingPathComponent("health2.json"))
+    let sync = HealthSync(store: fresh, clock: { clock.now }, schedule: { clock.schedule($0, $1) },
+                          send: { sent.append($0) }, log: { _ in })
+    try? FileManager.default.removeItem(at: dir.appendingPathComponent("sleepdetail.json"))
+    sync.handle(payload)
+    check(sent.contains([0x42, 2, 0xe0, 0x10, 0x00, 4, 2, 1, 1]) && fresh.sleepDetailCount == 1,
+          "sleep detail confirmed after it was stored")
+    var sentBroken: [[UInt8]] = []
+    let syncBroken = HealthSync(store: broken, clock: { clock.now }, schedule: { clock.schedule($0, $1) },
+                                send: { sentBroken.append($0) }, log: { _ in })
+    syncBroken.handle(payload)
+    check(!sentBroken.contains { $0.first == 0x42 }, "sleep detail not confirmed when it can't be stored")
+}
+
+// --- Nights brought over from the web app ----------------------------------------------------------
+do {
+    let store = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "Asia/Kolkata"))
+    let now = Date(timeIntervalSince1970: 1_797_000_000)
+    let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+    let hr: Int64 = 3_600_000
+    let n1 = (start: nowMs - 30 * hr, end: nowMs - 23 * hr)
+    let n2 = (start: nowMs - 8 * hr, end: nowMs - hr)
+    check(store.importSleep([n1, n2], now: now) == 2, "two nights imported")
+    check(store.importSleep([n1, (start: n2.start + hr, end: n2.end)], now: now) == 0, "duplicates and overlaps skipped")
+    check(store.importSleep([(start: nowMs - 40 * 24 * hr, end: nowMs - 40 * 24 * hr + 7 * hr), (start: nowMs, end: nowMs - hr)],
+                            now: now) == 0, "old and broken nights skipped")
+    check(store.latestSleep()?.minutes == 420, "imported night shows 7 h (got \(store.latestSleep()?.minutes ?? -1))")
+}
+
+// --- A whole band session on a fake clock: handshake, setup, battery, notes, calls ------------------
+do {
+    let clock = FakeClock(Date(timeIntervalSince1970: 1_797_000_000))
+    var written: [[UInt8]] = []
+    let session = BandSession(store: HealthStore(fileURL: nil), clock: { clock.now }, schedule: { clock.schedule($0, $1) },
+                              write: { written.append($0) }, log: { _ in },
+                              settings: { .init(languageTag: "en-IN", hour24: false, timeZone: TimeZone(identifier: "Asia/Kolkata")!) })
+    var phases: [BandSession.Phase] = []
+    session.onPhase = { phases.append($0) }
+    /// What the phone sent, reassembled from the frames it wrote.
+    func sentMessages() -> [(service: Int, message: [UInt8])] {
+        let asm = SapReassembler()
+        return written.compactMap { frame in (try? SapCodec.decodeFrame(frame)).flatMap { asm.push($0) } }
+    }
+    func fromBand(_ service: Int, _ message: [UInt8]) {
+        for frame in try! SapCodec.encodeMessage(service: service, message: message, transportMtu: 500) { session.receive(frame) }
+    }
+
+    var capability = [UInt8](repeating: 0, count: 105)
+    capability[0] = 104; capability[1] = 0x14; capability[0x2c] = 1; capability[0x2d] = 0xf4
+    session.receive(capability)
+    check(written.first?.count == 105 && written.first?[1] == 0x15, "session answers the handshake")
+    check(session.transportMtu == 500 && session.phase == .setup, "session in setup after the handshake")
+    clock.advance(0.7)
+    check(sentMessages().contains { $0.service == 1 && $0.message == SapCodec.watchInfoRequest }, "setup asks for watch info")
+    check(sentMessages().contains { $0.service == 7 && $0.message == [0x0d] }, "notification icon capability asked")
+    fromBand(1, [0x41] + Array("..R390XXU0AZE2..".utf8))
+    check(session.firmware == "R390XXU0AZE2", "firmware read")
+    check(sentMessages().last.map { $0.service == 1 && $0.message == OobeCodec.deviceStatusRequest } == true, "setup step 2")
+    fromBand(1, [0x42, 1, 0])
+    check(sentMessages().last?.message.first == 0x83, "setup step 3 sends the time")
+    fromBand(1, [0x43])
+    check(sentMessages().last?.message == OobeCodec.userAgreementRequest, "setup step 4")
+    fromBand(1, [0x44])
+    check(session.phase == .ready && phases == [.setup, .ready], "session ready after setup")
+    clock.advance(1.6)
+    check(sentMessages().contains { $0.service == 11 && $0.message == [0x02] }, "battery asked")
+    check(sentMessages().contains { $0.service == 10 && $0.message == [0x34] }, "health sync started")
+    fromBand(11, [0x42, 5, 77, 6, 0])
+    check(session.battery == .init(percent: 77, charging: false), "battery read")
+
+    var results: [(Int32, Bool?)] = []
+    session.onNoteResult = { results.append(($0, $1)) }
+    let seq = session.sendNotification(title: "Mum", text: "Call me", app: .messages)
+    check(seq != nil && sentMessages().last?.service == 7 && sentMessages().last?.message.first == 0x80, "notification sent")
+    if let seq { fromBand(7, [0x40, 1] + SAMessage.le(UInt32(bitPattern: seq)) + [11, 1]) }
+    check(results.count == 1 && results.first?.0 == seq && results.first?.1 == true, "band confirmed the notification")
+    let seq2 = session.sendNotification(title: "A", text: "B", app: .messages)
+    clock.advance(6.5)
+    check(results.count == 2 && results.last?.0 == seq2 && results.last?.1 == nil, "unanswered notification reported")
+
+    var stopped = ""
+    session.onRingingStopped = { stopped = $0 }
+    check(session.ring(name: "Incoming call"), "band rings")
+    check(sentMessages().suffix(3).map { $0.message.first } == [0x08, 0x82, 0x03], "enable, contact, ringing")
+    fromBand(3, [0x05])
+    check(!session.ringing && stopped == "band" && sentMessages().last?.message == [0x03, 0x00], "reject on the band stops ringing")
+    session.ring(name: "Incoming call")
+    session.callEnded(missed: true, name: "Missed call")
+    clock.advance(2.5)
+    check(sentMessages().last?.message.first == 0x86, "missed call shown")
+
+    session.sendNotification(title: "x", text: "y", app: .messages)
+    let resultsBefore = results.count
+    session.reset()
+    clock.advance(10)
+    check(results.count == resultsBefore, "a new link drops the old link's timers")
+    check(session.phase == .waiting && session.sendNotification(title: "x", text: "y", app: .messages) == nil,
+          "after a reset the session waits for a new handshake")
 }
 
 print("\(passed) passed, \(failures) failed")

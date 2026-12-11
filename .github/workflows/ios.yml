@@ -1,0 +1,119 @@
+# Builds the Tether iPhone app on a free GitHub Mac and publishes an unsigned Tether.ipa as a release.
+# SideStore signs it on the iPhone. The newest app is always at releases/latest/download/Tether.ipa.
+# Every run, passed or failed, also refreshes the "build-log" release with its logs, which anyone can
+# read without signing in.
+name: iPhone app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ios/**
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show the tool versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      # Runs even when it fails, so one run reports both these checks and the app build.
+      - name: Check the band protocol code
+        id: checks
+        continue-on-error: true
+        working-directory: ios/Fit3Kit
+        shell: bash
+        run: swift run Fit3KitChecks 2>&1 | tee "$RUNNER_TEMP/checks.log"
+
+      - name: Make the Xcode project
+        id: project
+        working-directory: ios
+        shell: bash
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build the app
+        id: build
+        working-directory: ios
+        shell: bash
+        run: |
+          xcodebuild build \
+            -project Tether.xcodeproj -scheme Tether -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Package Tether.ipa
+        id: package
+        shell: bash
+        run: |
+          app="ios/build/Build/Products/Release-iphoneos/Tether.app"
+          test -d "$app"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Tether.ipa" Payload)
+          ls -l Tether.ipa
+
+      - name: Publish the app
+        id: publish
+        if: steps.checks.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ios-${{ github.run_number }}" Tether.ipa \
+            --target "$GITHUB_SHA" --latest \
+            --title "Tether for iPhone, build ${{ github.run_number }}" \
+            --notes "To install or update: on the iPhone, download Tether.ipa from this page. Then open SideStore, tap My Apps, tap +, and choose Tether.ipa in Downloads."
+          # Keep the three newest builds.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | { grep '^ios-' || true; } | tail -n +4 |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+
+      - name: Fail when the protocol checks failed
+        if: steps.checks.outcome == 'failure'
+        run: exit 1
+
+      - name: Publish the build log
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/checks.log"
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "build: ${{ github.run_number }}"
+            echo "result: ${{ job.status }}"
+            echo "checks: ${{ steps.checks.outcome }}"
+            echo "project: ${{ steps.project.outcome }}"
+            echo "app: ${{ steps.build.outcome }}"
+            echo "package: ${{ steps.package.outcome }}"
+            echo "release: ${{ steps.publish.outcome }}"
+          } > "$out/status.txt"
+          { grep -E -A 3 "error:|BUILD FAILED" "$RUNNER_TEMP/build.log" || true; } | awk '!seen[$0]++' | head -n 600 > "$out/errors.txt" || true
+          tail -c 3000000 "$RUNNER_TEMP/build.log" > "$out/build.log"
+          cp "$RUNNER_TEMP/checks.log" "$out/checks.log"
+          cd "$out"
+          gh release view build-log -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create build-log -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "Build log" --notes "Logs from the latest iPhone app build, for fixing build problems."
+          gh release upload build-log status.txt errors.txt checks.log build.log -R "$GITHUB_REPOSITORY" --clobber

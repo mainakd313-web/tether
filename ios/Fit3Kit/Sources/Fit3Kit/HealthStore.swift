@@ -114,11 +114,26 @@ public final class HealthStore {
     static let day: Int64 = 86_400_000
     static let keepBinsDays: Int64 = 14   // raw one-minute bins, needed to de-duplicate replays
     static let keepDays: Int64 = 120      // folded day totals
+    /// Stress and blood oxygen exist only when they're measured, so the latest one may be weeks old.
+    static let keepReadingDays: Int64 = 120
+    static let keepDetailNights = 30      // raw sleep sensor data, about 20 KB a night
+    static let maxImportNights = 31
+
+    /// A night's raw sleep sensor data (type 139), base64, kept in its own file.
+    struct DetailEntry: Codable, Equatable {
+        var sleepId: String?
+        var at: Int64
+        var data: String
+    }
 
     public let fileURL: URL?
     /// Day boundaries follow this time zone; nil means the phone's current one.
     public var timeZone: TimeZone?
     private(set) var data: Snapshot
+    /// Sleep detail when there is no file (previews and checks).
+    private var memoryDetails: [String: DetailEntry] = [:]
+    /// Where sleep detail goes: next to the main file.
+    var detailURL: URL? { fileURL?.deletingLastPathComponent().appendingPathComponent("sleepdetail.json") }
 
     public init(fileURL: URL?, timeZone: TimeZone? = nil) {
         self.fileURL = fileURL
@@ -152,7 +167,9 @@ public final class HealthStore {
 
     public func clear() {
         data = Snapshot()
+        memoryDetails = [:]
         if let url = fileURL { try? FileManager.default.removeItem(at: url) }
+        if let url = detailURL { try? FileManager.default.removeItem(at: url) }
     }
 
     public var isEmpty: Bool {
@@ -303,7 +320,9 @@ public final class HealthStore {
 
     // MARK: Heart rate, stress, SpO2, sleep
 
-    /// Merges heart rate, stress, SpO2 and sleep records with the same rules as Fit3-App.
+    /// Merges heart rate, stress, SpO2 and sleep records, keeping the newest reading of each.
+    /// Unlike Fit3-App, readings older than a day count: a real Fit3 held only six stress and
+    /// blood oxygen readings, all measured by hand weeks earlier, and a 24-hour cut hid them all.
     @discardableResult
     public func addVitals(_ samples: [VitalRecord], now: Date) -> Bool {
         let nowMs = Self.ms(now)
@@ -314,7 +333,7 @@ public final class HealthStore {
                 changed = addSleepEpisode(s, nowMs) || changed
                 continue
             }
-            if at < nowMs - 24 * Self.hour || at > nowMs + 5 * Self.minute { continue }
+            if at < nowMs - Self.keepReadingDays * Self.day || at > nowMs + 5 * Self.minute { continue }
             switch s.type {
             case HealthCodec.DataType.heartRate:
                 let ok: (Int?) -> Bool = { v in
@@ -360,6 +379,63 @@ public final class HealthStore {
         data.episodes.append(Episode(id: id, start: start, end: end, score: score))
         data.episodes.sort { $0.start < $1.start }
         return true
+    }
+
+    /// Adds nights brought over from another copy of Tether, in Unix ms. Returns how many were new.
+    /// The band sends each night only once, to whichever copy syncs first.
+    @discardableResult
+    public func importSleep(_ nights: [(start: Int64, end: Int64)], now: Date) -> Int {
+        let nowMs = Self.ms(now)
+        var added = 0
+        for n in nights.prefix(Self.maxImportNights) {
+            guard n.end >= nowMs - Int64(Self.maxImportNights) * Self.day else { continue }
+            let overlaps = data.episodes.contains { $0.start < n.end && $0.end > n.start }
+            let before = data.episodes.count
+            if !overlaps,
+               addSleepEpisode(VitalRecord(type: HealthCodec.DataType.sleep, start: n.start, end: n.end, value: nil), nowMs),
+               data.episodes.count > before {
+                added += 1
+            }
+        }
+        if added > 0 { save() }
+        return added
+    }
+
+    /// Keeps a night's raw sleep sensor data (type 139) exactly as the band sent it, in its own file so
+    /// the main one stays small. Returns false if it couldn't be stored, in which case the batch must not
+    /// be confirmed to the band.
+    @discardableResult
+    public func addSleepDetail(_ payload: [UInt8], info: SleepDetailInfo?, now: Date) -> Bool {
+        var all = sleepDetailEntries()
+        let at = info?.at ?? Self.ms(now)
+        all[info?.uuid ?? "at\(at)"] = DetailEntry(sleepId: info?.sleepId, at: at,
+                                                   data: Data(payload).base64EncodedString())
+        let newest = all.sorted { $0.value.at > $1.value.at }.prefix(Self.keepDetailNights)
+        let kept = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        guard let url = detailURL else {
+            memoryDetails = kept
+            return true
+        }
+        do {
+            try JSONEncoder().encode(kept).write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func sleepDetailEntries() -> [String: DetailEntry] {
+        guard let url = detailURL else { return memoryDetails }
+        guard let raw = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: DetailEntry].self, from: raw)) ?? [:]
+    }
+
+    /// How many nights of raw sleep detail are kept.
+    public var sleepDetailCount: Int { sleepDetailEntries().count }
+
+    /// One kept night's raw data, by the uuid of its record, for the checks and for export.
+    public func sleepDetail(_ uuid: String) -> [UInt8]? {
+        sleepDetailEntries()[uuid].flatMap { Data(base64Encoded: $0.data) }.map { [UInt8]($0) }
     }
 
     @discardableResult

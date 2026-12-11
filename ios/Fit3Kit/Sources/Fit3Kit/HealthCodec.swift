@@ -35,6 +35,8 @@ public enum HealthCodec {
         public static let sleepStage = 17
         public static let stress = 19
         public static let spo2 = 112
+        /// A night's minute-by-minute sleep sensor data, sent once after the night's type 16 record.
+        public static let sleepDetail = 139
 
         /// The kinds Tether stores. A batch of one of these that can't be read stays on the band.
         public static func name(_ type: Int) -> String? {
@@ -45,6 +47,7 @@ public enum HealthCodec {
             case sleepStage: return "sleep stage"
             case stress: return "stress"
             case spo2: return "blood oxygen"
+            case sleepDetail: return "sleep detail"
             default: return nil
             }
         }
@@ -463,6 +466,76 @@ public enum HealthCodec {
             if more == 0 { return out }
         }
         return nil
+    }
+
+    /// Type 139: a night's minute-by-minute sleep sensor data, one record per night, sent once after
+    /// the night's type 16 record. Samsung Health turns it into sleep stages with its own method, which
+    /// isn't public, so Tether keeps the record as it came instead of losing it.
+    /// Fields seen on a real Fit3 (firmware AZE2): 117 uuid (16 bytes), 5 time, 151, 153, 83 the uuid of
+    /// the type 16 night it belongs to (16 bytes), 173 the data (4-byte length, about 42 bytes a minute).
+    /// nil when the layout differs.
+    public static func parseSleepDetail(_ m: [UInt8]) -> [SleepDetailInfo]? {
+        guard m.count >= 12, isSync(m, DataType.sleepDetail) else { return nil }
+        var off = 6
+        var out: [SleepDetailInfo] = []
+        for _ in 0..<64 {
+            guard off + 5 <= m.count else { return nil }
+            let more = m[off]
+            off += 1
+            guard more == 0 || more == 1 else { return nil }
+            let length = i32(m, off)
+            off += 4
+            guard length > 0, length <= LargeDataReceiver.maxBytes, off + length <= m.count else { return nil }
+            let end = off + length
+            var uuid: String?
+            var sleepId: String?
+            var at: Int64?
+            var p = off
+            while p < end {
+                let fid = m[p]
+                p += 1
+                switch fid {
+                case 117, 83:
+                    guard p + 16 <= end else { return nil }
+                    let id = Array(m[p..<(p + 16)]).hex
+                    if fid == 117 { uuid = id } else { sleepId = id }
+                    p += 16
+                case 1, 2, 3, 5, 151, 153:
+                    guard p + 4 <= end else { return nil }
+                    if fid == 5 { at = bandTime(m, p) }
+                    p += 4
+                case 173:
+                    guard p + 4 <= end else { return nil }
+                    let blob = i32(m, p)
+                    p += 4
+                    guard blob >= 0, p + blob <= end else { return nil }
+                    p += blob
+                default:
+                    return nil  // unknown field: its width is unknown
+                }
+            }
+            out.append(SleepDetailInfo(uuid: uuid, sleepId: sleepId, at: at, bytes: length))
+            off = end
+            if more == 0 { return out }
+        }
+        return nil
+    }
+}
+
+/// What Tether reads from a type 139 record; the record itself is kept byte for byte.
+public struct SleepDetailInfo: Equatable {
+    public let uuid: String?
+    /// The uuid of the type 16 night it belongs to.
+    public let sleepId: String?
+    /// Unix ms.
+    public let at: Int64?
+    public let bytes: Int
+
+    public init(uuid: String?, sleepId: String?, at: Int64?, bytes: Int) {
+        self.uuid = uuid
+        self.sleepId = sleepId
+        self.at = at
+        self.bytes = bytes
     }
 }
 
