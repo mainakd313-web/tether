@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tether for Galaxy Fit3</title>
+<meta name="description" content="Connect a Samsung Galaxy Fit3 to an iPhone from the browser: steps, heart rate, sleep, find my band and more. Free, no account, data stays on your phone.">
+<meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101419" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tether">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#panels">Skip to your data</a>
+
+<div class="demo-banner" id="demoBanner" hidden>
+  <p>Demo with sample data. No real band is connected.</p>
+  <a href="./">Leave demo</a>
+</div>
+
+<div class="app">
+  <header class="topbar">
+    <span class="brand">Tether</span>
+    <span class="status" id="status" data-tone="off">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span id="statusText">Not connected</span>
+    </span>
+  </header>
+
+  <section class="stage" aria-label="Your band">
+    <figure class="band" id="band" data-screen="off" aria-hidden="true">
+      <div class="strap strap-top"></div>
+      <div class="case">
+        <div class="screen">
+          <div class="screen-face">
+            <div class="b-time" id="bTime">--:--</div>
+            <div class="b-date" id="bDate"></div>
+            <div class="b-ring">
+              <svg viewBox="0 0 80 80" class="ring">
+                <circle class="ring-track" cx="40" cy="40" r="34"/>
+                <circle class="ring-fill" id="bRing" cx="40" cy="40" r="34" pathLength="100" stroke-dasharray="0 100"/>
+              </svg>
+              <div class="b-steps"><span id="bSteps">0</span><span class="b-steps-label">steps</span></div>
+            </div>
+            <div class="b-hr"><svg viewBox="0 0 24 24" class="b-heart"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.6.7-1.5 2.2-2.6 4.3-2.6 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg><span id="bHr">--</span></div>
+          </div>
+          <div class="screen-note" id="screenNote">Not connected</div>
+        </div>
+      </div>
+      <div class="strap strap-bottom"></div>
+    </figure>
+
+    <dl class="band-meta" id="bandMeta" hidden>
+      <div><dt>Battery</dt><dd id="batteryVal">--</dd></div>
+      <div><dt>Firmware</dt><dd id="firmwareVal">--</dd></div>
+    </dl>
+
+    <p class="state-msg" id="stateMsg" role="status" aria-live="polite"></p>
+
+    <div class="primary-actions" id="primaryActions">
+      <button class="btn btn-primary" id="connectBtn" type="button">Connect your band</button>
+      <button class="btn-link" id="chooseOtherBtn" type="button" hidden>Choose another band</button>
+      <button class="btn-link" id="disconnectBtn" type="button" hidden>Disconnect</button>
+    </div>
+
+    <div class="gate" id="gate" hidden>
+      <h1 class="gate-title" id="gateTitle">Open this page in Bluefy</h1>
+      <p id="gateText">Safari can't use Bluetooth, so it can't reach your band. Bluefy is a free browser on the App Store that can.</p>
+      <ol class="gate-steps" id="gateSteps">
+        <li>Install Bluefy from the App Store.</li>
+        <li>Copy this page's link. Open Bluefy and paste it into the address bar.</li>
+        <li>Tap Connect your band and choose your Galaxy Fit3.</li>
+      </ol>
+      <div class="gate-actions">
+        <a class="btn btn-primary" id="getBluefy" href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Get Bluefy</a>
+        <button class="btn btn-secondary" id="copyLinkBtn" type="button">Copy link</button>
+      </div>
+      <a class="btn-link" href="?demo">Preview with sample data</a>
+    </div>
+  </section>
+
+  <main class="panels" id="panels">
+    <section class="group" aria-labelledby="todayTitle" id="todayGroup">
+      <div class="group-head">
+        <h2 id="todayTitle">Today</h2>
+        <button class="btn-small" id="syncBtn" type="button" disabled>Sync</button>
+      </div>
+      <div class="steps-block">
+        <p class="steps-big"><span id="stepsVal">0</span> <span class="unit">steps</span></p>
+        <div class="goal-track" aria-hidden="true"><span class="goal-fill" id="goalFill"></span></div>
+        <button class="goal-btn" id="goalBtn" type="button">Goal <span id="goalVal">6,000</span></button>
+      </div>
+      <ul class="rows">
+        <li><span>Distance</span><span class="v" id="distVal">--</span></li>
+        <li><span>Calories</span><span class="v" id="calVal">--</span></li>
+        <li><span>Active time</span><span class="v" id="activeVal">--</span></li>
+      </ul>
+      <p class="foot" id="syncStatus">Connect your band to get today's data.</p>
+    </section>
+
+    <section class="group" aria-labelledby="heartTitle">
+      <div class="group-head">
+        <h2 id="heartTitle"><span class="glyph glyph-heart" aria-hidden="true"></span>Heart rate</h2>
+        <button class="btn-small" id="liveBtn" type="button" disabled aria-pressed="false">Live</button>
+      </div>
+      <p class="metric"><span class="metric-num" id="hrVal">--</span> <span class="unit">bpm</span></p>
+      <p class="sub" id="hrSub">Heart rate shows after the first sync.</p>
+    </section>
+
+    <section class="group" aria-labelledby="sleepTitle">
+      <div class="group-head">
+        <h2 id="sleepTitle"><span class="glyph glyph-sleep" aria-hidden="true"></span><span id="sleepHeading">Sleep</span></h2>
+        <span class="score" id="sleepScore" hidden></span>
+      </div>
+      <p class="metric" id="sleepMetric"><span class="metric-num" id="sleepVal">--</span></p>
+      <div class="stage-bar" id="stageBar" hidden></div>
+      <ul class="stage-legend" id="stageLegend" hidden></ul>
+      <p class="sub" id="sleepSub">Wear the band to bed. Sleep shows here after the next sync.</p>
+    </section>
+
+    <section class="group pair" aria-label="Blood oxygen and stress">
+      <div class="pair-item">
+        <h2><span class="glyph glyph-o2" aria-hidden="true"></span>Blood oxygen</h2>
+        <p class="metric"><span class="metric-num" id="spo2Val">--</span> <span class="unit">%</span></p>
+        <p class="sub" id="spo2Sub">No reading yet</p>
+      </div>
+      <div class="pair-item">
+        <h2><span class="glyph glyph-stress" aria-hidden="true"></span>Stress</h2>
+        <p class="metric"><span class="metric-num" id="stressVal">--</span></p>
+        <p class="sub" id="stressSub">No reading yet</p>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="weekTitle">
+      <div class="group-head"><h2 id="weekTitle">Steps this week</h2><span class="sub" id="weekAvg"></span></div>
+      <ol class="week" id="week"></ol>
+    </section>
+
+    <section class="group" aria-labelledby="bandTitle">
+      <div class="group-head"><h2 id="bandTitle">Band</h2></div>
+      <ul class="actions">
+        <li><button class="action" id="findBtn" type="button" disabled>
+          <span class="action-name" id="findName">Find my band</span>
+          <span class="action-desc" id="findDesc">Rings the band for 30 seconds</span>
+        </button></li>
+        <li><button class="action" id="timeBtn" type="button" disabled>
+          <span class="action-name">Sync time</span>
+          <span class="action-desc">Sets the band to this phone's time and language</span>
+        </button></li>
+        <li><button class="action" id="noteBtn" type="button" disabled>
+          <span class="action-name">Send a note</span>
+          <span class="action-desc">Shows a short message on the band</span>
+        </button></li>
+        <li><button class="action" id="facesBtn" type="button" disabled>
+          <span class="action-name">Watch faces</span>
+          <span class="action-desc">Switch between faces already on the band</span>
+        </button></li>
+      </ul>
+      <p class="foot" id="bandFoot">Connect your band to use these.</p>
+    </section>
+
+    <section class="group help" aria-labelledby="helpTitle">
+      <div class="group-head"><h2 id="helpTitle">Help</h2></div>
+      <details>
+        <summary>Connecting for the first time</summary>
+        <ol>
+          <li>On iPhone, open this page in the free Bluefy browser. On a computer, use Chrome or Edge.</li>
+          <li>Keep the band close with its screen on. Tap Connect your band and choose Galaxy Fit3 from the list.</li>
+          <li>If the iPhone asks to pair, tap Pair. The page then sets the band's time and language.</li>
+        </ol>
+      </details>
+      <details>
+        <summary>If it won't connect</summary>
+        <ul>
+          <li>On iPhone, open Settings, then Bluetooth. Tap the info button next to the band and choose Forget This Device. Then try again.</li>
+          <li>Close the Galaxy Wearable app or any other app connected to the band. The band talks to one phone at a time.</li>
+          <li>Still stuck? Reset the band from its settings and connect again. Steps already synced here stay saved.</li>
+          <li>Open Diagnostics below and copy the log if you want to report a problem.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>What this page can and can't do</summary>
+        <p>It works while this page is open: set up the band, sync its time, read steps, heart rate, sleep, blood oxygen and stress, ring the band, send a note and switch watch faces.</p>
+        <p>It can't run in the background, show your iPhone's messages or calls on the band, save to Apple Health, update the band's software or install new watch faces. Apple only allows that for App Store apps.</p>
+      </details>
+      <details>
+        <summary>Your data</summary>
+        <p>Everything the band sends is saved only in this browser on this device. There is no account and no server, and nothing is uploaded.</p>
+        <button class="btn-small btn-danger" id="clearBtn" type="button">Delete saved data</button>
+      </details>
+      <details>
+        <summary>About</summary>
+        <p>Tether is free and open source under the GPL-3.0 license. It builds on the community projects Fit3-App by yuriyurin, Fit3Bridge by Gokul Arumugam and Fit3 Link by Vinizera-ai, which worked out how the band talks.</p>
+        <p>Not made by or affiliated with Samsung or Apple. Galaxy and Galaxy Fit3 are trademarks of Samsung Electronics.</p>
+      </details>
+      <details id="diagnostics">
+        <summary>Diagnostics</summary>
+        <p class="sub">A technical log of this session. It contains what was sent to the band, including any note text.</p>
+        <div class="log-actions"><button class="btn-small" id="copyLogBtn" type="button">Copy log</button></div>
+        <pre class="log" id="log"></pre>
+      </details>
+    </section>
+  </main>
+</div>
+
+<dialog class="sheet" id="noteDialog" aria-labelledby="noteTitle">
+  <form method="dialog" id="noteForm">
+    <h2 id="noteTitle">Send a note</h2>
+    <label for="noteHeading">Title</label>
+    <input id="noteHeading" maxlength="40" autocomplete="off" value="Reminder" required>
+    <label for="noteText">Message</label>
+    <textarea id="noteText" maxlength="100" rows="3" required placeholder="Take the keys"></textarea>
+    <p class="sub">Up to 100 characters.</p>
+    <div class="sheet-actions">
+      <button class="btn btn-secondary" value="cancel" formnovalidate type="submit">Cancel</button>
+      <button class="btn btn-primary" value="send" type="submit">Send to band</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="facesDialog" aria-labelledby="facesTitle">
+  <form method="dialog">
+    <h2 id="facesTitle">Watch faces</h2>
+    <p class="sub" id="facesSub">Loading the faces on your band…</p>
+    <ul class="face-list" id="faceList"></ul>
+    <div class="sheet-actions"><button class="btn btn-secondary" value="close" type="submit">Done</button></div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="goalDialog" aria-labelledby="goalTitle">
+  <form method="dialog" id="goalForm">
+    <h2 id="goalTitle">Daily step goal</h2>
+    <label for="goalInput">Steps per day</label>
+    <input id="goalInput" type="number" inputmode="numeric" min="1000" max="50000" step="500" required>
+    <p class="sub">Used on this page only.</p>
+    <div class="sheet-actions">
+      <button class="btn btn-secondary" value="cancel" formnovalidate type="submit">Cancel</button>
+      <button class="btn btn-primary" value="save" type="submit">Save goal</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
