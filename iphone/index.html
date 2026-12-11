@@ -91,8 +91,9 @@ footer p { margin: 0 0 8px; }
     <li class="step"><div>
       <h2>Start siboot</h2>
       <p>siboot is a free tool that installs Tether for you. Copy this line, open a-Shell mini, paste it and press Return.</p>
-      <!-- a-Shell runs a typed line without a shell, so the two commands go through sh -c. -->
-      <code id="line">sh -c 'printf %s https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa | pbcopy; curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh'</code>
+      <!-- a-Shell runs a typed line without a shell: pipes work, but ";" doesn't, "sh -c" isn't a real shell there,
+           and printf isn't a command. a-Shell's pbcopy copies its argument, so it goes first in siboot's own pipe. -->
+      <code id="line">pbcopy https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa | curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
       <button class="btn" id="copy-line" type="button">Copy the line</button>
       <p class="status" id="line-status" role="status"></p>
       <p>The line starts siboot and copies Tether's link for the next step. siboot then shows what to turn on, such as Loopback in WireGuard. Follow its buttons.</p>
