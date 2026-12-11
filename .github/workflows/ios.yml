@@ -21,7 +21,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # An Intel Mac: in December 2026 the free Apple-chip Macs (macos-latest) were short, and a job
+    # waited 15 minutes for one and never started. The app builds the same on either.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -29,6 +31,7 @@ jobs:
       - name: Show the tool versions
         run: |
           sw_vers
+          uname -m
           xcodebuild -version
           swift --version
 
@@ -44,9 +47,12 @@ jobs:
         id: project
         working-directory: ios
         shell: bash
+        # XcodeGen's own release runs on Intel and Apple-chip Macs, so it doesn't depend on Homebrew.
         run: |
-          brew install xcodegen
-          xcodegen generate
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: Build the app
         id: build
