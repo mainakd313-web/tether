@@ -268,6 +268,7 @@ button { cursor: pointer; }
   background: var(--paper); color: var(--ink);
   font-size: var(--step--1); font-weight: 650;
 }
+a.btn-small { display: inline-flex; align-items: center; text-decoration: none; }
 .btn-small:disabled { opacity: 0.45; cursor: default; }
 .btn-small[aria-pressed="true"] { background: var(--heart); color: #fff; }
 .btn-small[data-busy="true"] { color: var(--muted); }

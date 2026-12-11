@@ -331,6 +331,15 @@ if (!demo && (relayKey || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)))
   setInterval(flush, 1000);
   addEventListener("pagehide", flush);
 }
+// The owner's link can point the Tether iPhone app's log here too: the link opens the app with this
+// address and key, which it keeps until a tether://relay?off link.
+if (relayKey) {
+  const appLink = document.createElement("a");
+  appLink.className = "btn-small";
+  appLink.href = `tether://relay?to=${encodeURIComponent(`${location.origin}/__log`)}&key=${relayKey}`;
+  appLink.textContent = "Send the iPhone app's log here too";
+  document.querySelector("#diagnostics .log-actions")?.append(appLink);
+}
 
 function setFindUi(ringing) {
   $("findBtn").dataset.active = String(ringing);

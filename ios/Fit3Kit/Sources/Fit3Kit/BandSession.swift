@@ -133,7 +133,7 @@ public final class BandSession {
             assembler.dropped = nil
         }
         guard let message else { return }
-        log("RX \(SapService.name(message.service)) \(Self.preview(message.message))\(Self.label(message.service, message.message))")
+        log("RX \(SapService.name(message.service)) \(Self.preview(message.service, message.message))\(Self.label(message.service, message.message))")
         handle(service: message.service, message: message.message)
     }
 
@@ -205,7 +205,7 @@ public final class BandSession {
     @discardableResult
     public func send(service: Int, message: [UInt8]) -> Bool {
         guard transportMtu > 0 else { return false }
-        log("TX \(SapService.name(service)) \(Self.preview(message))\(Self.label(service, message))")
+        log("TX \(SapService.name(service)) \(Self.preview(service, message))\(Self.label(service, message))")
         do {
             for frame in try SapCodec.encodeMessage(service: service, message: message,
                                                     transportMtu: transportMtu, maxFrame: maxFrame) {
@@ -318,8 +318,13 @@ public final class BandSession {
         }
     }
 
-    static func preview(_ m: [UInt8]) -> String {
-        Array(m.prefix(60)).hex + (m.count > 60 ? "…" : "")
+    /// A message's bytes for the log. Notifications and calls carry message text, names and numbers, so
+    /// only their first bytes and size are logged; their short acknowledgements and states in full.
+    static func preview(_ service: Int, _ m: [UInt8]) -> String {
+        if (service == SapService.notifications || service == SapService.call) && m.count > 12 {
+            return Array(m.prefix(2)).hex + "… (\(m.count) bytes)"
+        }
+        return Array(m.prefix(60)).hex + (m.count > 60 ? "…" : "")
     }
 
     static func label(_ service: Int, _ m: [UInt8]) -> String {

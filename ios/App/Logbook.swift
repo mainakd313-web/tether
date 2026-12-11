@@ -50,6 +50,7 @@ final class Logbook: ObservableObject {
         lines.append(line)
         if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
         write(line + "\n")
+        LogRelay.shared.add(line)
     }
 
     private func write(_ text: String) {

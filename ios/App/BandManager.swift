@@ -134,7 +134,7 @@ final class BandManager: NSObject, ObservableObject {
     /// Creates the Bluetooth manager. Called at launch, also when iOS relaunches Tether for its band.
     func start(relaunchedForBluetooth: Bool) {
         guard central == nil else { return }
-        log("Tether \(Self.appVersion) started\(relaunchedForBluetooth ? " by iOS for its band" : "")")
+        log("Tether \(Self.appVersion) started\(relaunchedForBluetooth ? " by iOS for its band" : ""), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         central = CBCentralManager(delegate: self, queue: nil, options: [
             CBCentralManagerOptionRestoreIdentifierKey: Self.restoreId,
             CBCentralManagerOptionShowPowerAlertKey: true,
@@ -553,6 +553,11 @@ final class BandManager: NSObject, ObservableObject {
     // MARK: Links that bring nights over from the web app
 
     func open(_ url: URL) {
+        if let note = LogRelay.shared.configure(from: url) {
+            notice = note
+            log("log relay \(LogRelay.shared.isOn ? "on" : "off"): Tether \(Self.appVersion), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+            return
+        }
         guard let nights = SleepImport.nights(in: url) else {
             log("link not understood")
             return
