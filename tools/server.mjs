@@ -5,6 +5,8 @@
 // - dot-files and dot-folders (.debug with the private logs and relay key, .git, .env) are never served;
 // - tools/, tests/ and node_modules/ are never served, and in public mode only the web app's own files are.
 // Anything refused gets the same 404 as a missing file.
+// The one upload it takes, a log at POST /__log, must be plain UTF-8 text of a limited size, and every
+// address (and all of them together) gets a limited number of requests a minute.
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { appendFile, mkdir, readFile, stat } from "node:fs/promises";
@@ -22,6 +24,8 @@ const BLOCKED = new Set(["tools", "tests", "node_modules"]);
 const PUBLIC = new Set(["index.html", "manifest.webmanifest", "css", "js", "fonts", "icons", "iphone", "LICENSE", "NOTICE.md"]);
 /** A log file stops growing at about 20 MB. */
 const LOG_LIMIT = 20_000_000;
+/** Requests allowed in one minute: per address, and for everyone together (a tunnel hides addresses). */
+const RATE = { windowMs: 60_000, perAddress: 600, logsPerAddress: 120, all: 2_000, logsAll: 240 };
 const HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -75,18 +79,47 @@ export function tetherServer({ root, publicMode = false, relayKey = null }) {
     res.end(text);
   };
 
+  // Fixed one-minute windows: enough to stop a script hammering the server, invisible to a person.
+  const windows = new Map();
+  let everyone = { start: 0, requests: 0, logs: 0 };
+  const tooMany = (req, isLog) => {
+    const now = Date.now();
+    if (now - everyone.start >= RATE.windowMs) everyone = { start: now, requests: 0, logs: 0 };
+    const who = req.socket.remoteAddress || "unknown";
+    let mine = windows.get(who);
+    if (!mine || now - mine.start >= RATE.windowMs) {
+      if (windows.size >= 10_000) windows.clear();
+      mine = { start: now, requests: 0, logs: 0 };
+      windows.set(who, mine);
+    }
+    for (const w of [everyone, mine]) { w.requests += 1; if (isLog) w.logs += 1; }
+    return mine.requests > RATE.perAddress || everyone.requests > RATE.all ||
+      (isLog && (mine.logs > RATE.logsPerAddress || everyone.logs > RATE.logsAll));
+  };
+
+  /** An upload is kept only if it is plain UTF-8 text: no binary data, no NULs, no terminal escapes. */
+  const plainText = (buffer) => {
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); } catch { return null; }
+    return /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text) ? null : text;
+  };
+
   async function saveLog(req, res, file, perRequest) {
+    const type = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+    if (type !== "text/plain") { req.resume(); reply(res, 415, "Send the log as text/plain"); return; }
     const size = await stat(file).then((s) => s.size, () => 0);
     if (size > LOG_LIMIT) { req.resume(); reply(res, 413, "Log full"); return; }
     const chunks = [];
     let length = 0;
     for await (const chunk of req) {
-      chunks.push(chunk);
       length += chunk.length;
-      if (length > perRequest) break;
+      if (length > perRequest) { req.resume(); reply(res, 413, "Too large"); return; }
+      chunks.push(chunk);
     }
+    const text = plainText(Buffer.concat(chunks));
+    if (text === null) { reply(res, 400, "Only plain text is accepted"); return; }
     await mkdir(privateDir, { recursive: true });
-    await appendFile(file, Buffer.concat(chunks).subarray(0, perRequest));
+    await appendFile(file, text);
     reply(res, 204);
   }
 
@@ -99,6 +132,12 @@ export function tetherServer({ root, publicMode = false, relayKey = null }) {
         return;
       }
       const url = new URL(req.url, "http://localhost");
+      if (tooMany(req, url.pathname === "/__log")) {
+        req.resume();
+        res.writeHead(429, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", "Retry-After": "60" });
+        res.end("Too many requests");
+        return;
+      }
       if (url.pathname === "/__log") {
         if (req.method !== "POST") { reply(res, 405, "Method not allowed"); return; }
         // Both are custom headers: another site's page can't send them without asking first, and this
