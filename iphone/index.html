@@ -65,7 +65,6 @@ code {
   font: 0.8125rem/1.45 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere;
   -webkit-user-select: all; user-select: all;
 }
-[hidden] { display: none !important; }  /* code's display: block would otherwise show the hidden link */
 .status { min-height: 1.2em; margin: 8px 0 12px !important; color: var(--muted); font-size: 0.8125rem; text-align: center; }
 .note { color: var(--muted); font-size: 0.8125rem; }
 a { color: inherit; }
@@ -108,7 +107,11 @@ footer p { margin: 0 0 8px; }
 
     <li class="step"><div>
       <h2>Choose Tether</h2>
-      <p>In siboot, under Install, tap the app's name and choose Custom .ipa. Tap the box that says Paste a download link, paste, and tap Get. Then tap Install.</p>
+      <p>In siboot, under Install, tap the app's name and choose Custom .ipa. In the box that says Paste a download link, paste Tether's link. Then tap Get, and then Install.</p>
+      <code id="link">https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
+      <button class="btn" id="copy-link" type="button">Copy Tether's link</button>
+      <p class="status" id="link-status" role="status"></p>
+      <p class="note">The line in step 3 already copied this link. If the box gets anything else, such as the line itself, delete it, copy the link here and paste again.</p>
     </div></li>
 
     <li class="step"><div>
@@ -119,9 +122,6 @@ footer p { margin: 0 0 8px; }
       <p>Back in a-Shell mini, sign in with an Apple Account when siboot asks. A spare account is safest. Then trust it in Settings, under General, then VPN &amp; Device Management.</p>
       <p>Last, open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
       <p class="note">If the Tether page is connected in Bluefy, disconnect it first. The band talks to one app at a time.</p>
-      <code id="link" hidden>https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
-      <button class="btn quiet" id="copy-link" type="button">Nothing to paste? Copy Tether's link</button>
-      <p class="status" id="link-status" role="status"></p>
     </div></li>
   </ol>
 
@@ -136,7 +136,6 @@ async function copyFrom(source, status, copiedText) {
     await navigator.clipboard.writeText(source.textContent.trim());
     status.textContent = copiedText;
   } catch {
-    source.hidden = false;  // the link's text shows only when it has to be copied by hand
     const range = document.createRange();
     range.selectNodeContents(source);
     getSelection().removeAllRanges();
