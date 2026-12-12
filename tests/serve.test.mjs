@@ -132,14 +132,36 @@ check((await send(pp, "/", { host: "band.example.ts.net" })).status === 200, "pu
 const bandLog = join(root, ".debug", "band-log.txt"), phoneLog = join(root, ".debug", "phone-log.txt");
 const read = (f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
 check((await send(lp, "/__log", { method: "POST", body: "no header" })).status === 403, "local: log without its header refused");
-check((await send(lp, "/__log", { method: "POST", headers: { "X-Tether-Log": "1" }, body: "line one\n" })).status === 204, "local: log saved");
+check((await send(lp, "/__log", { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8", "X-Tether-Log": "1" }, body: "line one\n" })).status === 204, "local: log saved");
 check(read(bandLog) === "line one\n", "local: log written to .debug/band-log.txt");
 check((await send(lp, "/__log")).status === 405 && (await send(lp, "/__log", { method: "OPTIONS" })).status === 405, "local: log takes POST only");
 check((await send(pp, "/__log", { method: "POST", headers: { "X-Tether-Log": "1" }, body: "x" })).status === 403, "public: log without the key refused");
 check((await send(pp, "/__log", { method: "POST", headers: { "X-Relay-Key": SECRET.replace(/.$/, "x") }, body: "x" })).status === 403, "public: wrong key refused");
-check((await send(pp, "/__log", { method: "POST", headers: { "X-Relay-Key": SECRET }, body: "phone line\n" })).status === 204, "public: log with the key saved");
+check((await send(pp, "/__log", { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8", "X-Relay-Key": SECRET }, body: "phone line\n" })).status === 204, "public: log with the key saved");
+
+// --- uploads: only plain text of a limited size ---------------------------------------------------
+const LOG = { "X-Tether-Log": "1" };
+check((await send(lp, "/__log", { method: "POST", headers: { ...LOG, "Content-Type": "application/octet-stream" }, body: "x" })).status === 415, "local: a non-text upload is refused");
+check((await send(lp, "/__log", { method: "POST", headers: LOG, body: "no type" })).status === 415, "local: an upload without a type is refused");
+check((await send(lp, "/__log", { method: "POST", headers: { ...LOG, "Content-Type": "text/plain" }, body: Buffer.from([0x41, 0x00, 0x42]) })).status === 400, "local: NUL bytes refused");
+check((await send(lp, "/__log", { method: "POST", headers: { ...LOG, "Content-Type": "text/plain" }, body: "\u001b[31mred" })).status === 400, "local: terminal escapes refused");
+check((await send(lp, "/__log", { method: "POST", headers: { ...LOG, "Content-Type": "text/plain" }, body: Buffer.from([0xc3, 0x28]) })).status === 400, "local: broken UTF-8 refused");
+check((await send(lp, "/__log", { method: "POST", headers: { ...LOG, "Content-Type": "text/plain" }, body: "x".repeat(2_000_001) })).status === 413, "local: an oversized upload is refused");
+check((await send(lp, "/__log", { method: "POST", headers: { ...LOG, "Content-Type": "text/plain; charset=utf-8" }, body: "ünïcode ✓ line\n" })).status === 204, "local: unicode text is fine");
 check(read(phoneLog) === "phone line\n", "public: log written to .debug/phone-log.txt");
 check((await send(pp, "/.debug/phone-log.txt")).status === 404, "public: the saved log isn't served");
+
+// --- rate limits: a script posting logs in a loop is cut off ------------------------------------
+const rl = tetherServer({ root });
+const rp = await listen(rl);
+let refused = 0;
+for (let i = 0; i < 130; i++) {
+  const r = await send(rp, "/__log", { method: "POST", headers: { "X-Tether-Log": "1", "Content-Type": "text/plain" }, body: "x\n" });
+  if (r.status === 429) refused++;
+}
+check(refused >= 5, `rate limit: log posts past the limit are refused (${refused})`);
+check((await send(rp, "/__log", { method: "POST", headers: { "X-Tether-Log": "1", "Content-Type": "text/plain" }, body: "x\n" })).headers["retry-after"] === "60", "rate limit: says when to retry");
+await new Promise((r) => rl.close(r));
 
 await new Promise((r) => local.close(r));
 await new Promise((r) => pub.close(r));
