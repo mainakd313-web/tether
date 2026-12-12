@@ -589,5 +589,8 @@ do {
           "after a reset the session waits for a new handshake")
 }
 
+runDataChecks()
+runBandChecks()
+
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
