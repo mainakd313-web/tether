@@ -10,14 +10,16 @@ The app does what a web page can't. It keeps the band connected in the backgroun
 
 It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot.
 
-The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone](https://mainakd313-web.github.io/tether/iphone/)** and follow its three steps. They are the same as these:
+The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone](https://mainakd313-web.github.io/tether/iphone/)** and follow its five steps. They are the same as these:
 
 1. Install a-Shell mini and WireGuard from the App Store.
-2. Start siboot: paste the install line from [its README](https://github.com/FrizzleM/siboot#how-to-use-it) into a-Shell mini and press Return. siboot shows what to turn on, such as Loopback in WireGuard.
-3. In siboot, under **Install**, tap the app's name and choose **Custom .ipa**. Paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**. The link goes in siboot's page, not in a-Shell's text screen, which only takes commands. (The setup page's line copies the link for you before it starts siboot.) The first time, siboot pairs with the iPhone and asks for an Apple Account. A separate, free one is a good idea. Then trust that account in Settings, under General, then VPN & Device Management.
-4. If the Tether web page is open in Bluefy, close it. The band talks to one app at a time.
-5. Open Tether, tap **Search for my band** and choose your band.
-6. Under **Messages on your band**, tap **Set up** and follow the steps. They create a Shortcuts automation that passes each text to the band.
+2. Turn on Developer Mode in Settings, under Privacy & Security. The iPhone restarts; then unlock it and tap **Turn On**. If Developer Mode isn't listed yet, siboot's guide says it appears once siboot starts pairing in step 5: turn it on then, and start siboot again after the restart.
+3. Start siboot: paste the install line from [its README](https://github.com/FrizzleM/siboot#how-to-use-it) into a-Shell mini and press Return. When iOS asks to let a-Shell mini find devices on the local network, tap **Allow**: its message talks about Relay, but pairing needs it. siboot shows what else to turn on, such as Loopback in WireGuard.
+4. In siboot, under **Install**, tap the app's name and choose **Custom .ipa**. Paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**. The link goes in siboot's page, not in a-Shell's text screen, which only takes commands. (The setup page's line copies the link for you before it starts siboot.)
+5. The first time, siboot pairs with the iPhone. When it says **Pair this iPhone**, tap **Start pairing** and leave the small floating window open until it says **Tap Pair with siboot**. Then, in Settings, under Privacy & Security, open Developer Mode, tap **Pair with siboot** at the bottom, and type your passcode and the code from the floating window. If the entry isn't there, go back and open Developer Mode again; Wi-Fi has to be on. siboot then asks for an Apple Account. A separate, free one is a good idea. Trust that account in Settings, under General, then VPN & Device Management.
+6. If the Tether web page is open in Bluefy, close it. The band talks to one app at a time.
+7. Open Tether, tap **Search for my band** and choose your band.
+8. Under **Messages on your band**, tap **Set up** and follow the steps. They create a Shortcuts automation that passes each text to the band.
 
 Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. To update Tether, install it from the same link again. Your data stays.
 
