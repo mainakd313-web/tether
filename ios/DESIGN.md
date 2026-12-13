@@ -8,8 +8,8 @@ How the iPhone app looks and moves. The code is in `App/Views/Style.swift` (colo
 
 The Galaxy Fit3's screen shows vivid colour on true black, and the app takes its look from that. Dark mode
 is true black (`Palette.background`), light mode is cool paper, and every card is a pane of Liquid Glass. Colour
-is light coming off the band. It's used for data and actions, and in one other place: the page's glow
-field, which gives the glass light to bend (see Glass below):
+is light coming off the band. It's used for data and actions, and in one other place: the page's prism
+field, white light split into its spectrum behind the glass (see Glass below):
 
 - Each metric owns one colour everywhere: its icon, ring, chart, card glow and detail-screen backdrop.
   Steps `Palette.steps`, heart `heart`, sleep `sleep`, blood oxygen `oxygen`, stress `stress`, calories
@@ -57,10 +57,17 @@ Every surface is real Liquid Glass (`.glassEffect`), not a blur:
   (`.buttonStyle(.glass)`).
 - Don't wrap cards in a `GlassEffectContainer`: glass inside one container melts together, and a card
   would swallow the buttons on it.
-- Every screen sits on `.screenBackground()`. It's the page colour with four soft pools of the data
-  colours, fixed in place while the cards scroll over them, so the glass bends light as it moves. A health
-  screen passes its metric's two colours (`.screenBackground([tint, glow])`).
-- Under Reduce Transparency the glass turns solid by itself, and the glow field becomes the plain page.
+- Every screen sits on `.screenBackground()`, the prism field (`PrismField`): the page colour with two
+  beams of white light coming in from beyond its edges (top left, brighter, and right) and fanning out into
+  their spectrum, red to violet, as a prism disperses light, with a faint second-order fan beside each and,
+  in dark mode, the beam's white core. It stays in place while the cards scroll over it, so the glass bends
+  the colour as it moves. Dark mode adds the light (`.plusLighter`); light mode lays it on paper at lower
+  strength. A health screen turns it down (`.screenBackground(strength: 0.6)`) so its metric colour leads.
+- Each card's edge catches the light (`PrismRim`, drawn by `CardBackground`): a 1 pt hairline that runs
+  through the spectrum over the top-left corner, where the brighter beam comes from, with a fainter echo on
+  the right, and is clear the rest of the way round.
+- Under Reduce Transparency the glass turns solid by itself, the prism field becomes the plain page and the
+  rims go.
 
 ## Motion
 

@@ -1,44 +1,61 @@
 // Small building blocks shared by Tether's screens: card titles, numbers, rings, the live heart, status
-// marks, range bars and the drifting backdrop of detail screens. ios/DESIGN.md says when to use each.
+// marks, range bars, the prism light behind every screen and the drifting backdrop of detail screens. ios/DESIGN.md says when to use each.
 import SwiftUI
 
 extension View {
-    /// The page behind a screen: true black in dark mode, cool paper in light mode, with soft pools of the data
-    /// colours. The pools stay put while the cards scroll over them, so the glass always has light to bend.
-    /// Give a health screen its metric's two colours; other screens use them all.
-    func screenBackground(_ colors: [Color] = GlowField.everyMetric) -> some View {
-        background { GlowField(colors: colors) }
+    /// The page behind a screen: true black in dark mode, cool paper in light mode, with light split by a prism
+    /// across it (`PrismField`). The light stays put while the cards scroll over it, so the glass always has
+    /// something to bend. Health screens pass a lower strength, so their metric's own colours lead.
+    func screenBackground(strength: Double = 1) -> some View {
+        background { PrismField(strength: strength) }
             .scrollContentBackground(.hidden)
     }
 }
 
-/// The page colour with pools of light in it: see `screenBackground`. Nothing in it moves, so it costs nothing
-/// while scrolling. With Reduce Transparency on it is the plain page colour, as the glass turns solid too.
-struct GlowField: View {
-    static let everyMetric = [Palette.steps, Palette.oxygen, Palette.sleep, Palette.heart]
-
-    /// Where the pools sit, as fractions of the screen, from the top down, alternating sides.
-    private static let spots = [UnitPoint(x: 0, y: 0.06), UnitPoint(x: 1, y: 0.32),
-                                UnitPoint(x: 0, y: 0.62), UnitPoint(x: 1, y: 0.94)]
-
-    private let colors: [Color]
+/// Light split by a prism, behind every screen. Two beams of white light come in from beyond the screen's
+/// edges and fan out into their spectrum, red bent least and violet most. Past each fan lies a wider, fainter
+/// second one, the way a diffraction grating spreads light into orders. In dark mode the colours add up as
+/// light does, so where fans cross they turn white. Nothing in it moves, so it costs nothing while
+/// scrolling. With Reduce Transparency on it is the plain page colour, as the glass turns solid too.
+struct PrismField: View {
+    var strength: Double = 1
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(colors: [Color]) {
-        self.colors = colors.isEmpty ? Self.everyMetric : colors
+    /// The spectrum, from the light a prism bends least to the light it bends most.
+    static let spectrum: [Color] = [
+        Color(light: 0xFF3B30, dark: 0xFF453A),   // red
+        Color(light: 0xFF9500, dark: 0xFF9F0A),   // orange
+        Color(light: 0xFFCC00, dark: 0xFFD60A),   // yellow
+        Color(light: 0x34C759, dark: 0x30D158),   // green
+        Color(light: 0x5AC8FA, dark: 0x64D2FF),   // cyan
+        Color(light: 0x007AFF, dark: 0x0A84FF),   // blue
+        Color(light: 0xAF52DE, dark: 0xBF5AF2),   // violet
+    ]
+
+    /// A beam of white light: where it comes in (as a fraction of the screen, beyond its edge), the
+    /// direction its spectrum fans out to (degrees clockwise from pointing right), the fan's width in
+    /// degrees, and how bright it is.
+    private struct Beam {
+        let origin: UnitPoint
+        let angle: Double
+        let spread: Double
+        let brightness: Double
     }
+
+    private static let beams = [
+        Beam(origin: UnitPoint(x: -0.22, y: -0.08), angle: 50, spread: 15, brightness: 1),
+        Beam(origin: UnitPoint(x: 1.28, y: 0.46), angle: 150, spread: 12, brightness: 0.75),
+    ]
 
     var body: some View {
         GeometryReader { geometry in
-            let reach = geometry.size.width * 0.95
-            let strength = scheme == .dark ? 0.32 : 0.24
+            let reach = max(geometry.size.width, geometry.size.height) * 1.3
             ZStack {
                 Palette.background
                 if !reduceTransparency {
-                    ForEach(Self.spots.indices, id: \.self) { index in
-                        RadialGradient(colors: [colors[index % colors.count].opacity(strength), .clear],
-                                       center: Self.spots[index], startRadius: 0, endRadius: reach)
+                    ForEach(Self.beams.indices, id: \.self) { index in
+                        beam(Self.beams[index], reach: reach)
                     }
                 }
             }
@@ -46,6 +63,53 @@ struct GlowField: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private var dark: Bool { scheme == .dark }
+
+    @ViewBuilder
+    private func beam(_ beam: Beam, reach: CGFloat) -> some View {
+        let alpha = (dark ? 0.5 : 0.3) * beam.brightness * strength
+        // The white light just before it splits. On paper it can't show, so only in dark mode.
+        if dark {
+            fan(beam, from: beam.angle - 7, spread: 4, stops: Self.white(alpha * 0.45), reach: reach)
+        }
+        // The first order: the spectrum itself.
+        fan(beam, from: beam.angle, spread: beam.spread, stops: Self.band(alpha), reach: reach)
+        // The second order beyond it: wider and fainter.
+        fan(beam, from: beam.angle + beam.spread * 1.3, spread: beam.spread * 1.7, stops: Self.band(alpha * 0.35),
+            reach: reach)
+    }
+
+    /// One fan of light from the beam's origin, fading with distance.
+    private func fan(_ beam: Beam, from start: Double, spread: Double, stops: [Gradient.Stop],
+                     reach: CGFloat) -> some View {
+        Rectangle()
+            .fill(AngularGradient(stops: stops, center: beam.origin,
+                                  startAngle: .degrees(start), endAngle: .degrees(start + spread)))
+            .mask {
+                RadialGradient(stops: [Gradient.Stop(color: .white, location: 0),
+                                       Gradient.Stop(color: .white.opacity(0.5), location: 0.55),
+                                       Gradient.Stop(color: .clear, location: 1)],
+                               center: beam.origin, startRadius: 0, endRadius: reach)
+            }
+            .blendMode(dark ? .plusLighter : .normal)
+    }
+
+    /// The spectrum across a fan, fading in and out at its edges.
+    static func band(_ alpha: Double) -> [Gradient.Stop] {
+        var stops = [Gradient.Stop(color: .clear, location: 0)]
+        let last = Double(spectrum.count - 1)
+        for (index, color) in spectrum.enumerated() {
+            stops.append(Gradient.Stop(color: color.opacity(alpha), location: 0.14 + 0.72 * Double(index) / last))
+        }
+        stops.append(Gradient.Stop(color: .clear, location: 1))
+        return stops
+    }
+
+    static func white(_ alpha: Double) -> [Gradient.Stop] {
+        [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .white.opacity(alpha), location: 0.5),
+         Gradient.Stop(color: .clear, location: 1)]
     }
 }
 
@@ -370,7 +434,7 @@ struct AmbientBackground: View {
             SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
         ]
         // The bottom row is the page colour made clear, so the wash fades into whatever lies below: the
-        // page's glow field, or the plain page.
+        // page's prism field, or the plain page.
         let page = Palette.background.opacity(0)
         let colors: [Color] = [
             glow.opacity(strong), tint.opacity(strong), glow.opacity(soft),

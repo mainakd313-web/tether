@@ -32,7 +32,7 @@ enum Palette {
     /// Tether's own accent: the steps green.
     static let accent = steps
 
-    // Surfaces. Cards are Liquid Glass (`CardBackground`) over the page and its glow field.
+    // Surfaces. Cards are Liquid Glass (`CardBackground`) over the page and its prism field.
     static let background = Color(light: 0xF2F3F7, dark: 0x000000)
     /// Opaque card colour, for a small mark that must hide what's behind it, such as the ring round a range
     /// bar's dot.
@@ -147,7 +147,7 @@ enum Spacing {
 // MARK: - Cards
 
 /// A rounded pane of Liquid Glass. With a tint, a soft glow of that colour rises from its top corner, like light
-/// from the band's screen. The glass bends the page's glow field behind it (see `screenBackground`).
+/// from the band's screen. The glass bends the page's prism field behind it (see `screenBackground`).
 struct Card<Content: View>: View {
     private let spacing: CGFloat
     private let padding: CGFloat
@@ -184,7 +184,47 @@ struct CardBackground: View {
             .fill(RadialGradient(colors: [(tint ?? .clear).opacity(scheme == .dark ? 0.24 : 0.13), .clear],
                                  center: .topLeading, startRadius: 0, endRadius: 280))
             .glassEffect(.regular, in: shape)
+            .overlay { PrismRim(cornerRadius: cornerRadius) }
     }
+}
+
+/// The glass's cut edge catching the light: a hairline that runs through the spectrum where the page's light
+/// strikes it (over the top-left corner, where the brighter beam of `PrismField` comes from), with a fainter
+/// echo on the right, where the second beam comes in. Clear the rest of the way round. Not drawn under
+/// Reduce Transparency.
+struct PrismRim: View {
+    var cornerRadius: CGFloat = Radius.card
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if !reduceTransparency {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(Self.edge, lineWidth: 1)
+                .opacity(scheme == .dark ? 0.7 : 0.45)
+                .blendMode(scheme == .dark ? .plusLighter : .normal)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Round the edge from the left (180°), clockwise: the spectrum from 0.04 to 0.28 of the way, its echo
+    /// at 40 % from 0.55 to 0.70.
+    static let edge: AngularGradient = {
+        let colors = PrismField.spectrum
+        func band(_ from: Double, _ to: Double, _ alpha: Double) -> [Gradient.Stop] {
+            colors.enumerated().map { i, color in
+                Gradient.Stop(color: color.opacity(alpha), location: from + (to - from) * Double(i) / Double(colors.count - 1))
+            }
+        }
+        var stops = [Gradient.Stop(color: .clear, location: 0)]
+        stops += band(0.04, 0.28, 1)
+        stops += [Gradient.Stop(color: .clear, location: 0.32), Gradient.Stop(color: .clear, location: 0.52)]
+        stops += band(0.55, 0.70, 0.4)
+        stops += [Gradient.Stop(color: .clear, location: 0.74), Gradient.Stop(color: .clear, location: 1)]
+        return AngularGradient(gradient: Gradient(stops: stops), center: .center,
+                               startAngle: .degrees(180), endAngle: .degrees(540))
+    }()
 }
 
 /// A small value with its label underneath.
