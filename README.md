@@ -21,7 +21,9 @@ The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone]
 7. Open Tether. A short guide asks for Bluetooth, notifications and location, then finds your band.
 8. In the **Band** tab, open **Notifications** and follow the steps. They create the Shortcuts automations that pass texts and other apps' notifications to the band, and a test checks they work.
 
-Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. To update Tether, install it from the same link again. Your data stays.
+Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. **Band** tab › **Version** shows the day this install stops opening.
+
+To update Tether, open **Band** tab › **Version** (Today also shows a card when a newer build is out) and tap **Install build …**. Tether copies the link and opens a-Shell mini, which starts siboot by itself. In siboot, tap **Install**, then the app's name, choose **Custom .ipa**, paste the link, tap **Get**, then **Install it**. If siboot is already open, quit it first (Settings › Quit siboot). Your data stays.
 
 If you already use SideStore, download Tether.ipa from the [latest release](https://github.com/mainakd313-web/tether/releases/latest) and add it in SideStore under **My Apps** with **+**.
 

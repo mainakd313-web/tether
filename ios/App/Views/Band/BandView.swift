@@ -11,9 +11,11 @@ enum BandRoute: Hashable {
 struct BandView: View {
     @EnvironmentObject private var band: BandManager
     @ObservedObject private var permissions = Permissions.shared
+    @ObservedObject private var updates = UpdateCheck.shared
     @Namespace private var namespace
     @State private var confirmDelete = false
     @State private var confirmForget = false
+    @State private var showVersion = false
 
     var body: some View {
         NavigationStack {
@@ -37,6 +39,8 @@ struct BandView: View {
                     link(to: .log, title: "Log", systemName: "doc.text", tint: Color.gray,
                          subtitle: "What Tether and your band said to each other.")
                         .scrollReveal()
+                    versionButton
+                        .scrollReveal()
                     deleteButton
                         .scrollReveal()
                     if band.hasBand {
@@ -56,6 +60,10 @@ struct BandView: View {
             .navigationDestination(for: BandRoute.self) { route in
                 BandRouteScreen(route: route)
                     .zoomDestination(route, in: namespace)
+            }
+            // On the stack, not the row: a row of a lazy stack can be let go while its pop-up is open.
+            .sheet(isPresented: $showVersion) {
+                VersionSheet()
             }
             .task {
                 await permissions.refresh()
@@ -86,6 +94,21 @@ struct BandView: View {
         }
         return link(to: .permissions, title: "Permissions", systemName: "hand.raised",
                     tint: refused.isEmpty ? Palette.accent : Color.orange, subtitle: subtitle)
+    }
+
+    /// Opens the Version pop-up: this build, a newer one when GitHub has it, and the button that installs it.
+    private var versionButton: some View {
+        Button {
+            showVersion = true
+        } label: {
+            BandRowLabel(title: "Version",
+                         systemName: updates.available == nil ? "info.circle" : "arrow.down.circle.fill",
+                         tint: updates.available == nil ? Color.gray : Palette.accent,
+                         subtitle: updates.available.map { "Build \($0) is ready. Tap to install it." }
+                            ?? "Tether \(BandManager.appVersion)",
+                         opens: true)
+        }
+        .buttonStyle(.pressable)
     }
 
     private var deleteButton: some View {
