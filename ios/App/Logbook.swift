@@ -1,10 +1,12 @@
 // Tether's diagnostics log: the latest lines for the Log screen, and a file the person can share.
-// It records what Tether and the band said to each other, never the text of messages.
+// It records what Tether and the band said to each other, never the text of messages. The file stays on
+// this iPhone: it's left out of backups and can't be read before the first unlock after a restart.
 import Foundation
 
 final class Logbook: ObservableObject {
     static let shared = Logbook()
 
+    /// The newest 800 lines. Updated at most about four times a second.
     @Published private(set) var lines: [String] = []
     let fileURL: URL
 
@@ -12,6 +14,8 @@ final class Logbook: ObservableObject {
     private let maxFileBytes = 2_000_000
     private let stamp: DateFormatter
     private var handle: FileHandle?
+    private var unpublished: [String] = []
+    private var publishScheduled = false
 
     private init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -22,6 +26,7 @@ final class Logbook: ObservableObject {
         stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        if FileManager.default.fileExists(atPath: fileURL.path) { protectFile() }
     }
 
     func add(_ text: String) {
@@ -41,23 +46,39 @@ final class Logbook: ObservableObject {
 
     func clear() {
         lines = []
+        unpublished.removeAll()
         try? handle?.close()
         handle = nil
         try? FileManager.default.removeItem(at: fileURL)
     }
 
     private func append(_ line: String) {
-        lines.append(line)
-        if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
         write(line + "\n")
-        LogRelay.shared.add(line)
+        unpublished.append(line)
+        if unpublished.count > maxLines { unpublished.removeFirst(unpublished.count - maxLines) }
+        guard !publishScheduled else { return }
+        publishScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.publish() }
+    }
+
+    /// Hands the lines that came in since the last time to the screen, all at once.
+    private func publish() {
+        publishScheduled = false
+        guard !unpublished.isEmpty else { return }
+        var next = lines
+        next.append(contentsOf: unpublished)
+        unpublished.removeAll()
+        if next.count > maxLines { next.removeFirst(next.count - maxLines) }
+        lines = next
     }
 
     private func write(_ text: String) {
         guard let data = text.data(using: .utf8) else { return }
         if handle == nil {
             if !FileManager.default.fileExists(atPath: fileURL.path) {
-                FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+                FileManager.default.createFile(atPath: fileURL.path, contents: nil,
+                                               attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                protectFile()
             }
             handle = try? FileHandle(forWritingTo: fileURL)
             _ = try? handle?.seekToEnd()
@@ -73,11 +94,24 @@ final class Logbook: ObservableObject {
         if let size = try? handle.offset(), size > UInt64(maxFileBytes) { trim() }
     }
 
-    /// Keeps the newer half of the file once it grows past the limit.
+    /// Keeps the newer half of the file once it grows past the limit, starting at a whole line.
     private func trim() {
         try? handle?.close()
         handle = nil
         guard let data = try? Data(contentsOf: fileURL) else { return }
-        try? data.suffix(maxFileBytes / 2).write(to: fileURL, options: .atomic)
+        var tail = data.suffix(maxFileBytes / 2)
+        if let newline = tail.firstIndex(of: 0x0A) { tail = tail[tail.index(after: newline)...] }
+        try? Data(tail).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        protectFile()
+    }
+
+    /// Out of backups, and locked until the first unlock after a restart. A rewritten file needs it again.
+    private func protectFile() {
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                               ofItemAtPath: fileURL.path)
+        var url = fileURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 }
