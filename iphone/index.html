@@ -96,7 +96,12 @@ footer p { margin: 0 0 8px; }
 
     <li class="step"><div>
       <h2>Start siboot</h2>
-      <p>siboot is a free tool that installs Tether for you. Copy this line, open a-Shell mini, paste it and press Return.</p>
+      <p>siboot is a free tool that installs Tether for you. Tap the button below. If iOS asks to open a-Shell mini, tap Open. a-Shell mini then copies Tether's link and starts siboot by itself, so you paste nothing there.</p>
+      <!-- An ashellmini: link runs the command it carries in a-Shell mini, as if typed (a-Shell's SceneDelegate strips
+           the scheme and decodes it). The Tether app's Version pop-up opens the same link. -->
+      <a class="btn" id="run-line" href="ashellmini:pbcopy%20https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa%20%7C%20curl%20-fsSL%20https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh%20%7C%20sh">Open a-Shell mini and start siboot</a>
+      <p class="note">siboot already open in a-Shell mini? Quit it there first (Settings, then Quit siboot), then tap the button again.</p>
+      <p>If the button does nothing, copy this line instead, open a-Shell mini, paste it and press Return.</p>
       <!-- a-Shell runs a typed line without a shell: pipes work, but ";" doesn't, "sh -c" isn't a real shell there,
            and printf isn't a command. a-Shell's pbcopy copies its argument, so it goes first in siboot's own pipe. -->
       <code id="line">pbcopy https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa | curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
@@ -112,7 +117,7 @@ footer p { margin: 0 0 8px; }
       <code id="link">https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
       <button class="btn" id="copy-link" type="button">Copy Tether's link</button>
       <p class="status" id="link-status" role="status"></p>
-      <p class="note">The line in step 3 already copied this link. If the box gets anything else, such as the line itself, delete it, copy the link here and paste again.</p>
+      <p class="note">Step 3 already copied this link. If the box gets anything else, such as the line itself, delete it, copy the link here and paste again.</p>
     </div></li>
 
     <li class="step"><div>
