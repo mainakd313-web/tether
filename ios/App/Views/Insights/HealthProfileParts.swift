@@ -70,6 +70,11 @@ extension HealthNormal.Metric {
     }
 }
 
+extension HeartZone {
+    /// The zone's colour: the heart colour, deeper with each zone.
+    var tint: Color { Palette.heart.opacity(0.25 + 0.15 * Double(number)) }
+}
+
 /// The profile picture inside the health status ring. The ring fills to the score in the level's colour and
 /// sweeps round when it first shows, like a health bar; without a score it's an empty track.
 struct HealthRingAvatar: View {

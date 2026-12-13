@@ -13,7 +13,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
 
 - Each metric owns one colour everywhere: its icon, ring, chart, card glow and detail-screen backdrop.
   Steps `Palette.steps`, heart `heart`, sleep `sleep`, blood oxygen `oxygen`, stress `stress`, calories
-  `calories`, active minutes `active`. Each has a lighter `…Glow` partner for gradients.
+  `calories`, active minutes and workouts `active`. Each has a lighter `…Glow` partner for gradients.
+- Heart rate zones are the heart colour, deeper with each zone (`HeartZone.tint`), in the profile and on a
+  workout's screen alike.
 - Sleep stages: `sleepAwake`, `sleepREM`, `sleepLight`, `sleepDeep`.
 - Actions and Tether itself use `Palette.accent`, the steps green. Set `.tint(Palette.accent)` at the root.
 - Health status levels have their own colours, used only on the ring round the profile picture, its level
@@ -48,6 +50,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - The Health tab opens with its biggest card: the profile picture inside the health status ring
   (`HealthRingAvatar`), the score and level, one line, then the parts behind the score. Nothing else on the
   tab repeats those numbers.
+- Workouts: the Health tab's Workouts card lists the latest three and opens the rest, by month. A workout's
+  screen has the time moving as its hero, then the summary, the heart rate against the time moving, the time
+  in each zone (from the highest down) and the splits, a bar each that is longest for the fastest.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
@@ -144,6 +149,10 @@ Say what a reading means, plainly, without diagnosing:
   for each bpm more than 1 above your usual). A part without data leaves its share to the others. 80 and up
   is "Great", 60 to 79 "Good", 40 to 59 "Fair", under 40 "Low". Always say it's a rough guide written by
   Tether's rules, not a medical score.
+- Workouts count the time moving, not the pauses: the band records both. Pace is minutes a kilometre (or a
+  mile, where the iPhone's region uses miles) on foot, speed on a bike. Time in each zone comes from the
+  heart rate samples, each standing for the time moved since the one before, against the maximum in the
+  profile; without one, the zones card asks for a birthday.
 - The profile stays on the iPhone and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
   so nothing from the original file comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be

@@ -1,6 +1,6 @@
 // The Health tab: your profile picture inside today's health status ring, with the three parts behind the
-// score; then anything worth a look, your normal over the last 4 weeks as tiles, and questions about your
-// health answered from the band's numbers. Tether's rules write every line (HealthAdvisor in Fit3Kit), on the
+// score; then anything worth a look, your normal over the last 4 weeks as tiles, your latest workouts, and
+// questions about your health answered from the band's numbers. Tether's rules write every line (HealthAdvisor in Fit3Kit), on the
 // iPhone: nothing is sent anywhere. The screen says so. The first card opens the profile.
 import Combine
 import Fit3Kit
@@ -12,6 +12,8 @@ import SwiftUI
 @MainActor
 final class HealthTabModel: ObservableObject {
     @Published private(set) var brief = HealthBrief()
+    /// The workouts the band recorded, newest first.
+    @Published private(set) var workouts: [Workout] = []
 
     private var store: HealthStore?
     private var revision: Int?
@@ -41,6 +43,8 @@ final class HealthTabModel: ObservableObject {
         guard let store else { return }
         let fresh = HealthAdvisor.brief(store, now: now, goals: Self.goals())
         if fresh != brief { brief = fresh }
+        let list = store.workouts
+        if list != workouts { workouts = list }
     }
 
     /// The step goal Today shows and the sleep goal in the profile.
@@ -59,6 +63,8 @@ final class HealthTabModel: ObservableObject {
 /// Where the Health tab's cards lead.
 enum HealthRoute: Hashable {
     case profile
+    case workouts
+    case workout(String)
 }
 
 struct HealthTabView: View {
@@ -73,8 +79,15 @@ struct HealthTabView: View {
         NavigationStack {
             HealthTabScreen(model: model, zoom: zoom)
                 .navigationDestination(for: HealthRoute.self) { route in
-                    ProfileView(model: model)
-                        .zoomDestination(route, in: zoom)
+                    switch route {
+                    case .profile:
+                        ProfileView(model: model)
+                            .zoomDestination(route, in: zoom)
+                    case .workouts:
+                        WorkoutListView(model: model)
+                    case .workout(let id):
+                        WorkoutDetailView(model: model, id: id)
+                    }
                 }
         }
         .onAppear { model.attach(band.store, revision: band.revision) }
@@ -110,6 +123,8 @@ private struct HealthTabScreen: View {
                 }
                 HealthNormalSection(normals: brief.normals, daysOfData: brief.daysOfData)
                     .appearReveal(2)
+                WorkoutsCard(workouts: model.workouts)
+                    .scrollReveal()
                 HealthAskCard(model: model)
                     .scrollReveal()
                 HealthDisclaimer(text: "Tether isn't a medical device. Its notes come from your band's numbers and "

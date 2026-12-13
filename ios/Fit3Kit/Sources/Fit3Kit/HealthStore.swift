@@ -1,4 +1,5 @@
-// Tether for iPhone. On-device health history: steps, floors, heart rate, stress, blood oxygen and sleep.
+// Tether for iPhone. On-device health history: steps, floors, heart rate, stress, blood oxygen, sleep and
+// workouts.
 // Everything stays in one file on the phone; there is no server. The band resends about four weeks of
 // records on almost every new connection, so the store keeps the raw minutes for longer than that and
 // treats every record as possibly seen before: a replay never counts twice and never forces a save.
@@ -85,6 +86,7 @@ public final class HealthStore {
         var spo2: Reading?
         var episodes: [Episode] = []
         var stages: [Stage] = []
+        var workouts: [Workout] = []        // newest first
         var lastSync: Int64?
 
         init() {}
@@ -104,6 +106,8 @@ public final class HealthStore {
             spo2 = try c.decodeIfPresent(Reading.self, forKey: .spo2)
             episodes = try c.decodeIfPresent([Episode].self, forKey: .episodes) ?? []
             stages = try c.decodeIfPresent([Stage].self, forKey: .stages) ?? []
+            // A workout that can't be read is left out, not the rest of the file with it.
+            workouts = (try? c.decodeIfPresent([Lossy<Workout>].self, forKey: .workouts))?.compactMap(\.value) ?? []
             lastSync = try c.decodeIfPresent(Int64.self, forKey: .lastSync)
         }
     }
@@ -212,6 +216,15 @@ public final class HealthStore {
 
     // MARK: Storage
 
+    /// Decodes to nil instead of failing, so one entry that can't be read doesn't take a whole list with it.
+    struct Lossy<T: Decodable>: Decodable {
+        let value: T?
+
+        init(from decoder: Decoder) throws {
+            value = try? T(from: decoder)
+        }
+    }
+
     static let minute: Int64 = 60_000
     static let hour: Int64 = 3_600_000
     static let day: Int64 = 86_400_000
@@ -232,6 +245,9 @@ public final class HealthStore {
     /// base64 (the newest one is always kept).
     static let keepUnreadBatches = 20
     static let keepUnreadBytes = 4 * 1024 * 1024
+    /// Workouts are kept this long, the newest this many: about 3 KB an hour of workout.
+    static let keepWorkoutDays: Int64 = 400
+    static let keepWorkouts = 1_000
 
     /// A night's raw sleep sensor data (type 139), base64, kept in its own file.
     struct DetailEntry: Codable, Equatable {
@@ -624,12 +640,15 @@ public final class HealthStore {
         let historyCutoff = now - Self.keepHistoryDays * Self.day
         let readingCutoff = now - Self.keepReadingDays * Self.day
         let before = data.heart.count + data.stressLog.count + data.spo2Log.count + data.episodes.count + data.stages.count
+            + data.workouts.count
         data.heart = data.heart.filter { Int64($0.key) >= historyCutoff }
         data.stressLog = data.stressLog.filter { Int64($0.key) >= readingCutoff }
         data.spo2Log = data.spo2Log.filter { Int64($0.key) >= readingCutoff }
         data.episodes = data.episodes.filter { $0.end >= historyCutoff }
         data.stages = data.stages.filter { $0.end >= historyCutoff }
+        data.workouts = data.workouts.filter { $0.end >= now - Self.keepWorkoutDays * Self.day }
         let after = data.heart.count + data.stressLog.count + data.spo2Log.count + data.episodes.count + data.stages.count
+            + data.workouts.count
         if folded || before != after { touch() }
     }
 
@@ -967,6 +986,55 @@ public final class HealthStore {
         sleepDetailEntries()[uuid].flatMap { Data(base64Encoded: $0.data) }.map { [UInt8]($0) }
     }
 
+    // MARK: Workouts
+
+    /// Workouts, newest first.
+    public var workouts: [Workout] { data.workouts }
+
+    /// One workout, by its id.
+    public func workout(_ id: String) -> Workout? { data.workouts.first { $0.id == id } }
+
+    /// Why a workout can't be kept, or nil when it can.
+    public func workoutProblem(_ w: Workout, now: Date) -> String? {
+        guard w.start >= 946_684_800_000, w.end >= w.start else { return "its times are out of order" }
+        guard w.end - w.start <= 48 * Self.hour else { return "it is longer than 48 hours" }
+        guard w.end <= Self.ms(now) + 5 * Self.minute else { return "it ends after the iPhone's time (\(timeLabel(ms: w.end)))" }
+        return nil
+    }
+
+    /// True when a workout that ended at `end` (Unix ms) is too old to keep.
+    public func workoutTooOld(end: Int64, now: Date) -> Bool {
+        end < Self.ms(now) - Self.keepWorkoutDays * Self.day
+    }
+
+    /// True when a batch has a workout Tether couldn't read in full or can't keep. The band sends each workout
+    /// once, so a copy of such a batch is kept as it came.
+    public func workoutIncomplete(_ batch: HealthCodec.SyncData, now: Date) -> Bool {
+        batch.workoutsCut > 0 || batch.workouts.contains { workoutProblem($0, now: now) != nil }
+    }
+
+    /// Adds workouts, one per id. One the band sends again changes nothing, unless the kept one was cut short
+    /// and this one isn't. Returns how many were new or are now complete.
+    @discardableResult
+    public func addWorkouts(_ list: [Workout], now: Date) -> Int {
+        var added = 0
+        for w in list where workoutProblem(w, now: now) == nil && !workoutTooOld(end: w.end, now: now) {
+            if let i = data.workouts.firstIndex(where: { $0.id == w.id }) {
+                guard !data.workouts[i].complete && w.complete else { continue }
+                data.workouts[i] = w
+            } else {
+                data.workouts.append(w)
+            }
+            added += 1
+        }
+        guard added > 0 else { return 0 }
+        data.workouts.sort { $0.start > $1.start }
+        if data.workouts.count > Self.keepWorkouts { data.workouts.removeLast(data.workouts.count - Self.keepWorkouts) }
+        touch()
+        prune(Self.ms(now))
+        return added
+    }
+
     // MARK: Batches Tether couldn't read
 
     /// Keeps a batch Tether couldn't read exactly as the band sent it, in its own file. Then it can be
@@ -1012,13 +1080,14 @@ public final class HealthStore {
             if !batch.floors.isEmpty { addFloors(batch.floors, now: now) }
             if !batch.vitals.isEmpty { addVitals(batch.vitals, now: now) }
             if !batch.stages.isEmpty { addSleepStages(batch.stages, now: now) }
+            if !batch.workouts.isEmpty { addWorkouts(batch.workouts, now: now) }
             if batch.hasSleepDetail && !addSleepDetail(raw, info: batch.sleepDetails.first, now: now) {
                 left.append(entry)
                 continue
             }
-            // A sleep still not read in full stays kept: what could be read is in, and a later Tether
-            // may read the rest. The band sends each sleep only once.
-            if sleepIncomplete(batch, now: now) {
+            // A sleep or a workout still not read in full stays kept: what could be read is in, and a later
+            // Tether may read the rest. The band sends each only once.
+            if sleepIncomplete(batch, now: now) || workoutIncomplete(batch, now: now) {
                 left.append(entry)
                 continue
             }

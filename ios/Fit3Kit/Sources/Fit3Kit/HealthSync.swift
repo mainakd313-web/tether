@@ -12,7 +12,8 @@ public final class HealthSync {
         public var floors = 0
         public var stages = 0
         public var details = 0
-        public var total: Int { steps + readings + floors + stages + details }
+        public var workouts = 0
+        public var total: Int { steps + readings + floors + stages + details + workouts }
     }
 
     /// How a sync ended. Every sync that begins ends exactly once.
@@ -144,7 +145,7 @@ public final class HealthSync {
 
     var summary: String {
         "saved \(saved.steps) step minutes, \(saved.readings) readings, \(saved.floors) floor records, " +
-            "\(saved.stages) sleep stages, \(saved.details) nights of sleep detail" +
+            "\(saved.stages) sleep stages, \(saved.details) nights of sleep detail, \(saved.workouts) workouts" +
             (keptUnread > 0 ? "; \(keptUnread) batch(es) Tether couldn't read kept as they came" : "") +
             (unread > 0 ? "; \(unread) batch(es) left on the band unread" : "")
     }
@@ -217,6 +218,7 @@ public final class HealthSync {
         if !batch.floors.isEmpty { store.addFloors(batch.floors, now: now) }
         if !batch.vitals.isEmpty { store.addVitals(batch.vitals, now: now) }
         if !batch.stages.isEmpty { store.addSleepStages(batch.stages, now: now) }
+        let newWorkouts = batch.workouts.isEmpty ? 0 : store.addWorkouts(batch.workouts, now: now)
         var detailKept = false
         if batch.hasSleepDetail {
             // Sent once per night and gone from the band once confirmed: keep it as it came.
@@ -240,6 +242,7 @@ public final class HealthSync {
         saved.floors += batch.floors.count
         saved.readings += batch.vitals.count
         saved.stages += batch.stages.count
+        saved.workouts += newWorkouts
         if detailKept { saved.details += 1 }
         logBatch(batch, payload: payload, detailKept: detailKept)
 
@@ -266,17 +269,20 @@ public final class HealthSync {
                 log("could not read a \(name) part of a batch or keep a copy (\(store.lastError ?? "no detail")); the rest of it was skipped")
             }
         }
-        // A sleep record read only in part (a field Tether doesn't know cut it short) or that Tether can't
-        // keep: the band sends each sleep once and drops it when confirmed, so keep a copy of the batch
-        // as it came first, for a later Tether to read (`rereadUnread`). No copy, no confirmation.
-        if missed == nil && store.sleepIncomplete(batch, now: now) {
-            if store.addUnreadBatch(payload, type: HealthCodec.DataType.sleep, now: now) {
+        // A sleep or workout record read only in part (a field Tether doesn't know cut it short) or that Tether
+        // can't keep: the band sends each once and drops it when confirmed, so keep a copy of the batch as it
+        // came first, for a later Tether to read (`rereadUnread`). No copy, no confirmation.
+        let partial = store.sleepIncomplete(batch, now: now) ? HealthCodec.DataType.sleep
+            : store.workoutIncomplete(batch, now: now) ? HealthCodec.DataType.exercise : nil
+        if missed == nil, let partial {
+            let name = HealthCodec.DataType.label(partial)
+            if store.addUnreadBatch(payload, type: partial, now: now) {
                 keptUnread += 1
-                log("kept a copy of the sleep batch as it came (\(payload.count) bytes), for a later Tether to read in full")
+                log("kept a copy of the \(name) batch as it came (\(payload.count) bytes), for a later Tether to read in full")
             } else {
                 unread += 1
                 confirm = false
-                log("could not keep a copy of a sleep batch Tether couldn't read in full (\(store.lastError ?? "no detail")); " +
+                log("could not keep a copy of a \(name) batch Tether couldn't read in full (\(store.lastError ?? "no detail")); " +
                     "not confirmed, so the band keeps it")
             }
         }
@@ -327,6 +333,18 @@ public final class HealthSync {
             }
         }
         if !batch.stages.isEmpty { log("saved \(batch.stages.count) sleep stages") }
+        // The band sends each workout once too.
+        for w in batch.workouts {
+            let when = "\(store.timeLabel(ms: w.start)) (\(w.kindName.lowercased()), \((w.seconds + 30) / 60) min" +
+                (w.complete ? ")" : ", cut short)")
+            if let problem = store.workoutProblem(w, now: now) {
+                log("workout from the band, \(when): not kept, \(problem)")
+            } else if store.workoutTooOld(end: w.end, now: now) {
+                log("workout from the band, \(when): ended over 400 days ago, not kept")
+            } else {
+                log("workout from the band, \(when): saved")
+            }
+        }
         if detailKept {
             let night = batch.sleepDetails.first?.sleepId.map { ", night " + String($0.prefix(12)) } ?? ""
             log("kept a night's sleep detail (\(payload.count) bytes\(night))")

@@ -324,11 +324,11 @@ private struct ProfileHeartCard: View {
 
     private func note(estimate: Int?) -> String {
         if profiles.profile.maxHeartRate != nil {
-            return "Your zones use the maximum you set. Workouts, coming in the next update, show your time in each zone."
+            return "Your zones use the maximum you set. Each workout shows the time you spent in each zone."
         }
         if estimate != nil {
             return "Your maximum is 220 minus your age, a common estimate. If a fitness test gave you yours, set your own. "
-                + "Workouts, coming in the next update, show your time in each zone."
+                + "Each workout shows the time you spent in each zone."
         }
         return "Add your birthday, or set your own maximum, to see your heart rate zones."
     }
@@ -341,7 +341,7 @@ private struct ProfileZoneRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Capsule()
-                .fill(Palette.heart.opacity(0.25 + 0.15 * Double(zone.number)))
+                .fill(zone.tint)
                 .frame(width: 6, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Zone \(zone.number)")

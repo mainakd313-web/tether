@@ -39,6 +39,10 @@ public enum HealthCodec {
         public static let sleepDetail = 139
         /// Floors climbed. A real Fit3 sends one param per climb, over a hundred in one message.
         public static let floors = 141
+        /// A workout recorded on the band: its summary, then a sample about every 10 seconds of moving.
+        public static let exercise = 128
+        /// The weather during a workout, sent right after it. Tether skips it.
+        public static let exerciseWeather = 131
 
         /// The kinds whose batches stay on the band when they can't be read. Floors aren't among them:
         /// the band's floors batches were always confirmed, and that stays as it was.
@@ -51,13 +55,14 @@ public enum HealthCodec {
             case stress: return "stress"
             case spo2: return "blood oxygen"
             case sleepDetail: return "sleep detail"
+            case exercise: return "workout"
             default: return nil
             }
         }
 
         /// A name for the log, for any type.
         public static func label(_ type: Int) -> String {
-            name(type) ?? (type == floors ? "floors" : "type \(type)")
+            name(type) ?? (type == floors ? "floors" : type == exerciseWeather ? "workout weather" : "type \(type)")
         }
     }
 
@@ -658,6 +663,183 @@ public enum HealthCodec {
         return nil
     }
 
+    /// Type 128: workouts, length-prefixed records like the vitals. Fields seen on a real Fit3 (firmware AZE2),
+    /// in this order: 117 uuid (16 bytes); 5, 1 start, 2 end, 151, 153, 3 UTC offset (ms); 17 (a float, not
+    /// known yet), 18 active time (ms), 19 distance (m, float), 20 the kind of workout, 22 a count and 23 what it
+    /// counts (30001: strides), 26 and 27 the highest and average speed (m/s, floats), 28 to 42 (34 and 35 the
+    /// highest and average cadence, 36 and 37 the highest and lowest heart rate, floats), 52 to 57, 59, 60 and
+    /// 65, all 4 bytes; 67 (10 bytes); 46 the samples and 63 their active times, each with a 4-byte length.
+    /// A field Tether doesn't know ends that record: what came before it is kept, the record counts as cut
+    /// short, and the next record is read as usual.
+    static func exerciseRecords(_ m: [UInt8], from offset: Int)
+        -> (records: [Workout], cut: Int, end: Int, unknown: [UInt8])? {
+        var off = offset
+        var out: [Workout] = []
+        var cut = 0
+        var unknown: [UInt8] = []
+        for _ in 0..<1_000 {
+            guard off + 5 <= m.count else { return nil }
+            let more = m[off]
+            off += 1
+            guard more == 0 || more == 1 else { return nil }
+            let length = i32(m, off)
+            off += 4
+            guard length > 0, length <= LargeDataReceiver.maxBytes, off + length <= m.count else { return nil }
+            let end = off + length
+            var fields: [UInt8: Int] = [:]  // field id -> where its value starts
+            var blobs: [UInt8: Range<Int>] = [:]
+            var complete = true
+            var p = off
+            while p < end {
+                let fid = m[p]
+                p += 1
+                let width = exerciseWidth(fid)
+                if width < 0 {
+                    let size = p + 4 <= end ? i32(m, p) : -1
+                    guard size >= 0, p + 4 + size <= end else {
+                        unknown.append(fid)
+                        complete = false
+                        break
+                    }
+                    blobs[fid] = (p + 4)..<(p + 4 + size)
+                    p += 4 + size
+                } else {
+                    guard width > 0, p + width <= end else {
+                        unknown.append(fid)
+                        complete = false
+                        break
+                    }
+                    fields[fid] = p
+                    p += width
+                }
+            }
+            if let workout = workout(m, fields: fields, blobs: blobs, complete: complete) {
+                out.append(workout)
+                if !complete { cut += 1 }
+            } else {
+                cut += 1
+            }
+            off = end
+            if more == 0 { return (out, cut, off, unknown) }
+        }
+        return nil
+    }
+
+    /// Field widths in a workout record: > 0 fixed, -1 a blob with a 4-byte length, 0 unknown.
+    static func exerciseWidth(_ fid: UInt8) -> Int {
+        switch fid {
+        case 117: return 16
+        case 67: return 10
+        case 46, 63: return -1
+        case 1, 2, 3, 5, 17, 18, 19, 20, 22, 23, 26, 27, 28...42, 52...57, 59, 60, 65, 151, 153: return 4
+        default: return 0
+        }
+    }
+
+    /// A workout from its fields (where each value starts) and blobs; nil without a start and an end. A value
+    /// outside what a body can do is left out.
+    static func workout(_ m: [UInt8], fields: [UInt8: Int], blobs: [UInt8: Range<Int>], complete: Bool) -> Workout? {
+        guard let s = fields[1], let e = fields[2] else { return nil }
+        let start = bandTime(m, s)
+        func int(_ fid: UInt8, _ range: ClosedRange<Int>) -> Int? {
+            guard let o = fields[fid] else { return nil }
+            let value = i32(m, o)
+            return range.contains(value) ? value : nil
+        }
+        func float(_ fid: UInt8, _ range: ClosedRange<Double>) -> Double? {
+            guard let o = fields[fid] else { return nil }
+            let value = Double(f32(m, o))
+            return value.isFinite && range.contains(value) ? value : nil
+        }
+        func whole(_ value: Double?) -> Int? { value.map { Int($0.rounded()) } }
+        let samples = workoutSamples(m, blobs[46], blobs[63], start: start)
+        return Workout(
+            id: fields[117].map { Array(m[$0..<($0 + 16)]).hex } ?? "at\(start)",
+            kind: int(20, 0...Int(Int32.max)) ?? 0,
+            start: start,
+            end: bandTime(m, e),
+            activeMs: int(18, 1...(7 * 86_400_000)),
+            distance: float(19, 1...2_000_000),
+            steps: int(23, 0...Int(Int32.max)) == 30_001 ? int(22, 1...2_000_000) : nil,
+            maxSpeed: float(26, 0.01...100),
+            meanSpeed: float(27, 0.01...100),
+            maxCadence: whole(float(34, 1...400)),
+            meanCadence: whole(float(35, 1...400)),
+            maxHeart: whole(float(36, 25...250)),
+            minHeart: whole(float(37, 25...250)),
+            at: samples.at,
+            heart: samples.heart,
+            metres: samples.metres,
+            complete: complete)
+    }
+
+    /// A workout's samples (field 46, 28 bytes each: time, heart rate, cadence, two numbers, speed and the
+    /// metres since the one before, the rates and metres as floats) and their active times (field 63, 17 bytes
+    /// each: active ms, a count, the kilometre it's in, a byte and the sample's time). Returns the seconds moved
+    /// by each sample, its heart rate (0 when none) and the metres covered by then. Without active times in
+    /// step with the samples, the time between two samples counts up to 30 seconds.
+    static func workoutSamples(_ m: [UInt8], _ samples: Range<Int>?, _ actives: Range<Int>?, start: Int64)
+        -> (at: [Int], heart: [Int], metres: [Int]) {
+        guard let samples, !samples.isEmpty, samples.count % 28 == 0, samples.upperBound <= m.count,
+              samples.count / 28 <= 100_000 else { return ([], [], []) }
+        let n = samples.count / 28
+        var stamps: [Int64] = []
+        var heart: [Int] = []
+        var metres: [Int] = []
+        var covered = 0.0
+        for k in 0..<n {
+            let o = samples.lowerBound + 28 * k
+            stamps.append(bandTime(m, o))
+            let bpm = Double(f32(m, o + 4))
+            heart.append(bpm.isFinite && bpm >= 25 && bpm <= 250 ? Int(bpm.rounded()) : 0)
+            let step = Double(f32(m, o + 24))
+            if step.isFinite && step > 0 && step <= 1_000 { covered += step }
+            metres.append(Int(covered.rounded()))
+        }
+        var at: [Int] = []
+        if let actives, actives.count == 17 * n, actives.upperBound <= m.count {
+            var last = 0
+            for k in 0..<n {
+                let ms = i32(m, actives.lowerBound + 17 * k)
+                guard ms >= last, ms <= 7 * 86_400_000 else {
+                    at = []
+                    break
+                }
+                last = ms
+                at.append((ms + 500) / 1000)
+            }
+        }
+        if at.count != n {
+            at = []
+            var moved: Int64 = 0
+            var previous = start
+            for stamp in stamps {
+                moved += min(max(0, stamp - previous), 30_000)
+                previous = max(previous, stamp)
+                at.append(Int((moved + 500) / 1000))
+            }
+        }
+        return (at, heart, metres)
+    }
+
+    /// Records Tether skips, such as type 131, the weather during a workout: length-prefixed, like the vitals.
+    /// Returns where the param ends.
+    static func skipRecords(_ m: [UInt8], from offset: Int) -> Int? {
+        var off = offset
+        for _ in 0..<1_000 {
+            guard off + 5 <= m.count else { return nil }
+            let more = m[off]
+            off += 1
+            guard more == 0 || more == 1 else { return nil }
+            let length = i32(m, off)
+            off += 4
+            guard length > 0, length <= 65_536, off + length <= m.count else { return nil }
+            off += length
+            if more == 0 { return off }
+        }
+        return nil
+    }
+
     /// Everything Tether reads from one SYNC_DATA message. A message can carry several data params
     /// (floors come as one param per record), so every param is read, not only the first. Params carry
     /// no length, so the walk stops at the first one it can't read; what came before it still counts.
@@ -672,12 +854,17 @@ public enum HealthCodec {
         public var vitals: [VitalRecord] = []
         public var stages: [SleepStageRecord] = []
         public var floors: [FloorRecord] = []
+        /// Workouts (type 128), read in full or in part.
+        public var workouts: [Workout] = []
+        /// Workout records cut short by a field Tether doesn't know, or left out for having no times. The band
+        /// sends each workout once, so such a batch is kept as it came.
+        public var workoutsCut = 0
         public var sleepDetails: [SleepDetailInfo] = []
         /// Where each record's minute data (field 173) sits in the message, in step with `sleepDetails`.
         public var sleepDetailData: [Range<Int>?] = []
         /// True when the message had a type 139 param, read or not: the whole message is kept as it came.
         public var hasSleepDetail = false
-        /// Fields that cut a heart rate, sleep, stress or blood oxygen record short, for the log.
+        /// Fields that cut a heart rate, sleep, stress, blood oxygen or workout record short, for the log.
         public var unknownFields: [UnknownField] = []
 
         public struct UnknownField: Equatable {
@@ -724,6 +911,15 @@ public enum HealthCodec {
                 }
             case DataType.floors:
                 if let r = floorRecords(m, from: off) { out.floors += r.records; end = r.end }
+            case DataType.exercise:
+                if let r = exerciseRecords(m, from: off) {
+                    out.workouts += r.records
+                    out.workoutsCut += r.cut
+                    out.unknownFields += r.unknown.map { SyncData.UnknownField(type: type, field: Int($0)) }
+                    end = r.end
+                }
+            case DataType.exerciseWeather:
+                end = skipRecords(m, from: off)
             default:
                 break
             }

@@ -21,6 +21,7 @@ enum Palette {
     static let sleepGlow = Color(light: 0x9C8FF5, dark: 0xB3A8FF)
     static let oxygenGlow = Color(light: 0x5CB8F0, dark: 0x7CCBFF)
     static let stressGlow = Color(light: 0xF2B062, dark: 0xFFC878)
+    static let activeGlow = Color(light: 0x5CC6DC, dark: 0x86E6F4)
 
     /// Sleep stages, the way sleep charts usually show them: awake warm, REM light blue, light sleep indigo,
     /// deep sleep the darkest violet.
