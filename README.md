@@ -8,7 +8,7 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band. It als
 
 The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts and iMessages on the band, and rings the band for calls.
 
-It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot.
+It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot. It also opens only while Developer Mode is on, so leave Developer Mode on.
 
 The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone](https://mainakd313-web.github.io/tether/iphone/)** and follow its five steps. They are the same as these:
 
@@ -49,6 +49,7 @@ The web page only works while it's open, and it can't show the iPhone's messages
 - iOS doesn't let an app read other apps' notifications, so WhatsApp and similar apps don't reach the band. On iOS 27, a Shortcuts automation with the Notification trigger may pass them to Tether.
 - iOS doesn't tell apps who is calling, so the band shows "Incoming call". Calls only reach the band while Tether is running.
 - Neither the app nor the web page can write to Apple Health or update the band's firmware.
+- The app can't open while Developer Mode is off. Apple lets an app installed with a free Apple Account open only while Developer Mode is on, whichever tool installed it. The ways around that, such as TestFlight, need a paid Apple Developer account, and Tether stays free. The web page in Bluefy works without Developer Mode, but only while it's open.
 
 ## Try it without a band
 
