@@ -40,30 +40,35 @@ enum ShortcutGuide {
         }
     }
 
+    // The trigger comes first: until a shortcut has its Notifications or Message trigger, Shortcuts doesn't know
+    // what Shortcut Input holds, so tapping it offers no Body, Title, Content or Sender (an owner hit this).
     var steps: [ShortcutStep] {
         switch self {
         case .notifications:
             return [
-                ShortcutStep(number: 1, text: "Tap Open Shortcuts. A new shortcut opens.", extra: .openShortcuts),
+                ShortcutStep(number: 1, text: "Tap Open Shortcuts. A new, empty shortcut opens.", extra: .openShortcuts),
                 ShortcutStep(number: 2, text: "Tap its name at the top, choose Rename and type Band notifications.",
                              extra: .copyName),
-                ShortcutStep(number: 3, text: "Tap Add Action, search for Galaxy Fit3 and choose Send to Galaxy Fit3."),
-                ShortcutStep(number: 4, text: "Tap Message and choose Shortcut Input, then tap it again and choose Body. Tap From, choose Shortcut Input, tap it again and choose Title. Tap App and choose Any app."),
-                ShortcutStep(number: 5, text: "Tap Edit, then Automation. Choose Notification, then WhatsApp. Add one the same way for each app you want, and one for Tether, which the test uses.",
+                ShortcutStep(number: 3, text: "First say what starts it: tap Edit, then Automation, and choose Notifications (it may say When I receive a notification). Tap App, choose WhatsApp, then tap Done. Without this, Shortcut Input has no Body to choose in step 5."),
+                ShortcutStep(number: 4, text: "Tap the search bar at the bottom, type Galaxy Fit3 and tap Send to Galaxy Fit3. It reads Show Message from From on Galaxy Fit3."),
+                ShortcutStep(number: 5, text: "Tap the light-blue word Message. In the strip above the keyboard, tap Shortcut Input (swipe the strip if it's hidden, or tap Select Variable, then Shortcut Input). Then tap the blue Shortcut Input bubble and choose Body. If the list has no Body, choose Message."),
+                ShortcutStep(number: 6, text: "Tap From and add Shortcut Input the same way, but choose Title: the person's or group's name. Then tap the small arrow at the right of the action, tap the word next to App and choose Any app."),
+                ShortcutStep(number: 7, text: "Tap Edit, then the Info button. Tap Privacy and turn on Allow Running When Locked, so it runs by itself without asking."),
+                ShortcutStep(number: 8, text: "Add the other apps: for each one, tap Edit, then Automation, choose Notifications and pick the app. Add Tether too: the test uses it.",
                              extra: .apps),
-                ShortcutStep(number: 6, text: "Tap Edit, then the Info button. Tap Privacy and turn on Allow Running When Locked, so it runs by itself without asking."),
-                ShortcutStep(number: 7, text: "Tap Done, come back here and tap Send a test. If iOS asks whether the shortcut may use Tether, tap Always Allow."),
+                ShortcutStep(number: 9, text: "Tap Done, come back here and tap Send a test. If iOS asks whether the shortcut may use Tether, tap Always Allow."),
             ]
         case .texts:
             return [
-                ShortcutStep(number: 1, text: "Tap Open Shortcuts. A new shortcut opens.", extra: .openShortcuts),
+                ShortcutStep(number: 1, text: "Tap Open Shortcuts. A new, empty shortcut opens.", extra: .openShortcuts),
                 ShortcutStep(number: 2, text: "Tap its name at the top, choose Rename and type Band texts.",
                              extra: .copyName),
-                ShortcutStep(number: 3, text: "Tap Add Action, search for Galaxy Fit3 and choose Send to Galaxy Fit3."),
-                ShortcutStep(number: 4, text: "Tap Message and choose Shortcut Input, then tap it again and choose Content. Tap From, choose Shortcut Input, tap it again and choose Sender. Leave App on Messages."),
-                ShortcutStep(number: 5, text: "Tap Edit, then Automation, and choose Message. Leave Sender empty, so messages from anyone count. If Shortcuts needs something filled in, set Message Contains to a single space. Texts of one word are then skipped."),
-                ShortcutStep(number: 6, text: "Tap Edit, then the Info button. Tap Privacy and turn on Allow Running When Locked, so it runs by itself without asking."),
-                ShortcutStep(number: 7, text: "Tap Done. Send yourself a text to try it. If iOS asks whether the shortcut may use Tether, tap Always Allow."),
+                ShortcutStep(number: 3, text: "First say what starts it: tap Edit, then Automation, and choose Message. Leave Sender empty, so messages from anyone count. If Shortcuts needs something filled in, set Message Contains to a single space. Texts of one word are then skipped."),
+                ShortcutStep(number: 4, text: "Tap the search bar at the bottom, type Galaxy Fit3 and tap Send to Galaxy Fit3. It reads Show Message from From on Galaxy Fit3."),
+                ShortcutStep(number: 5, text: "Tap the light-blue word Message. In the strip above the keyboard, tap Shortcut Input (swipe the strip if it's hidden, or tap Select Variable, then Shortcut Input). Then tap the blue Shortcut Input bubble and choose Content."),
+                ShortcutStep(number: 6, text: "Tap From and add Shortcut Input the same way, but choose Sender. Leave App on Messages."),
+                ShortcutStep(number: 7, text: "Tap Edit, then the Info button. Tap Privacy and turn on Allow Running When Locked, so it runs by itself without asking."),
+                ShortcutStep(number: 8, text: "Tap Done. Send yourself a text to try it. If iOS asks whether the shortcut may use Tether, tap Always Allow."),
             ]
         }
     }
