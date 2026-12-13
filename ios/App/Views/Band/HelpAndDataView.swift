@@ -1,11 +1,12 @@
 // Help and data, opened from the Band tab: what to try when the band won't connect, the log of what Tether
 // and the band said, the permissions once all of them are allowed (while one isn't, the Band tab shows them
-// itself), deleting the health data kept on this iPhone, and forgetting the band.
+// itself), backups, deleting the health data kept on this iPhone, and forgetting the band.
 import SwiftUI
 
 struct HelpAndDataView: View {
     @EnvironmentObject private var band: BandManager
     @ObservedObject private var permissions = Permissions.shared
+    @ObservedObject private var backups = BackupManager.shared
     @Environment(\.dismiss) private var dismiss
     /// The Band tab's namespace: the screens these rows open grow out of them.
     let namespace: Namespace.ID
@@ -27,11 +28,15 @@ struct HelpAndDataView: View {
                                  tint: summary.tint, subtitle: summary.subtitle, namespace: namespace)
                         .appearReveal(2)
                 }
-                deleteButton
+                BandRouteRow(route: .backup, title: "Backup", systemName: "externaldrive",
+                             tint: backups.problem == nil ? Palette.accent : Palette.statusFair,
+                             subtitle: backups.summary, namespace: namespace)
                     .appearReveal(3)
+                deleteButton
+                    .appearReveal(4)
                 if band.hasBand {
                     forgetButton
-                        .appearReveal(4)
+                        .appearReveal(5)
                 }
             }
             .padding(.horizontal, Spacing.page)

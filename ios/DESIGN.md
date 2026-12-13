@@ -72,6 +72,10 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Reminders are few, and each says what to do: a day before this install stops opening (moved to 19:00
   when that falls before 9:00 or after 21:00), and once an evening (18:00 to 23:00) when the band's battery
   is at 20% or less and it isn't charging. Charging takes the battery reminder back.
+- Backups are one JSON file a day ("Tether backup YYYY-MM-DD.json") in a folder the person picks, the newest
+  7 kept; no other file in the folder is touched. Restoring checks the whole file first (size, kind,
+  version, how many entries, and every time, day, number and text) and makes the picture again from its
+  pixels. With daily backups on, what was on the iPhone is saved first as "… before restoring".
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.

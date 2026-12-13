@@ -461,6 +461,52 @@ public final class HealthStore {
         estimateCache = nil
     }
 
+    // MARK: Backup
+
+    /// The health data and the kept sleep detail as they are now, for a backup.
+    public func backupHealth() -> HealthBackup {
+        HealthBackup(snapshot: data, details: sleepDetailEntries())
+    }
+
+    /// Replaces the health data and the sleep detail with a backup's (checked by `TetherBackup.decode`), then
+    /// saves. Batches Tether couldn't read stay. False, with nothing changed, when the health file can't be
+    /// opened or written.
+    @discardableResult
+    public func restore(_ backup: HealthBackup, now: Date) -> Bool {
+        guard !loadFailed else {
+            lastError = lastError ?? "the health file couldn't be opened"
+            return false
+        }
+        var snapshot = backup.snapshot
+        if snapshot.version < Snapshot.currentVersion { Self.migrate(&snapshot, makeCalendar()) }
+        let previous = data, wasDirty = dirty
+        data = snapshot
+        prune(Self.ms(now))
+        touch()
+        guard save() else {
+            data = previous
+            dirty = wasDirty
+            changes += 1
+            summaryCache = nil
+            return false
+        }
+        let newest = backup.details.sorted { $0.value.at > $1.value.at }.prefix(Self.keepDetailNights)
+        let kept = Dictionary(newest.map { ($0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
+        detailVersion += 1
+        estimateCache = nil
+        guard let url = detailURL else {
+            memoryDetails = kept
+            return true
+        }
+        do {
+            try Self.write(try JSONEncoder().encode(kept), to: url)
+        } catch {
+            // The health data is back; only the raw sleep detail behind Tether's stage estimates is missing.
+            lastError = Self.describe(error)
+        }
+        return true
+    }
+
     public var heartRate: Reading? { data.heartRate }
     public var stress: Reading? { data.stress }
     public var spo2: Reading? { data.spo2 }

@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The screens the Band tab opens.
 enum BandRoute: Hashable {
-    case notifications, permissions, connectHelp, log, helpAndData
+    case notifications, permissions, connectHelp, log, helpAndData, backup
 }
 
 struct BandView: View {
@@ -83,8 +83,8 @@ struct BandView: View {
     }
 
     private var helpSubtitle: String {
-        band.hasBand ? "Connection help, the log, deleting health data and forgetting the band."
-            : "Connection help, the log and deleting health data."
+        band.hasBand ? "Connection help, the log, backups, deleting health data and forgetting the band."
+            : "Connection help, the log, backups and deleting health data."
     }
 
     /// Opens the Version pop-up: this build, a newer one when GitHub has it, and the button that installs it.
@@ -128,6 +128,8 @@ struct BandRouteScreen: View {
             LogView()
         case .helpAndData:
             HelpAndDataView(namespace: namespace)
+        case .backup:
+            BackupView()
         }
     }
 }

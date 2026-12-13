@@ -23,6 +23,7 @@ struct TetherApp: App {
                 KeepAlive.shared.reconcile()
                 UpdateCheck.shared.checkIfDue()
                 Reminders.refreshInstall()
+                BackupManager.shared.runIfDue()
                 Task { await Permissions.shared.refresh() }
             case .background:
                 BackgroundRefresh.schedule()

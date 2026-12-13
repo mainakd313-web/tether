@@ -652,7 +652,10 @@ final class BandManager: NSObject, ObservableObject {
         for (_, done) in waiters { done(outcome) }
         endHold(.sync)
         endHold(.link)
-        if outcome == .completed { refreshBatteryIfStale() }
+        if outcome == .completed {
+            refreshBatteryIfStale()
+            Task { @MainActor in BackupManager.shared.runIfDue() }
+        }
     }
 
     /// Syncs and waits for the band to finish, `timeout` seconds in all, connecting included. True only
@@ -1114,6 +1117,12 @@ final class BandManager: NSObject, ObservableObject {
         store.clear()
         revision += 1
         log("health data deleted")
+    }
+
+    /// A backup replaced the health data: the screens read it again.
+    func dataReplaced() {
+        revision += 1
+        log("health data restored from a backup")
     }
 
     // MARK: Helpers
