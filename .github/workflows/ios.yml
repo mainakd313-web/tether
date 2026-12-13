@@ -1,5 +1,6 @@
 # Builds the Tether iPhone app on a free GitHub Mac and publishes an unsigned Tether.ipa as a release.
-# SideStore signs it on the iPhone. The newest app is always at releases/latest/download/Tether.ipa.
+# siboot signs it on the iPhone with the owner's free Apple Account. The newest app is always at
+# releases/latest/download/Tether.ipa.
 # Every run, passed or failed, also refreshes the "build-log" release with its logs, which anyone can
 # read without signing in.
 name: iPhone app

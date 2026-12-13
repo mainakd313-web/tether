@@ -1,6 +1,6 @@
 # The Tether iPhone app, as an XcodeGen spec. GitHub Actions turns it into Tether.xcodeproj and builds an
-# unsigned Tether.ipa (.github/workflows/ios.yml); SideStore signs the app on the iPhone with the
-# owner's own Apple Account. On a Mac: `brew install xcodegen`, then `xcodegen generate` in this folder.
+# unsigned Tether.ipa (.github/workflows/ios.yml); siboot signs the app on the iPhone with the
+# owner's own free Apple Account, so it opens only while Developer Mode is on. On a Mac: `brew install xcodegen`, then `xcodegen generate` in this folder.
 name: Tether
 
 options:
