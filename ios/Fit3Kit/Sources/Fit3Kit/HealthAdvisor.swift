@@ -57,6 +57,84 @@ public struct HealthNormal: Equatable, Identifiable {
     public var rangeText: String { HealthAdvisor.rangeText(self) }
 }
 
+/// The goals the health status measures against: the step goal Tether shows on Today and the sleep goal in
+/// the profile.
+public struct HealthGoals: Equatable, Sendable {
+    public var steps: Int
+    public var sleepMinutes: Int
+
+    public init(steps: Int = 6000, sleepMinutes: Int = UserProfile.defaultSleepGoal) {
+        self.steps = steps
+        self.sleepMinutes = sleepMinutes
+    }
+}
+
+/// How you're doing, from 0 to 100: last night's sleep against your sleep goal, yesterday's steps against your
+/// step goal and today's resting heart rate against your normal, weighted 40, 30 and 30. A part without data
+/// leaves its weight to the others. Written by Tether's rules from the band's numbers.
+public struct HealthStatus: Equatable, Sendable {
+    public enum Part: String, CaseIterable, Sendable {
+        case sleep, activity, heart
+
+        public var name: String {
+            switch self {
+            case .sleep: return "Sleep"
+            case .activity: return "Activity"
+            case .heart: return "Resting heart rate"
+            }
+        }
+
+        /// Its share of the score.
+        public var weight: Double { self == .sleep ? 0.4 : 0.3 }
+    }
+
+    public enum Level: Equatable, Sendable {
+        case great, good, fair, low
+
+        /// 80 and up great, 60 to 79 good, 40 to 59 fair, under 40 low.
+        public init(score: Int) {
+            switch score {
+            case 80...: self = .great
+            case 60..<80: self = .good
+            case 40..<60: self = .fair
+            default: self = .low
+            }
+        }
+
+        public var name: String {
+            switch self {
+            case .great: return "Great"
+            case .good: return "Good"
+            case .fair: return "Fair"
+            case .low: return "Low"
+            }
+        }
+    }
+
+    public struct Item: Equatable, Identifiable, Sendable {
+        public let part: Part
+        /// 0 to 100; nil when there is nothing to score yet.
+        public let score: Int?
+        /// The number: "7 h 12 min", "8,240 steps", "61 bpm"; nil without one.
+        public let value: String?
+        /// One line about it: what it was measured against, or how to get it.
+        public let detail: String
+
+        public var id: String { part.rawValue }
+    }
+
+    /// 0 to 100; nil when no part has data.
+    public var score: Int?
+    /// Sleep, activity and resting heart rate, in that order.
+    public var items: [Item] = []
+    /// One line about today, led by the weakest part.
+    public var headline = ""
+
+    public var level: Level? { score.map(Level.init(score:)) }
+
+    public init() {}
+}
+
 /// What the Health tab shows, worked out by Tether's rules from the band's numbers.
 public struct HealthBrief: Equatable {
     /// Your normal for each number that has at least a week of days behind it.
@@ -65,6 +143,10 @@ public struct HealthBrief: Equatable {
     public var summary: [String] = []
     /// Numbers outside your normal that are worth a look.
     public var alerts: [String] = []
+    /// Today's health status, for the ring round the profile picture.
+    public var status = HealthStatus()
+    /// Past days in the last 4 weeks with steps or a night's sleep: your normal needs `minNormalDays`.
+    public var daysOfData = 0
 
     public init() {}
 
@@ -92,13 +174,111 @@ public enum HealthAdvisor {
 
     // MARK: The brief
 
-    public static func brief(_ store: HealthStore, now: Date) -> HealthBrief {
+    public static func brief(_ store: HealthStore, now: Date, goals: HealthGoals = HealthGoals()) -> HealthBrief {
         let facts = Facts(store, now: now)
         var brief = HealthBrief()
         brief.normals = facts.normals
         brief.summary = summary(facts)
         brief.alerts = alerts(facts)
+        brief.status = status(facts, goals: goals)
+        brief.daysOfData = facts.daysOfData
         return brief
+    }
+
+    // MARK: The health status
+
+    static func status(_ f: Facts, goals: HealthGoals) -> HealthStatus {
+        let sleepGoal = max(goals.sleepMinutes, 1)
+        let stepGoal = max(goals.steps, 1)
+        var items: [HealthStatus.Item] = []
+
+        if let night = f.lastNight, night.minutes > 0 {
+            let share = Double(night.minutes) / Double(sleepGoal)
+            items.append(HealthStatus.Item(part: .sleep, score: score(share), value: minutes(night.minutes),
+                                           detail: "Last night, \(percent(share)) of your \(goalText(sleepGoal)) goal"))
+        } else {
+            items.append(HealthStatus.Item(part: .sleep, score: nil, value: nil,
+                                           detail: "Wear your band to bed and sync in the morning."))
+        }
+
+        if let day = f.pastDays.last, day.day == f.yesterday, day.hasData {
+            let share = Double(day.steps) / Double(stepGoal)
+            items.append(HealthStatus.Item(part: .activity, score: score(share), value: "\(grouped(day.steps)) steps",
+                                           detail: "Yesterday, \(percent(share)) of your \(grouped(stepGoal)) step goal"))
+        } else {
+            items.append(HealthStatus.Item(part: .activity, score: nil, value: nil,
+                                           detail: "Wear your band through the day: yesterday's steps count here."))
+        }
+
+        if let resting = f.restingToday {
+            if let normal = f.normal(.restingHeart) {
+                let usual = Int(normal.typical.rounded())
+                let over = resting - usual
+                let detail: String
+                if over > 1 {
+                    detail = "Today, \(over) bpm above your usual \(usual) bpm"
+                } else if over < -1 {
+                    detail = "Today, \(-over) bpm below your usual \(usual) bpm"
+                } else {
+                    detail = "Today, about your usual \(usual) bpm"
+                }
+                items.append(HealthStatus.Item(part: .heart, score: min(100, max(0, 100 - 10 * max(0, over - 1))),
+                                               value: "\(resting) bpm", detail: detail))
+            } else {
+                items.append(HealthStatus.Item(part: .heart, score: nil, value: "\(resting) bpm",
+                                               detail: "Counts once Tether knows your normal, after \(minNormalDays) days."))
+            }
+        } else {
+            items.append(HealthStatus.Item(part: .heart, score: nil, value: nil,
+                                           detail: "Wear your band to bed to measure it."))
+        }
+
+        var status = HealthStatus()
+        status.items = items
+        let scored = items.compactMap { item in item.score.map { (weight: item.part.weight, value: Double($0)) } }
+        let weight = scored.reduce(0) { $0 + $1.weight }
+        if weight > 0 {
+            status.score = Int((scored.reduce(0) { $0 + $1.weight * $1.value } / weight).rounded())
+        }
+        status.headline = headline(items, score: status.score, goals: goals)
+        return status
+    }
+
+    /// The weakest part leads; with nothing weak, a line for the day.
+    static func headline(_ items: [HealthStatus.Item], score: Int?, goals: HealthGoals) -> String {
+        guard let score else {
+            return "Wear your band through the day and to bed, and your health status shows here."
+        }
+        var weakest: (part: HealthStatus.Part, score: Int)?
+        for item in items {
+            guard let s = item.score else { continue }
+            if weakest == nil || s < weakest!.score { weakest = (item.part, s) }
+        }
+        if let weakest, weakest.score < 70 {
+            switch weakest.part {
+            case .sleep:
+                return "Short sleep is pulling your status down. Aim for \(goalText(goals.sleepMinutes)) tonight."
+            case .activity:
+                return "Yesterday was quieter than your step goal. Try to fit in a walk today."
+            case .heart:
+                return "Your resting heart rate is up, so take it easier today. If it stays up or you feel unwell, "
+                    + "talk to a doctor."
+            }
+        }
+        return score >= 80 ? "Everything Tether measured looks on track." : "A steady day: nothing stands out."
+    }
+
+    /// A share of a goal as 0 to 100.
+    static func score(_ share: Double) -> Int {
+        Int((min(max(share, 0), 1) * 100).rounded())
+    }
+
+    /// "63%".
+    static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+
+    /// "8 h", "7 h 30 min".
+    static func goalText(_ total: Int) -> String {
+        total >= 60 && total % 60 == 0 ? "\(total / 60) h" : minutes(total)
     }
 
     static func summary(_ f: Facts) -> [String] {
@@ -383,6 +563,8 @@ public enum HealthAdvisor {
         let stress: [HealthStore.Reading]
         let spo2: [HealthStore.Reading]
         let normals: [HealthNormal]
+        /// Past days in the window with steps or a night's sleep.
+        let daysOfData: Int
         let clock: (Int64) -> String
         let dayName: (String) -> String
 
@@ -443,6 +625,7 @@ public enum HealthAdvisor {
                                             typical: n.typical, low: n.low, high: n.high, days: stepDays.count,
                                             typicalByNow: usual))
             }
+            daysOfData = Set(stepDays.map(\.day) + earlier.map(\.day)).count
             let restingDays = past.compactMap { store.heartDay($0.day).resting }.map(Double.init)
             if let n = HealthAdvisor.normal(restingDays, minWidth: 4) {
                 normals.append(HealthNormal(metric: .restingHeart, latest: restingNow.map(Double.init),

@@ -32,6 +32,15 @@ enum Palette {
     /// Tether's own accent: the steps green.
     static let accent = steps
 
+    /// Health status levels, for the ring round the profile picture, its level word and the Worth a look
+    /// card, nowhere else: green when things look good (Tether's own green), amber for fair, red for low.
+    static let statusGood = steps
+    static let statusGoodGlow = stepsGlow
+    static let statusFair = Color(light: 0xC98A00, dark: 0xF5B83D)
+    static let statusFairGlow = Color(light: 0xF0C045, dark: 0xFFD47A)
+    static let statusLow = Color(light: 0xD8433B, dark: 0xFF6259)
+    static let statusLowGlow = Color(light: 0xF2837C, dark: 0xFF9690)
+
     // Surfaces. Cards are Liquid Glass (`CardBackground`) over the page and its prism field.
     static let background = Color(light: 0xF2F3F7, dark: 0x000000)
     /// Opaque card colour, for a small mark that must hide what's behind it, such as the ring round a range

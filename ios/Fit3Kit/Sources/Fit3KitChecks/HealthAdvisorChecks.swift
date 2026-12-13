@@ -61,7 +61,30 @@ func runHealthAdvisorChecks() {
           "a stages question without stages says so")
     check(answer("Tell me a joke").hasPrefix("I can answer questions"), "anything else gets what Tether can answer")
 
+    // The health status round the profile picture.
+    let status = brief.status
+    check(status.items.map(\.part) == [.sleep, .activity, .heart], "the health status has its three parts in order")
+    check(status.items[0].score == 63 && status.items[0].value == "5 h 0 min"
+          && status.items[0].detail == "Last night, 63% of your 8 h goal", "sleep counts last night against the sleep goal")
+    check(status.items[1].score == 100 && status.items[1].value == "7,800 steps"
+          && status.items[1].detail == "Yesterday, 130% of your 6,000 step goal",
+          "activity counts yesterday's steps against the step goal, up to 100")
+    check(status.items[2].score == 0 && status.items[2].value == "72 bpm"
+          && status.items[2].detail == "Today, 12 bpm above your usual 60 bpm",
+          "a resting heart rate well above your usual scores low")
+    check(status.score == 55 && status.level == .fair, "the parts weigh 40, 30 and 30")
+    check(status.headline.hasPrefix("Your resting heart rate is up"), "the weakest part leads the headline")
+    check(brief.daysOfData == 14, "days of data for your normal")
+    let goals = HealthAdvisor.brief(store, now: now, goals: HealthGoals(steps: 10_000, sleepMinutes: 300)).status
+    check(goals.items[0].score == 100 && goals.items[1].score == 78 && goals.score == 63 && goals.level == .good
+          && goals.items[0].detail == "Last night, 100% of your 5 h goal", "the goals set the scores")
+    check(HealthStatus.Level(score: 80) == .great && HealthStatus.Level(score: 79) == .good
+          && HealthStatus.Level(score: 40) == .fair && HealthStatus.Level(score: 39) == .low, "the levels' edges")
+
     let empty = HealthAdvisor.brief(HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC")), now: now)
     check(empty.normals.isEmpty && empty.summary == ["Wear your band and let it sync to see your day here."]
           && empty.alerts.isEmpty, "without data the Health tab asks you to wear the band")
+    check(empty.status.score == nil && empty.status.items.allSatisfy { $0.score == nil && $0.value == nil }
+          && empty.status.headline.hasPrefix("Wear your band") && empty.daysOfData == 0,
+          "without data there is no health status yet, and each part says how to get it")
 }

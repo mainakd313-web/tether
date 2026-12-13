@@ -1,13 +1,14 @@
-// The Health tab: today in brief, numbers outside your normal, questions about your health answered from the
-// band's numbers, and your normal over the last 4 weeks. Tether's rules write every line (HealthAdvisor in
-// Fit3Kit), on the iPhone: nothing is sent anywhere. The screen says so, and says that an AI that writes the
-// answers comes later.
+// The Health tab: your profile picture inside today's health status ring, with the three parts behind the
+// score; then anything worth a look, your normal over the last 4 weeks as tiles, and questions about your
+// health answered from the band's numbers. Tether's rules write every line (HealthAdvisor in Fit3Kit), on the
+// iPhone: nothing is sent anywhere. The screen says so. The first card opens the profile.
 import Combine
 import Fit3Kit
 import SwiftUI
 
 /// Keeps the Health tab's brief. It reads the store when the data changes (BandManager bumps `revision`),
-/// once things settle, and when the app comes back, on the main thread like every other reader.
+/// once things settle, when the goals or the profile change and when the app comes back, on the main thread
+/// like every other reader.
 @MainActor
 final class HealthTabModel: ObservableObject {
     @Published private(set) var brief = HealthBrief()
@@ -38,8 +39,14 @@ final class HealthTabModel: ObservableObject {
         pending?.cancel()
         pending = nil
         guard let store else { return }
-        let fresh = HealthAdvisor.brief(store, now: now)
+        let fresh = HealthAdvisor.brief(store, now: now, goals: Self.goals())
         if fresh != brief { brief = fresh }
+    }
+
+    /// The step goal Today shows and the sleep goal in the profile.
+    static func goals() -> HealthGoals {
+        let steps = UserDefaults.standard.integer(forKey: "goal.steps")
+        return HealthGoals(steps: steps > 0 ? steps : 6000, sleepMinutes: ProfileStore.shared.profile.sleepGoalMinutes)
     }
 
     /// An answer from the band's numbers.
@@ -49,17 +56,31 @@ final class HealthTabModel: ObservableObject {
     }
 }
 
+/// Where the Health tab's cards lead.
+enum HealthRoute: Hashable {
+    case profile
+}
+
 struct HealthTabView: View {
     @EnvironmentObject private var band: BandManager
     @StateObject private var model = HealthTabModel()
+    @ObservedObject private var profiles = ProfileStore.shared
+    @AppStorage("goal.steps") private var stepGoal = 6000
+    @Namespace private var zoom
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
-            HealthTabScreen(model: model)
+            HealthTabScreen(model: model, zoom: zoom)
+                .navigationDestination(for: HealthRoute.self) { route in
+                    ProfileView(model: model)
+                        .zoomDestination(route, in: zoom)
+                }
         }
         .onAppear { model.attach(band.store, revision: band.revision) }
         .onChange(of: band.revision) { _, revision in model.dataChanged(revision: revision) }
+        .onChange(of: profiles.profile.sleepGoalMinutes) { _, _ in model.rebuild() }
+        .onChange(of: stepGoal) { _, _ in model.rebuild() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.rebuild() }
         }
@@ -69,28 +90,30 @@ struct HealthTabView: View {
 private struct HealthTabScreen: View {
     @EnvironmentObject private var band: BandManager
     @ObservedObject var model: HealthTabModel
+    @ObservedObject private var profiles = ProfileStore.shared
+    let zoom: Namespace.ID
 
     var body: some View {
         let brief = model.brief
         ScrollView {
             LazyVStack(spacing: Spacing.cards) {
-                HealthLinesCard(title: "Today in brief", lines: brief.summary, tint: Palette.accent)
-                    .appearReveal(0)
+                NavigationLink(value: HealthRoute.profile) {
+                    HealthStatusCard(status: brief.status, profile: profiles.profile, photo: profiles.photo)
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.pressable)
+                .zoomSource(HealthRoute.profile, in: zoom)
+                .appearReveal(0)
                 if !brief.alerts.isEmpty {
-                    HealthLinesCard(title: "Worth a look", lines: brief.alerts, tint: Palette.stress)
+                    HealthAlertsCard(alerts: brief.alerts)
                         .appearReveal(1)
                 }
-                HealthAskCard(model: model)
+                HealthNormalSection(normals: brief.normals, daysOfData: brief.daysOfData)
                     .appearReveal(2)
-                HealthNormalCard(normals: brief.normals)
+                HealthAskCard(model: model)
                     .scrollReveal()
-                Text("Tether isn't a medical device. These notes come from your band's numbers and simple rules; "
-                     + "talk to a doctor about anything that worries you.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+                HealthDisclaimer(text: "Tether isn't a medical device. Its notes come from your band's numbers and "
+                                 + "simple rules; talk to a doctor about anything that worries you.")
             }
             .padding(.horizontal, Spacing.page)
             .padding(.top, 4)
@@ -107,29 +130,220 @@ private struct HealthTabScreen: View {
     }
 }
 
-/// A titled card of short lines, each after a dot in the card's colour.
-private struct HealthLinesCard: View {
-    let title: String
-    let lines: [String]
-    let tint: Color
+// MARK: - The health status card
+
+/// The first card: the profile picture inside today's health status ring, the score and its level, one line
+/// about the day, then the three parts behind the score. It opens the profile.
+private struct HealthStatusCard: View {
+    let status: HealthStatus
+    let profile: UserProfile
+    let photo: UIImage?
 
     var body: some View {
-        Card(tint: tint) {
-            Text(title).font(.cardTitle)
-            ForEach(lines, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Circle()
-                        .fill(tint)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                    Text(line)
-                        .font(.body)
+        let level = status.level
+        Card(tint: level?.tint ?? Palette.accent) {
+            HStack(alignment: .center, spacing: 16) {
+                HealthRingAvatar(status: status, profile: profile, photo: photo, size: 104)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.headline)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    if let score = status.score, let level {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            RollingNumber(value: score, font: .heroNumber, tint: level.tint)
+                            Text(level.name)
+                                .font(.title3.weight(.semibold))
+                        }
+                        .accessibilityElement(children: .combine)
+                    } else {
+                        Text("No status yet")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(status.headline)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            VStack(spacing: 14) {
+                ForEach(status.items) { item in
+                    HealthStatusRow(item: item)
+                }
+            }
+            .padding(.top, 6)
+            Text("Health status scores last night's sleep, yesterday's steps and today's resting heart rate. "
+                 + "Tether's rules work it out on this iPhone.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var title: String {
+        if let first = profile.firstName { return first }
+        return profile.isEmpty ? "Set up your profile" : "Your profile"
+    }
+}
+
+/// One part of the health status: its icon, its number, a bar filled to its score and a line about it.
+private struct HealthStatusRow: View {
+    let item: HealthStatus.Item
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            GlowIcon(systemName: item.part.systemName, tint: item.part.tint, size: 30)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(item.part.name)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Text(item.value ?? "No data")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(item.value == nil ? Color.secondary : Color.primary)
+                }
+                ScoreBar(fraction: item.score.map { Double($0) / 100 }, tint: item.part.tint)
+                Text(item.detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Numbers outside your normal that are worth a look.
+private struct HealthAlertsCard: View {
+    let alerts: [String]
+
+    var body: some View {
+        Card(tint: Palette.statusFair) {
+            CardTitle(title: "Worth a look", systemName: "exclamationmark.circle.fill", tint: Palette.statusFair)
+            ForEach(alerts, id: \.self) { alert in
+                Text(alert)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+// MARK: - Your normal
+
+/// Your normal for each number with a week of days behind it, as tiles two by two; before that, one card
+/// that says how many days are in.
+private struct HealthNormalSection: View {
+    let normals: [HealthNormal]
+    let daysOfData: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if normals.isEmpty {
+            HealthNormalWaitingCard(days: daysOfData)
+        } else {
+            let row = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: Spacing.cards))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.cards))
+            VStack(spacing: Spacing.cards) {
+                HealthSectionHeader(title: "Your normal", detail: "The middle of your last 4 weeks, and where today stands.")
+                ForEach(Array(stride(from: 0, to: normals.count, by: 2)), id: \.self) { start in
+                    row {
+                        ForEach(normals[start..<min(start + 2, normals.count)]) { normal in
+                            HealthNormalTile(normal: normal)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
 }
+
+/// One number against your normal: the latest value, where it stands and what's usual.
+private struct HealthNormalTile: View {
+    let normal: HealthNormal
+
+    var body: some View {
+        let tint = normal.metric.tint
+        Card(spacing: 10, padding: 16, tint: tint) {
+            CardTitle(title: normal.metric.shortName, systemName: normal.metric.systemName, tint: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(normal.latest.map { normal.text($0) } ?? "No reading")
+                    .font(.rowNumber)
+                    .monospacedDigit()
+                    .foregroundStyle(normal.latest == nil ? Color.secondary : tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(normal.latestLabel.prefix(1).uppercased() + normal.latestLabel.dropFirst())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let chip {
+                Chip(text: chip.text, tint: chip.tint)
+            }
+            Spacer(minLength: 0)
+            Text(usual)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var usual: String {
+        normal.metric == .steps ? "Usually \(normal.text(normal.typical)) a day" : "Usually \(normal.text(normal.typical))"
+    }
+
+    /// Where the latest value stands. Amber only in the direction that matters: short sleep, few steps or a
+    /// resting heart rate above your normal.
+    private var chip: (text: String, tint: Color)? {
+        guard let status = normal.status else { return nil }
+        let steps = normal.metric == .steps
+        let text: String
+        switch status {
+        case .below: text = steps ? "Behind usual" : "Below usual"
+        case .within: text = steps ? "On pace" : "Usual"
+        case .above: text = steps ? "Ahead of usual" : "Above usual"
+        }
+        let concern = normal.metric == .restingHeart ? status == .above : status == .below
+        return (text, concern ? Palette.statusFair : Color.secondary)
+    }
+}
+
+/// Before there's a week of days: what your normal will show, and how many days are in.
+private struct HealthNormalWaitingCard: View {
+    let days: Int
+
+    var body: some View {
+        let needed = HealthAdvisor.minNormalDays
+        let have = min(days, needed)
+        Card {
+            CardTitle(title: "Your normal", systemName: "calendar", tint: Palette.accent)
+            Text("After a week with your band, Tether learns what's normal for you: your sleep, deep sleep, steps "
+                 + "and resting heart rate. Then it shows where each day stands.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScoreBar(fraction: Double(have) / Double(needed), tint: Palette.accent)
+            Text("\(have) of \(needed) days so far")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Questions
 
 /// A question box, suggested questions, and the answer to the last one.
 private struct HealthAskCard: View {
@@ -140,8 +354,9 @@ private struct HealthAskCard: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Card(tint: Palette.oxygen) {
-            Text("Ask about your health").font(.cardTitle)
+        Card {
+            CardTitle(title: "Ask about your health", systemName: "bubble.left.and.text.bubble.right.fill",
+                      tint: Palette.accent)
             HStack(spacing: 10) {
                 TextField("How did I sleep last night?", text: $question)
                     .textFieldStyle(.plain)
@@ -156,24 +371,26 @@ private struct HealthAskCard: View {
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.title)
-                        .foregroundStyle(Palette.oxygen)
+                        .foregroundStyle(Palette.accent)
                 }
                 .buttonStyle(.plain)
                 .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Ask")
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(HealthAdvisor.suggestions, id: \.self) { suggestion in
-                        Button(suggestion) {
-                            question = suggestion
-                            ask(suggestion)
-                        }
-                        .font(.subheadline)
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .tint(Palette.oxygen)
+            FlowLayout(spacing: 8) {
+                ForEach(HealthAdvisor.suggestions.prefix(4), id: \.self) { suggestion in
+                    Button {
+                        question = suggestion
+                        ask(suggestion)
+                    } label: {
+                        Text(suggestion)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Palette.surfaceRaised, in: Capsule())
                     }
+                    .buttonStyle(.plain)
                 }
             }
             if let asked, let answer {
@@ -191,8 +408,7 @@ private struct HealthAskCard: View {
                 .transition(.opacity)
                 .accessibilityElement(children: .combine)
             }
-            Text("Answered on this iPhone by Tether's rules, from your band's numbers. An AI that writes the answers "
-                 + "comes in a later update.")
+            Text("Answered on this iPhone by Tether's rules, from your band's numbers.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -208,120 +424,5 @@ private struct HealthAskCard: View {
             asked = trimmed
             answer = reply
         }
-    }
-}
-
-/// Your normal for each number with a week of days behind it, and where the latest one stands.
-private struct HealthNormalCard: View {
-    let normals: [HealthNormal]
-
-    var body: some View {
-        Card {
-            Text("Your normal").font(.cardTitle)
-            if normals.isEmpty {
-                Text("After a week of wearing your band, Tether shows what's normal for you here: your sleep, "
-                     + "steps and resting heart rate, and where today stands.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ForEach(normals) { normal in
-                    HealthNormalRow(normal: normal)
-                }
-                Text("From the last 4 weeks: the middle of your days, and the range 8 in 10 of them fell in.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-private struct HealthNormalRow: View {
-    let normal: HealthNormal
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(normal.metric.name)
-                    .font(.body.weight(.semibold))
-                Spacer(minLength: 8)
-                if let latest = normal.latest {
-                    Text(normal.text(latest))
-                        .font(.rowNumber)
-                        .foregroundStyle(tint)
-                        .monospacedDigit()
-                }
-            }
-            Text(detail)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HealthRangeBar(normal: normal, tint: tint)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var tint: Color {
-        switch normal.metric {
-        case .sleep, .deepSleep: return Palette.sleep
-        case .steps: return Palette.steps
-        case .restingHeart: return Palette.heart
-        }
-    }
-
-    private var detail: String {
-        var text = "Usually \(normal.text(normal.typical)), most days \(normal.rangeText)."
-        if normal.metric == .steps, let byNow = normal.typicalByNow {
-            text += " By this time of day you usually have \(normal.text(byNow))."
-        }
-        if let status = normal.status {
-            let label = normal.latestLabel.prefix(1).uppercased() + normal.latestLabel.dropFirst()
-            switch status {
-            case .below: text += " \(label): lower than usual."
-            case .within: text += " \(label): within your normal."
-            case .above: text += " \(label): higher than usual."
-            }
-        }
-        return text
-    }
-}
-
-/// Your normal range as a band on a track, with a dot for the latest value (not for today's steps, which
-/// aren't a whole day yet).
-private struct HealthRangeBar: View {
-    let normal: HealthNormal
-    let tint: Color
-
-    var body: some View {
-        GeometryReader { proxy in
-            let latest = normal.metric == .steps ? nil : normal.latest
-            let lowest = Swift.min(normal.low, latest ?? normal.low)
-            let highest = Swift.max(normal.high, latest ?? normal.high)
-            let pad = Swift.max((highest - lowest) * 0.15, 1)
-            let start = lowest - pad
-            let span = Swift.max(highest + pad - start, 1)
-            let width = proxy.size.width
-            let low = CGFloat((normal.low - start) / span) * width
-            let high = CGFloat((normal.high - start) / span) * width
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Palette.hairline)
-                    .frame(height: 6)
-                Capsule()
-                    .fill(tint.opacity(0.4))
-                    .frame(width: Swift.max(high - low, 6), height: 6)
-                    .offset(x: low)
-                if let latest {
-                    Circle()
-                        .fill(tint)
-                        .frame(width: 12, height: 12)
-                        .offset(x: CGFloat((latest - start) / span) * width - 6)
-                }
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: 14)
-        .accessibilityHidden(true)
     }
 }

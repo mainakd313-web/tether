@@ -16,6 +16,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
   `calories`, active minutes `active`. Each has a lighter `…Glow` partner for gradients.
 - Sleep stages: `sleepAwake`, `sleepREM`, `sleepLight`, `sleepDeep`.
 - Actions and Tether itself use `Palette.accent`, the steps green. Set `.tint(Palette.accent)` at the root.
+- Health status levels have their own colours, used only on the ring round the profile picture, its level
+  and the Worth a look card: `statusGood` (the accent green) for great and good, `statusFair` amber,
+  `statusLow` red, each with a `…Glow` partner.
 - Small text is `.primary` or `.secondary`, never a data colour. Data colours are for numbers of 20 pt and
   up, icons, rings and charts.
 
@@ -38,7 +41,13 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - A card starts with `CardTitle(title:systemName:tint:opens:)`; `opens: true` adds the chevron when the
   card opens a screen.
 - Two-up tiles use `LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())],
-  spacing: 14)`.
+  spacing: 14)`, or rows of two with `.fixedSize(horizontal: false, vertical: true)` when both tiles in a row
+  should end level (Today's readings, the Health tab's normal). At accessibility text sizes they stack.
+- A group of tiles that needs a name gets a `HealthSectionHeader` above it, on the page: a `.title3`
+  semibold title and one line under it. Single cards don't need one; their `CardTitle` names them.
+- The Health tab opens with its biggest card: the profile picture inside the health status ring
+  (`HealthRingAvatar`), the score and level, one line, then the parts behind the score. Nothing else on the
+  tab repeats those numbers.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
@@ -126,6 +135,13 @@ Say what a reading means, plainly, without diagnosing:
 - "Your normal" is the middle of the last 4 weeks and the range 8 in 10 days fell in, needing a week of
   days first. Compare today with it, not with fixed targets; today's steps compare with the same time of
   day.
+- The health status is a score from 0 to 100: last night's sleep against the sleep goal (40%), yesterday's
+  steps against the step goal (30%) and today's resting heart rate against your normal (30%, 10 points off
+  for each bpm more than 1 above your usual). A part without data leaves its share to the others. 80 and up
+  is "Great", 60 to 79 "Good", 40 to 59 "Fair", under 40 "Low". Always say it's a rough guide written by
+  Tether's rules, not a medical score.
+- The profile stays on the iPhone and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
+  so nothing from the original file comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
   off."
 

@@ -299,8 +299,10 @@ struct HealthStat: Identifiable {
 
 /// The last line of every health screen.
 struct HealthDisclaimer: View {
+    var text = "Tether isn't a medical device. Readings come from your band and can be off."
+
     var body: some View {
-        Text("Tether isn't a medical device. Readings come from your band and can be off.")
+        Text(text)
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
