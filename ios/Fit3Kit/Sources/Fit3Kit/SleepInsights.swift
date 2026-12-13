@@ -1,0 +1,69 @@
+import Foundation
+
+/// Plain notes on a night's sleep stages: deep and REM sleep against the shares that are usual for
+/// adults and against your own recent nights, and how long you lay awake. Written by these rules, not by
+/// a model, from the band's stages or Tether's estimate of them (`SleepNight.estimated`).
+public enum SleepInsights {
+    /// Usual shares of time asleep for adults, in percent.
+    static let usualDeep = 13...23
+    static let usualREM = 20...25
+    /// REM outside these shares gets a note saying it was short or long.
+    static let noteREM = 15...30
+
+    /// Notes for `night`, compared with the nights before it in `nights` that have stages too. Empty
+    /// without stages.
+    public static func notes(for night: HealthStore.SleepNight, nights: [HealthStore.SleepNight]) -> [String] {
+        guard let stages = night.stages, stages.asleep > 0 else { return [] }
+        var out: [String] = []
+        let deep = share(stages.deep, of: stages.asleep)
+        let rem = share(stages.rem, of: stages.asleep)
+        let deepUsual = "\(usualDeep.lowerBound) to \(usualDeep.upperBound)%"
+        let remUsual = "\(usualREM.lowerBound) to \(usualREM.upperBound)%"
+
+        if deep < usualDeep.lowerBound {
+            out.append("Deep sleep was short: \(minutes(stages.deep)), \(deep)% of your sleep, where \(deepUsual) is usual. "
+                       + "Deep sleep comes mostly in the first hours of the night, so a late or broken start cuts it.")
+        } else if deep > usualDeep.upperBound {
+            out.append("Plenty of deep sleep: \(minutes(stages.deep)), \(deep)% of your sleep, more than the usual \(deepUsual). "
+                       + "The body makes up deep sleep after a short night or a hard day.")
+        } else {
+            out.append("Deep sleep: \(minutes(stages.deep)), \(deep)% of your sleep, within the usual \(deepUsual).")
+        }
+
+        if rem < noteREM.lowerBound {
+            out.append("REM sleep was short: \(minutes(stages.rem)), \(rem)% of your sleep, where \(remUsual) is usual. "
+                       + "REM sleep grows longer toward morning, so waking early or a restless last hour cuts it most.")
+        } else if rem > noteREM.upperBound {
+            out.append("A lot of REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, more than the usual \(remUsual).")
+        } else {
+            out.append("REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, close to the usual \(remUsual).")
+        }
+
+        let inBed = max(night.inBedMinutes, 1)
+        if stages.awake * 100 >= inBed * 15 {
+            let longest = night.blocks.filter { $0.kind == HealthCodec.SleepStageKind.awake }.map(\.minutes).max() ?? 0
+            out.append("You lay awake or restless for \(minutes(stages.awake)), \(share(stages.awake, of: inBed))% of the night; "
+                       + "the longest stretch was \(minutes(longest)).")
+        }
+
+        let earlier = nights.filter { $0.day < night.day && ($0.stages?.asleep ?? 0) > 0 }.suffix(7)
+        if earlier.count >= 3 {
+            let average = Int((Double(earlier.reduce(0) { $0 + ($1.stages?.deep ?? 0) }) / Double(earlier.count)).rounded())
+            let difference = stages.deep - average
+            if abs(difference) >= 10 {
+                out.append("That's \(minutes(abs(difference))) \(difference > 0 ? "more" : "less") deep sleep than your "
+                           + "average of \(minutes(average)) over the \(earlier.count) nights before.")
+            }
+        }
+        return out
+    }
+
+    static func share(_ part: Int, of whole: Int) -> Int {
+        whole > 0 ? Int((Double(part) * 100 / Double(whole)).rounded()) : 0
+    }
+
+    /// "1 h 5 min", "45 min": as the app writes durations.
+    static func minutes(_ total: Int) -> String {
+        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
+    }
+}

@@ -279,10 +279,14 @@ struct SleepNightDetail: Identifiable, Equatable {
     let score: Int?
     /// Times the band saw you wake up.
     let awakenings: Int
-    /// Deep, light, REM and awake, in that order; empty when the band didn't measure stages.
+    /// Deep, light, REM and awake, in that order; empty without stages.
     let stages: [SleepStageShare]
     let segments: [SleepSegment]
     let wakes: [SleepWake]
+    /// The stages are Tether's estimate from the band's minute-by-minute record, not the band's own.
+    let estimated: Bool
+    /// Notes on the stages, written by Tether's rules (`SleepInsights`).
+    let notes: [String]
     /// The day's other sleeps, oldest first.
     let naps: [SleepNap]
     var id: String { day }
@@ -365,7 +369,8 @@ enum HealthReader {
                         floors: Int(point.floors.rounded()), hasData: point.hasData)
         }
         let todaySteps = stepsDay(store, day: today, now: now)
-        let nights = store.sleepNights().map { night($0) }
+        let sleeps = store.sleepNights()
+        let nights = sleeps.map { night($0, nights: sleeps) }
         let weekKeys = Array(monthDays.suffix(7)).map { $0.day }
 
         var s = TodaySnapshot()
@@ -428,7 +433,8 @@ enum HealthReader {
                               highest: heart.highest, average: heart.average, resting: heart.resting)
     }
 
-    static func night(_ night: HealthStore.SleepNight) -> SleepNightDetail {
+    /// One day's sleep, with notes that compare it with the nights before it in `nights`.
+    static func night(_ night: HealthStore.SleepNight, nights: [HealthStore.SleepNight] = []) -> SleepNightDetail {
         let blocks = night.blocks.sorted { $0.start < $1.start }
         var segments: [SleepSegment] = []
         for (index, block) in blocks.enumerated() {
@@ -455,7 +461,8 @@ enum HealthReader {
         return SleepNightDetail(day: night.day, start: moment(night.start), end: moment(night.end),
                                 asleepMinutes: night.minutes, inBedMinutes: night.inBedMinutes,
                                 efficiency: night.efficiency, score: night.score, awakenings: awakenings,
-                                stages: shares, segments: segments, wakes: wakes, naps: naps)
+                                stages: shares, segments: segments, wakes: wakes, estimated: night.estimated,
+                                notes: SleepInsights.notes(for: night, nights: nights), naps: naps)
     }
 
     /// The times the band saw you wake up: awake stretches with sleep before and after them, and gaps

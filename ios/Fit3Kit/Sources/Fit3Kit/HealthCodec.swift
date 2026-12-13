@@ -567,9 +567,11 @@ public enum HealthCodec {
     }
 
     /// The records of one type 139 param that starts at `offset`, and where the param ends.
-    static func detailRecords(_ m: [UInt8], from offset: Int) -> (records: [SleepDetailInfo], end: Int)? {
+    static func detailRecords(_ m: [UInt8], from offset: Int)
+        -> (records: [SleepDetailInfo], data: [Range<Int>?], end: Int)? {
         var off = offset
         var out: [SleepDetailInfo] = []
+        var ranges: [Range<Int>?] = []
         for _ in 0..<64 {
             guard off + 5 <= m.count else { return nil }
             let more = m[off]
@@ -582,6 +584,7 @@ public enum HealthCodec {
             var uuid: String?
             var sleepId: String?
             var at: Int64?
+            var data: Range<Int>?
             var p = off
             while p < end {
                 let fid = m[p]
@@ -601,14 +604,16 @@ public enum HealthCodec {
                     let blob = i32(m, p)
                     p += 4
                     guard blob >= 0, p + blob <= end else { return nil }
+                    data = p..<(p + blob)
                     p += blob
                 default:
                     return nil  // unknown field: its width is unknown
                 }
             }
             out.append(SleepDetailInfo(uuid: uuid, sleepId: sleepId, at: at, bytes: length))
+            ranges.append(data)
             off = end
-            if more == 0 { return (out, off) }
+            if more == 0 { return (out, ranges, off) }
         }
         return nil
     }
@@ -668,6 +673,8 @@ public enum HealthCodec {
         public var stages: [SleepStageRecord] = []
         public var floors: [FloorRecord] = []
         public var sleepDetails: [SleepDetailInfo] = []
+        /// Where each record's minute data (field 173) sits in the message, in step with `sleepDetails`.
+        public var sleepDetailData: [Range<Int>?] = []
         /// True when the message had a type 139 param, read or not: the whole message is kept as it came.
         public var hasSleepDetail = false
         /// Fields that cut a heart rate, sleep, stress or blood oxygen record short, for the log.
@@ -710,7 +717,11 @@ public enum HealthCodec {
                 if let r = stageRecords(m, from: off) { out.stages += r.records; end = r.end }
             case DataType.sleepDetail:
                 out.hasSleepDetail = true
-                if let r = detailRecords(m, from: off) { out.sleepDetails += r.records; end = r.end }
+                if let r = detailRecords(m, from: off) {
+                    out.sleepDetails += r.records
+                    out.sleepDetailData += r.data
+                    end = r.end
+                }
             case DataType.floors:
                 if let r = floorRecords(m, from: off) { out.floors += r.records; end = r.end }
             default:

@@ -648,6 +648,7 @@ do {
 runDataChecks()
 runBandChecks()
 runFeatureChecks()
+runSleepEstimateChecks()
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

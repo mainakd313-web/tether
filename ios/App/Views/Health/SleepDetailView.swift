@@ -1,5 +1,6 @@
 // Sleep: one night at a time, last night first. Time asleep, time in bed, efficiency, the stages through
-// the night, the time in each stage, when you woke up, and the last 7 nights.
+// the night (the band's, or Tether's estimate), the time in each stage, notes on them, when you woke up,
+// and the last 7 nights.
 import Charts
 import SwiftUI
 
@@ -78,7 +79,11 @@ private struct SleepNightContent: View {
                 .scrollReveal()
         }
         if !night.stages.isEmpty {
-            SleepStageListCard(stages: night.stages)
+            SleepStageListCard(stages: night.stages, estimated: night.estimated)
+                .scrollReveal()
+        }
+        if !night.notes.isEmpty {
+            SleepNotesCard(notes: night.notes, estimated: night.estimated)
                 .scrollReveal()
         }
         SleepWakesCard(night: night)
@@ -102,7 +107,11 @@ private struct SleepNightContent: View {
     private var note: String? {
         var lines: [String] = []
         if night.efficiency != nil { lines.append("Efficiency is how much of your time in bed you were asleep.") }
-        if night.stages.isEmpty { lines.append("Your band didn't record sleep stages for this night.") }
+        if night.stages.isEmpty {
+            lines.append("There are no sleep stages for this night: Tether doesn't have the band's minute-by-minute record of it.")
+        } else if night.estimated {
+            lines.append("The stages are Tether's estimate, so they won't match your band's screen minute for minute.")
+        }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 }
@@ -116,6 +125,12 @@ private struct SleepStagesCard: View {
     var body: some View {
         Card(tint: Palette.sleep) {
             Text("Sleep stages").font(.cardTitle)
+            if night.estimated {
+                Text("Estimated by Tether from your band's heart and movement readings.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             SleepStagesChart(night: night)
                 .accessibilityLabel("Sleep stages through the night, from \(Format.clock(night.start)) to \(Format.clock(night.end)).")
         }
@@ -156,11 +171,12 @@ private struct SleepStagesChart: View {
 /// Minutes and share of the night in each stage.
 private struct SleepStageListCard: View {
     let stages: [SleepStageShare]
+    let estimated: Bool
 
     var body: some View {
         Card(tint: Palette.sleep) {
             Text("Time in each stage").font(.cardTitle)
-            SleepStageBar(stages: stages)
+            SleepStageBar(stages: stages, estimated: estimated)
             ForEach(stages) { share in
                 SleepStageRow(share: share)
             }
@@ -192,6 +208,35 @@ private struct SleepStageRow: View {
         }
         .font(.body)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Notes on the night's stages, written by Tether's rules.
+private struct SleepNotesCard: View {
+    let notes: [String]
+    let estimated: Bool
+
+    var body: some View {
+        Card(tint: Palette.sleep) {
+            Text("What your night shows").font(.cardTitle)
+            ForEach(notes, id: \.self) { note in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Circle()
+                        .fill(Palette.sleep)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text(note)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(estimated
+                 ? "Written by Tether's rules from its estimate of your stages, so take them as a rough guide."
+                 : "Written by Tether's rules from your band's stages.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

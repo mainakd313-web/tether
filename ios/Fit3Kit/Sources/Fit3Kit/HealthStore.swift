@@ -165,7 +165,8 @@ public final class HealthStore {
         /// The local day the sleep ended on, "YYYY-MM-DD".
         public let day: String
         /// Minutes asleep in the night: the whole time in bed, less the awake stages when the band
-        /// measured stages. The naps are apart (`napMinutes`, `totalMinutes`).
+        /// measured stages. Tether's estimated stages leave it as the band recorded it. The naps are apart
+        /// (`napMinutes`, `totalMinutes`).
         public let minutes: Int
         /// The band's sleep score, 0-100.
         public let score: Int?
@@ -175,6 +176,9 @@ public final class HealthStore {
         public let end: Int64
         /// Every stage stretch in time order (empty without stage data).
         public let blocks: [StageBlock]
+        /// The stages are Tether's estimate from the band's minute-by-minute sleep record
+        /// (`SleepEstimate`), not stages the band sent.
+        public let estimated: Bool
         /// How many times the band saw you wake up during the night.
         public let awakenings: Int
         /// The day's other sleeps, oldest first: naps, an evening sleep.
@@ -264,6 +268,10 @@ public final class HealthStore {
     /// The kept unread batches were read again this launch.
     private var rereadDone = false
     private var summaryCache: (changes: Int, zone: String, value: [String: DaySummary])?
+    /// Bumped whenever the sleep detail file may have changed, so the stage estimates are worked out again.
+    private var detailVersion = 0
+    /// Tether's stage estimates by the uuid of each night's type 16 record, with what they came from.
+    private var estimateCache: (detail: Int, episodes: [String], stages: [String: [Stage]])?
     /// Where sleep detail goes: next to the main file.
     var detailURL: URL? { fileURL?.deletingLastPathComponent().appendingPathComponent("sleepdetail.json") }
     /// Where unread batches go: next to the main file.
@@ -310,6 +318,7 @@ public final class HealthStore {
     }
 
     private func load() {
+        detailVersion += 1
         guard let url = fileURL else { return }
         switch Self.read(Snapshot.self, at: url) {
         case .loaded(var snapshot):
@@ -432,6 +441,8 @@ public final class HealthStore {
         dirty = false
         changes += 1
         summaryCache = nil
+        detailVersion += 1
+        estimateCache = nil
     }
 
     public var heartRate: Reading? { data.heartRate }
@@ -907,6 +918,7 @@ public final class HealthStore {
         all[key] = entry
         let newest = all.sorted { $0.value.at > $1.value.at }.prefix(Self.keepDetailNights)
         let kept = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        detailVersion += 1
         guard let url = detailURL else {
             memoryDetails = kept
             return true
@@ -928,6 +940,27 @@ public final class HealthStore {
 
     /// How many nights of raw sleep detail are kept.
     public var sleepDetailCount: Int { sleepDetailEntries().count }
+
+    /// Tether's estimate of the stages of each kept night that has its minute-by-minute record, by the uuid
+    /// of the night's type 16 record. Worked out again only when the record file or the nights change.
+    func estimatedStages() -> [String: [Stage]] {
+        let ids = data.episodes.map(\.id)
+        if let cache = estimateCache, cache.detail == detailVersion, cache.episodes == ids { return cache.stages }
+        let episodes = Dictionary(data.episodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var out: [String: [Stage]] = [:]
+        for entry in sleepDetailEntries().values {
+            guard let bytes = Data(base64Encoded: entry.data) else { continue }
+            for night in SleepEstimate.nights(in: [UInt8](bytes)) {
+                guard let sleepId = night.info.sleepId, out[sleepId] == nil, let episode = episodes[sleepId],
+                      let start = night.info.at else { continue }
+                let stages = SleepEstimate.stretches(SleepEstimate.stages(night.minutes), sleepId: sleepId,
+                                                     from: start, clippedTo: episode.start...episode.end)
+                if !stages.isEmpty { out[sleepId] = stages }
+            }
+        }
+        estimateCache = (detail: detailVersion, episodes: ids, stages: out)
+        return out
+    }
 
     /// One kept night's raw data, by the uuid of its record, for the checks and for export.
     public func sleepDetail(_ uuid: String) -> [UInt8]? {
@@ -1119,10 +1152,23 @@ public final class HealthStore {
         let minutes = Int((Double(Self.sleepDurationMs(night, data.stages)) / 60_000).rounded())
         var stages: StageMinutes?
         var blocks: [StageBlock] = []
+        // The band's own stages when it sent them for the whole night; else Tether's estimate, when every
+        // part of the night has its minute-by-minute record.
+        var source: [Stage]?
+        var estimated = false
         if night.allSatisfy({ Self.completeStages($0, data.stages) }) {
+            source = data.stages
+        } else {
+            let estimates = estimatedStages()
+            if night.allSatisfy({ !(estimates[$0.id] ?? []).isEmpty }) {
+                source = night.flatMap { estimates[$0.id] ?? [] }
+                estimated = true
+            }
+        }
+        if let source {
             var deep = 0.0, light = 0.0, rem = 0.0, awake = 0.0
             for e in night {
-                for st in Self.stagesFor(e, data.stages) {
+                for st in Self.stagesFor(e, source) {
                     let mins = Double(st.end - st.start) / 60_000
                     switch st.kind {
                     case HealthCodec.SleepStageKind.deep: deep += mins
@@ -1162,8 +1208,8 @@ public final class HealthStore {
         let start = night.map(\.start).min() ?? first.start
         let end = night.map(\.end).max() ?? first.end
         return SleepNight(day: day, minutes: minutes, score: night.last(where: { $0.score != nil })?.score,
-                          stages: stages, start: start, end: end, blocks: blocks, awakenings: awakenings,
-                          naps: naps)
+                          stages: stages, start: start, end: end, blocks: blocks, estimated: estimated,
+                          awakenings: awakenings, naps: naps)
     }
 
     // MARK: Sleep helpers (port of Fit3-App Fit3Sleep)

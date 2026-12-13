@@ -164,7 +164,7 @@ struct SleepVitalCard: View {
             if let night {
                 SleepDurationText(minutes: night.asleepMinutes)
                 if !night.stages.isEmpty {
-                    SleepStageBar(stages: night.stages)
+                    SleepStageBar(stages: night.stages, estimated: night.estimated)
                 }
                 Text(HealthWords.span(night.start, night.end))
                     .font(.footnote)
@@ -193,8 +193,11 @@ struct SleepVitalCard: View {
         guard let night else { return "Wear your band tonight to see your sleep here." }
         let title = HealthWords.nightTitle(night, today: today)
         if HealthWords.isStale(night.end) { return "\(title). Wear your band tonight for a new night." }
-        guard !night.naps.isEmpty else { return title }
-        return "\(title). \(HealthWords.allDay(night, today: today))"
+        var text = night.naps.isEmpty ? title : "\(title). \(HealthWords.allDay(night, today: today))"
+        if night.estimated && !night.stages.isEmpty {
+            text += text.hasSuffix(".") ? " Stages estimated by Tether." : ". Stages estimated by Tether."
+        }
+        return text
     }
 }
 
@@ -255,6 +258,8 @@ struct SleepDurationText: View {
 /// A thin bar split into a night's stages: deep, light, REM and awake, each as long as its share.
 struct SleepStageBar: View {
     let stages: [SleepStageShare]
+    /// The stages are Tether's estimate, not the band's own.
+    var estimated = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -276,7 +281,7 @@ struct SleepStageBar: View {
 
     private var label: String {
         let parts = stages.filter { $0.minutes > 0 }.map { "\($0.stage.name) \(Format.minutes($0.minutes))" }
-        return "Sleep stages: " + parts.joined(separator: ", ") + "."
+        return (estimated ? "Sleep stages, estimated by Tether: " : "Sleep stages: ") + parts.joined(separator: ", ") + "."
     }
 }
 
