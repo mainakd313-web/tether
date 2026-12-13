@@ -6,7 +6,7 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band. It als
 
 ## The iPhone app
 
-The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts, iMessages and other apps' notifications (WhatsApp, Instagram, Gmail and more) on the band, and rings the band for calls. Tap a card on its Today screen to see that metric's charts and history.
+The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts, iMessages and other apps' notifications (WhatsApp, Instagram, Gmail and more) on the band, and rings the band for calls. Tap a card on its Today screen to see that metric's charts and history. It also keeps the band's weather screen up to date with the forecast for where your iPhone is, from [Open-Meteo](https://open-meteo.com) (free, no account).
 
 It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot. It also opens only while Developer Mode is on, so leave Developer Mode on.
 

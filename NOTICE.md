@@ -8,6 +8,8 @@ Its Bluetooth protocol code is based on these open-source projects, also under G
 - **Fit3Bridge** by Gokul Arumugam (https://github.com/GokulArumugam/Fit3Bridge): the Swift and web port that confirmed the protocol on a real band from an iPhone.
 - **samsung-app-for-ios** by Vinizera-ai (https://github.com/Vinizera-ai/samsung-app-for-ios): a Python and Swift port used as a cross-check.
 
+Weather data by **Open-Meteo.com** (https://open-meteo.com), under CC BY 4.0. The iPhone app sends it rounded coordinates (about 1 km) and nothing else about you.
+
 Typeface: **Archivo** by Omnibus-Type, under the SIL Open Font License 1.1 (see fonts/OFL.txt).
 
 Tether is not affiliated with, endorsed by, or connected to Samsung Electronics. Samsung, Galaxy, Galaxy Fit and Galaxy Wearable are trademarks of Samsung Electronics Co., Ltd.

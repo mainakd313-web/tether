@@ -397,6 +397,63 @@ private func weatherChecks() {
           "condition names")
     check(WeatherCodec.symbolName(wmoCode: 0, isDay: true) == "sun.max.fill" && WeatherCodec.symbolName(wmoCode: 0, isDay: false) == "moon.stars.fill" &&
           WeatherCodec.symbolName(wmoCode: 95, isDay: true) == "cloud.bolt.rain.fill", "symbol names")
+    openMeteoChecks()
+}
+
+// MARK: - Open-Meteo: the forecast the band gets
+
+private func openMeteoChecks() {
+    let url = OpenMeteo.forecastURL(latitude: 22.572_646, longitude: 88.363_895)?.absoluteString ?? ""
+    check(url.hasPrefix("https://api.open-meteo.com/v1/forecast?") && url.contains("latitude=22.57") &&
+          url.contains("longitude=88.36") && !url.contains("22.5726") && url.contains("timeformat=unixtime") &&
+          url.contains("past_days=1"), "forecast request: rounded coordinates, Unix times, yesterday included")
+    check(OpenMeteo.rounded(-0.004) == 0 && OpenMeteo.rounded(12.345_6) == 12.35, "coordinates rounded to 0.01°")
+
+    // India: local midnight is 18:30 UTC and local hours start at half past, as Open-Meteo gives them.
+    let midnight = 1_796_668_200                      // 2026-12-08 00:00 IST
+    let day = 86_400
+    let now = Date(timeIntervalSince1970: TimeInterval(midnight + day + 10 * 3600 + 1200))   // 9 Dec 10:20 IST
+    let hourTimes = (0..<72).map { midnight + $0 * 3600 }
+    func list(_ values: [String]) -> String { "[" + values.joined(separator: ",") + "]" }
+    let temps = hourTimes.indices.map { $0 == 35 ? "null" : String(20 + $0 % 10) }
+    let rain = hourTimes.indices.map { $0 < 34 ? "null" : String($0) }
+    let json = """
+    {"latitude":22.57,"longitude":88.36,"timezone":"Asia/Kolkata","utc_offset_seconds":19800,
+     "current":{"time":\(Int(now.timeIntervalSince1970)),"interval":900,"temperature_2m":27.4,"relative_humidity_2m":61,
+                "apparent_temperature":29.1,"is_day":1,"weather_code":2,"wind_speed_10m":7.9},
+     "hourly":{"time":\(list(hourTimes.map(String.init))),"temperature_2m":\(list(temps)),
+               "precipitation_probability":\(list(rain)),"weather_code":\(list(hourTimes.map { _ in "3" })),
+               "is_day":\(list(hourTimes.map { ($0 - midnight) % day / 3600 < 18 ? "1" : "0" }))},
+     "daily":{"time":[\(midnight),\(midnight + day),\(midnight + 2 * day)],"weather_code":[61,2,null],
+              "temperature_2m_max":[25.5,31.2,29.0],"temperature_2m_min":[17.1,18.4,null],
+              "sunrise":[\(midnight + 22_000),\(midnight + day + 22_060),\(midnight + 2 * day + 22_120)],
+              "sunset":[\(midnight + 62_000),\(midnight + day + 61_990),\(midnight + 2 * day + 61_980)],
+              "uv_index_max":[5.1,6.25,null]}}
+    """
+    let place = WeatherPlace(latitude: 22.57, longitude: 88.36, city: "Kolkata", region: "West Bengal", country: "India")
+    guard let r = try? OpenMeteo.report(from: Data(json.utf8), place: place, now: now) else {
+        check(false, "an Open-Meteo answer reads")
+        return
+    }
+    let firstHour = Int(r.hours.first?.time.timeIntervalSince1970 ?? 0)
+    check(r.city == "Kolkata" && r.region == "West Bengal" && r.country == "India" && r.timeZoneId == "Asia/Kolkata",
+          "place names and time zone")
+    check(r.temperature == 27.4 && r.feelsLike == 29.1 && r.wmoCode == 2 && r.isDay && r.humidity == 61 && r.windKph == 7.9,
+          "current conditions")
+    check(r.high == 31.2 && r.low == 18.4 && r.yesterdayHigh == 25.5 && r.yesterdayLow == 17.1 && r.uvIndex == 6.25,
+          "today's high, low and UV, and yesterday's high and low")
+    check(r.sunrise == Date(timeIntervalSince1970: TimeInterval(midnight + day + 22_060)) &&
+          r.sunset == Date(timeIntervalSince1970: TimeInterval(midnight + day + 61_990)), "today's sunrise and sunset")
+    check(firstHour == midnight + day + 10 * 3600 && r.hours.count == 24, "24 hours from the current local hour (10:00 IST)")
+    check(!r.hours.contains { Int($0.time.timeIntervalSince1970) == midnight + 35 * 3600 }, "an hour without a temperature is left out")
+    check(r.hours.first?.rainChance == 34 && r.hours.first?.isDay == true, "rain chance and day or night per hour")
+    check(r.days.count == 1 && r.days.first?.high == 31.2 && r.days.first?.wmoCode == 2,
+          "days from today; a day with missing values is left out")
+    let packet = WeatherCodec.packet(r)
+    check(packet.first == 0xc1 && packet.count <= WeatherCodec.maxPacketBytes, "it makes a band packet of \(packet.count) bytes")
+    let early = Date(timeIntervalSince1970: TimeInterval(midnight - 60))
+    check((try? OpenMeteo.report(from: Data(json.utf8), place: place, now: early)) == nil, "a forecast that starts later than now isn't used")
+    check((try? OpenMeteo.report(from: Data("{}".utf8), place: place, now: now)) == nil, "a broken answer isn't used")
 }
 
 // MARK: - Activity goals (health service 10)

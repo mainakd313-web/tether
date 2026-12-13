@@ -213,6 +213,9 @@ final class BandManager: NSObject, ObservableObject {
             self?.log("ringing stopped: \(reason)")
         }
         session.onBandCallAction = { [weak self] action in self?.log("band call button: \(action)") }
+        session.onWeatherRequest = { request in
+            Task { @MainActor in WeatherService.shared.bandAsked(request) }
+        }
         session.iconProvider = { app, size in NotificationIcons.icon(for: app, size: size) }
         session.health.onStatus = { [weak self] text, busy in self?.healthStatus(text, busy: busy) }
         session.health.onChange = { [weak self] in self?.revision += 1 }
@@ -515,7 +518,15 @@ final class BandManager: NSObject, ObservableObject {
             setLink(.ready, "Connected")
             // Before the session's first sync, which starts a moment after this.
             flushOutbox()
+            Task { @MainActor in WeatherService.shared.bandConnected() }
         }
+    }
+
+    /// Shows a forecast on the band's weather screen. False when the band isn't connected.
+    @discardableResult
+    func sendWeather(_ report: WeatherReport) -> Bool {
+        guard session.phase == .ready else { return false }
+        return session.sendWeather(report)
     }
 
     // MARK: Writing

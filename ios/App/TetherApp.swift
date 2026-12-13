@@ -18,6 +18,7 @@ struct TetherApp: App {
             switch phase {
             case .active:
                 BandManager.shared.appBecameActive()
+                WeatherService.shared.appBecameActive()
                 KeepAlive.shared.reconcile()
                 UpdateCheck.shared.checkIfDue()
                 Task { await Permissions.shared.refresh() }

@@ -712,4 +712,29 @@ func runBandChecks() {
         check(["RX LOCATION 8600", "RX CALENDAR 0c", "RX TILES 00011403170201031c0202031d020303", "RX APPS c00201030a0001010100"]
               .allSatisfy { wire.logs.contains($0) }, "their messages are logged by name")
     }
+
+    // MARK: Session: weather (service 5)
+
+    do {
+        let (session, clock, wire) = makeSession()
+        var requests: [WeatherCodec.Request] = []
+        session.onWeatherRequest = { requests.append($0) }
+        let report = WeatherReport(city: "Testville", region: "", country: "", timeZoneId: "Asia/Kolkata",
+                                   updated: clock.now, wmoCode: 2, isDay: true, temperature: 24, feelsLike: 25,
+                                   high: 30, low: 18, yesterdayHigh: nil, yesterdayLow: nil, sunrise: nil, sunset: nil,
+                                   hours: [], fahrenheit: false)
+        check(!session.sendWeather(report), "no weather before the band is ready")
+        bringUp(session, clock)
+        clock.advance(3)
+        fromBand(session, SapService.weather, [0x00])
+        fromBand(session, SapService.weather, [0x01, 0x00, 0x01])
+        fromBand(session, SapService.weather, [0x40])
+        check(requests == [.current, .refresh], "the band's weather requests reach the app, other messages don't")
+        let start = wire.frames.count
+        check(session.sendWeather(report), "weather sent once the band is ready")
+        let out = sent(wire, from: start)
+        check(out.count == 1 && out.first?.service == SapService.weather && out.first?.message == WeatherCodec.packet(report),
+              "the forecast goes out on the weather service as one message")
+        check(!wire.logs.contains { $0.contains(Array("Testville".utf8).hex) }, "the place's name isn't written to the log")
+    }
 }
