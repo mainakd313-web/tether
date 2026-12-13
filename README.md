@@ -2,11 +2,11 @@
 
 Free software that connects a Samsung Galaxy Fit3 to an iPhone without Samsung's Galaxy Wearable app. It comes as an iPhone app and as a web page.
 
-It reads steps, heart rate, sleep, blood oxygen and stress from the band. It also sets the band's time and language and rings the band so you can find it. The web page also sends notes to the band and switches watch faces. Your data stays on your own device. Nothing is uploaded.
+It reads steps, heart rate, sleep, blood oxygen and stress from the band. It also sets the band's time and language and rings the band so you can find it. The web page also sends notes to the band and switches watch faces. Your data stays on your own device. Nothing is uploaded. The iPhone app asks GitHub, at most every 30 minutes, whether a newer build is out; that request carries nothing about you or your data.
 
 ## The iPhone app
 
-The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts and iMessages on the band, and rings the band for calls.
+The app does what a web page can't. It keeps the band connected in the background and syncs by itself. It shows your texts, iMessages and other apps' notifications (WhatsApp, Instagram, Gmail and more) on the band, and rings the band for calls. Tap a card on its Today screen to see that metric's charts and history.
 
 It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot. It also opens only while Developer Mode is on, so leave Developer Mode on.
 
@@ -18,8 +18,8 @@ The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether/iphone]
 4. In siboot, under **Install**, tap the app's name and choose **Custom .ipa**. Paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**. The link goes in siboot's page, not in a-Shell's text screen, which only takes commands. (The setup page's line copies the link for you before it starts siboot.)
 5. The first time, siboot pairs with the iPhone. When it says **Pair this iPhone**, tap **Start pairing** and leave the small floating window open until it says **Tap Pair with siboot**. Then, in Settings, under Privacy & Security, open Developer Mode, tap **Pair with siboot** at the bottom, and type your passcode and the code from the floating window. If the entry isn't there, go back and open Developer Mode again; Wi-Fi has to be on. siboot then asks for an Apple Account. A separate, free one is a good idea. Trust that account in Settings, under General, then VPN & Device Management.
 6. If the Tether web page is open in Bluefy, close it. The band talks to one app at a time.
-7. Open Tether, tap **Search for my band** and choose your band.
-8. Under **Messages on your band**, tap **Set up** and follow the steps. They create a Shortcuts automation that passes each text to the band.
+7. Open Tether. A short guide asks for Bluetooth, notifications and location, then finds your band.
+8. In the **Band** tab, open **Notifications** and follow the steps. They create the Shortcuts automations that pass texts and other apps' notifications to the band, and a test checks they work.
 
 Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. To update Tether, install it from the same link again. Your data stays.
 
@@ -46,7 +46,7 @@ The band talks to one device at a time. When you switch from a computer back to 
 
 The web page only works while it's open, and it can't show the iPhone's messages or calls on the band. The iPhone app does both, within what iOS allows:
 
-- iOS doesn't let an app read other apps' notifications, so WhatsApp and similar apps don't reach the band. On iOS 27, a Shortcuts automation with the Notification trigger may pass them to Tether.
+- iOS doesn't let an app read other apps' notifications by itself. A Shortcuts automation with the Notification trigger passes them to Tether, and iOS makes you create it: the app's Notifications setup walks you through it.
 - iOS doesn't tell apps who is calling, so the band shows "Incoming call". Calls only reach the band while Tether is running.
 - Neither the app nor the web page can write to Apple Health or update the band's firmware.
 - The app can't open while Developer Mode is off. Apple lets an app installed with a free Apple Account open only while Developer Mode is on, whichever tool installed it. The ways around that, such as TestFlight, need a paid Apple Developer account, and Tether stays free. The web page in Bluefy works without Developer Mode, but only while it's open.
