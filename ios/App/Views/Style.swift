@@ -184,114 +184,65 @@ struct CardBackground: View {
             .fill(RadialGradient(colors: [(tint ?? .clear).opacity(scheme == .dark ? 0.24 : 0.13), .clear],
                                  center: .topLeading, startRadius: 0, endRadius: 280))
             .glassEffect(.regular, in: shape)
-            .overlay { PrismBeam(cornerRadius: cornerRadius) }
             .overlay { PrismRim(cornerRadius: cornerRadius) }
     }
 }
 
-/// The lamp's light (`PrismLight`) entering a card at its top-left corner and splitting inside the glass: a
-/// narrow fan of the spectrum that starts at the corner, red bent least and violet most, and fades as it
-/// crosses the card, with a white spot where it enters and, in dark mode, a faint glow around it. Its angle
-/// comes from where the card is on screen at each frame, refracted at the glass's face, so as the page
-/// scrolls the beam swings: steeper as the card moves down and away from the lamp, shallower as it rises
-/// towards it. It lies under the card's content. Held at one angle under Reduce Motion; not drawn under
-/// Reduce Transparency.
-struct PrismBeam: View {
-    var cornerRadius: CGFloat = Radius.card
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// How far the beam reaches into a full-width card, in points.
-    static let reach: CGFloat = 230
-    /// The width of the spectrum's fan, in degrees.
-    static let spread: Double = 11
-
-    var body: some View {
-        if !reduceTransparency {
-            let dark = scheme == .dark
-            let still = reduceMotion
-            Color.clear
-                .overlay(alignment: .topLeading) {
-                    // The fan points right from the middle of its square, and that middle sits on the corner.
-                    fan(dark: dark)
-                        .frame(width: Self.reach * 2, height: Self.reach * 2)
-                        .offset(x: -Self.reach, y: -Self.reach)
-                }
-                .visualEffect { effect, proxy in
-                    effect
-                        .scaleEffect(PrismLight.beamScale(proxy), anchor: .topLeading)
-                        .rotationEffect(PrismLight.beamTurn(proxy, still: still), anchor: .topLeading)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .blendMode(dark ? .plusLighter : .normal)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func fan(dark: Bool) -> some View {
-        let half = Self.spread / 2
-        return ZStack {
-            if dark {
-                Rectangle()
-                    .fill(AngularGradient(stops: PrismField.white(0.1), center: .center,
-                                          startAngle: .degrees(-half * 2.8), endAngle: .degrees(half * 2.8)))
-            }
-            Rectangle()
-                .fill(AngularGradient(stops: PrismField.band(dark ? 0.6 : 0.34), center: .center,
-                                      startAngle: .degrees(-half), endAngle: .degrees(half)))
-            RadialGradient(colors: [.white.opacity(dark ? 0.32 : 0.5), .clear], center: .center,
-                           startRadius: 0, endRadius: 34)
-        }
-        .mask {
-            RadialGradient(stops: [Gradient.Stop(color: .white, location: 0),
-                                   Gradient.Stop(color: .white.opacity(0.6), location: 0.45),
-                                   Gradient.Stop(color: .clear, location: 1)],
-                           center: .center, startRadius: 0, endRadius: Self.reach)
-        }
-    }
-}
-
-/// The glass's cut edge catching the lamp's light: a 1 pt hairline that runs through the spectrum at the
-/// point of the rounded top-left corner whose face looks back at the lamp (`PrismLight.glintAngle`), and is
-/// clear the rest of the way round. As the page scrolls the glint slides round the corner, towards the left
-/// side while the card is high on the screen and up onto the top as it moves down. Still under Reduce
-/// Motion; not drawn under Reduce Transparency.
+/// The glass's cut edge catching the lamp's light (`PrismLight`): a short stretch of the edge lights up,
+/// white where the light is strongest and fringed with the spectrum either side, as light refracted at a
+/// glass bevel is, and the edge is clear the rest of the way round. The glint travels with the scroll
+/// (`PrismLight.glintPoint`): on the top edge towards the right while the card is low on the screen, then
+/// leftwards along the top, round the top-left corner and down the left side as the card rises, and back
+/// again when the page scrolls back. It rests in the corner under Reduce Motion and isn't drawn under Reduce
+/// Transparency.
 struct PrismRim: View {
     var cornerRadius: CGFloat = Radius.card
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// How far the gradient reaches past the card, so turning it never uncovers the edge.
-    static let overscan: CGFloat = 220
+    /// How far the glint's light spreads each way along the edge, in points.
+    static let reach: CGFloat = 64
 
     var body: some View {
         if !reduceTransparency {
+            let dark = scheme == .dark
             let still = reduceMotion
             let radius = cornerRadius
+            let reach = Self.reach
             Color.clear
-                .overlay {
-                    Rectangle().fill(Self.glint).padding(-Self.overscan)
+                .overlay(alignment: .topLeading) {
+                    // Drawn round the card's top-left corner point, then moved to its place on the edge.
+                    Self.glint(dark: dark)
+                        .frame(width: reach * 2, height: reach * 2)
+                        .offset(x: -reach, y: -reach)
                 }
                 .visualEffect { effect, proxy in
-                    effect.rotationEffect(PrismLight.rimTurn(proxy, cornerRadius: radius, still: still))
+                    effect.offset(PrismLight.glintOffset(proxy, cornerRadius: radius, reach: reach, still: still))
                 }
                 .mask {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(lineWidth: 1)
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(lineWidth: 1.25)
                 }
-                .opacity(scheme == .dark ? 0.75 : 0.45)
-                .blendMode(scheme == .dark ? .plusLighter : .normal)
+                .opacity(dark ? 0.9 : 0.6)
+                .blendMode(dark ? .plusLighter : .normal)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
-    /// The spectrum across 48° round the card's centre, centred on `PrismLight.glintCentre`, clear elsewhere.
-    static let glint = AngularGradient(stops: PrismField.band(1), center: .center,
-                                       startAngle: .degrees(PrismLight.glintCentre - 24),
-                                       endAngle: .degrees(PrismLight.glintCentre + 24))
+    /// The glint's light round its centre: white at the heart in dark mode (violet on paper, where white
+    /// can't show), then the spectrum outwards from violet to red, fading to nothing at `reach`.
+    static func glint(dark: Bool) -> RadialGradient {
+        let colors = PrismField.spectrum
+        var stops = [Gradient.Stop(color: dark ? .white : colors[colors.count - 1], location: 0)]
+        let last = Double(colors.count - 1)
+        for (index, color) in colors.reversed().enumerated() {
+            let location = 0.14 + 0.7 * Double(index) / last
+            stops.append(Gradient.Stop(color: color.opacity(1 - 0.4 * location), location: location))
+        }
+        stops.append(Gradient.Stop(color: .clear, location: 1))
+        return RadialGradient(stops: stops, center: .center, startRadius: 0, endRadius: reach)
+    }
 }
 
 /// A small value with its label underneath.

@@ -65,15 +65,15 @@ Every surface is real Liquid Glass (`.glassEffect`), not a blur:
   It stays in place while the cards scroll over it, so the glass bends the colour as it moves. Dark mode adds
   the light (`.plusLighter`); light mode lays it on paper at lower strength. A health screen turns it down
   (`.screenBackground(strength: 0.6)`) so its metric colour leads.
-- Each card catches the lamp twice, both drawn by `CardBackground`:
-  - `PrismBeam`: the light entering at the card's top-left corner and splitting inside the glass into a
-    narrow fan of the spectrum that fades across the card, under its content. Its angle is worked out at
-    each frame from where the card is on screen, bent at the glass's face by Snell's law, so it swings as
-    the page scrolls: steeper as the card moves down, away from the lamp, shallower as it rises.
-  - `PrismRim`: a 1 pt hairline through the spectrum at the point of the rounded corner that faces the lamp,
-    sliding round the corner as the card moves, and clear the rest of the way round.
-- Under Reduce Motion the beams and glints hold one angle. Under Reduce Transparency the glass turns solid by
-  itself, the prism field becomes the plain page, and the beams and rims go.
+- Each card's edge catches the lamp (`PrismRim`, drawn by `CardBackground`): a stretch of the edge about
+  130 pt long lights up, white at its heart in dark mode and fringed with the spectrum either side, and the
+  edge is clear the rest of the way round. The glint travels with the scroll along the side facing the lamp
+  (`PrismLight.glintPoint`): on the top edge towards the right while the card is low on the screen, then
+  leftwards, round the top-left corner and down the left side as the card rises, and back as the page
+  scrolls back. Its place comes from the card's position in the scroll view at each frame (`visualEffect`),
+  so it moves only while the page moves. Nothing is drawn inside the cards.
+- Under Reduce Motion the glint rests in the top-left corner. Under Reduce Transparency the glass turns solid
+  by itself, the prism field becomes the plain page, and the glints go.
 
 ## Motion
 

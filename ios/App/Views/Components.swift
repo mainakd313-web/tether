@@ -13,68 +13,54 @@ extension View {
 }
 
 /// The one light behind every prism effect: a white lamp beyond the screen's top-left corner. The page's
-/// spectrum fans out from it and each card's beam and glint come from it, so they all agree, as they would
-/// under one real lamp. Places are in points from the screen's top-left corner; angles are in degrees
-/// clockwise from pointing right.
+/// spectrum fans out from it, and each card's glint (`PrismRim`) sits on the side of the card that faces it,
+/// so they agree, as they would under one real lamp.
 enum PrismLight {
-    /// Where the lamp is.
+    /// Where the lamp is, in points from the screen's top-left corner.
     static let source = CGPoint(x: -260, y: -60)
-    /// The page's spectrum spans these directions from the lamp: red, bent least, along the first, and
-    /// violet, bent most, along the last. Its centre crosses the middle of the screen.
+    /// The page's spectrum spans these directions from the lamp, in degrees clockwise from pointing right:
+    /// red, bent least, along the first, and violet, bent most, along the last. Its centre crosses the middle
+    /// of the screen.
     static let fanStart: Double = 33
     static let fanEnd: Double = 59
-    /// The refractive index of the cards' glass. Real glass is about 1.5, which would flatten the beam's
-    /// swing to a few degrees; this keeps the bend's direction and lets the swing show.
-    static let glassIndex = 1.18
-    /// The angles used under Reduce Motion, as if every card sat in the middle of the screen.
-    static let restingIncidence: Double = 50
-    static let restingBeam: Double = 57
-    /// The angle round a card's centre at which `PrismRim` draws its glint, before turning it into place.
-    static let glintCentre: Double = 225
 
-    /// The direction the lamp's light travels to reach `point`.
-    static func incidence(at point: CGPoint) -> Double {
-        atan2(Double(point.y - source.y), Double(point.x - source.x)) * 180 / .pi
+    /// How far along its path a card's glint is: 0 while the card's middle is at the bottom of the scroll
+    /// view's visible part, 1 at its top, in step with the scroll. Nil outside a scroll view.
+    static func glintProgress(_ proxy: GeometryProxy) -> Double? {
+        guard let visible = proxy.bounds(of: .scrollView(axis: .vertical)), visible.height > 1 else { return nil }
+        // `visible` is in the card's own space, so its top lies above the card's top by -minY.
+        let middle = Double(proxy.size.height / 2 - visible.minY)
+        return 1 - min(max(middle / Double(visible.height), 0), 1)
     }
 
-    /// Where the light that reaches a card's top-left corner goes once inside the glass. The card's top face
-    /// bends it towards straight down, by Snell's law: sin(in) = n · sin(out), both measured from the face's
-    /// normal. So the beam is steeper than the light that made it, and steeper still lower on the screen.
-    static func beamAngle(at corner: CGPoint) -> Double {
-        let incoming = min(max(incidence(at: corner), 2), 88)
-        let fromNormal = (90 - incoming) * .pi / 180
-        let bent = asin(sin(fromNormal) / glassIndex)
-        return 90 - bent * 180 / .pi
+    /// Where the glint's centre sits on a card's edge, in the card's own points. Its path runs along the top
+    /// edge from near the right-hand end, round the top-left corner and down the left side, at an even speed;
+    /// `reach` keeps its light from spilling round the far corners. With no progress it rests in the middle
+    /// of the top-left corner.
+    static func glintPoint(progress: Double?, size: CGSize, cornerRadius: CGFloat, reach: CGFloat) -> CGPoint {
+        let width = Double(size.width), height = Double(size.height)
+        let r = Double(max(0, min(cornerRadius, min(size.width, size.height) / 2)))
+        let inset = max(r, Double(reach) * 0.6)
+        let top = max(0, width - inset - r)      // along the top, from x = width - inset to x = r
+        let arc = Double.pi / 2 * r              // round the corner
+        let left = max(0, height - inset - r)    // down the left, from y = r to y = height - inset
+        let travelled = progress.map { $0 * (top + arc + left) } ?? top + arc / 2
+        if travelled <= top {
+            return CGPoint(x: width - inset - travelled, y: 0)
+        }
+        if travelled <= top + arc, r > 0 {
+            let angle = 1.5 * Double.pi - (travelled - top) / r
+            return CGPoint(x: r + r * cos(angle), y: r + r * sin(angle))
+        }
+        return CGPoint(x: 0, y: r + min(left, travelled - top - arc))
     }
 
-    /// Where on a card's edge the light glints: the point of the rounded top-left corner whose face looks
-    /// straight back at the lamp, given as an angle round the card's centre.
-    static func glintAngle(incidence: Double, size: CGSize, cornerRadius: CGFloat) -> Double {
-        let toLamp = (incidence + 180) * .pi / 180
-        let r = Double(min(cornerRadius, min(size.width, size.height) / 2))
-        let x = r + r * cos(toLamp) - Double(size.width) / 2
-        let y = r + r * sin(toLamp) - Double(size.height) / 2
-        let angle = atan2(y, x) * 180 / .pi
-        return angle < 0 ? angle + 360 : angle
-    }
-
-    // MARK: Turns for `visualEffect`, worked out from where a card is on screen at each frame of a scroll.
-
-    /// How far to turn a card's beam, drawn pointing right from the card's corner.
-    static func beamTurn(_ proxy: GeometryProxy, still: Bool) -> Angle {
-        .degrees(still ? restingBeam : beamAngle(at: proxy.frame(in: .global).origin))
-    }
-
-    /// The beam's length: full on a full-width card, shorter on a small one.
-    static func beamScale(_ proxy: GeometryProxy) -> CGFloat {
-        min(1, max(0.45, proxy.size.width / 360))
-    }
-
-    /// How far to turn a card's rim gradient, drawn with its glint at `glintCentre`.
-    static func rimTurn(_ proxy: GeometryProxy, cornerRadius: CGFloat, still: Bool) -> Angle {
-        let frame = proxy.frame(in: .global)
-        let incoming = still ? restingIncidence : incidence(at: frame.origin)
-        return .degrees(glintAngle(incidence: incoming, size: frame.size, cornerRadius: cornerRadius) - glintCentre)
+    /// For `visualEffect`: moves a glint drawn round the card's top-left corner point to its place on the
+    /// edge, worked out afresh at every frame of a scroll.
+    static func glintOffset(_ proxy: GeometryProxy, cornerRadius: CGFloat, reach: CGFloat, still: Bool) -> CGSize {
+        let progress = still ? nil : glintProgress(proxy)
+        let point = glintPoint(progress: progress, size: proxy.size, cornerRadius: cornerRadius, reach: reach)
+        return CGSize(width: point.x, height: point.y)
     }
 }
 
@@ -82,8 +68,8 @@ enum PrismLight {
 /// and its light crosses the page as one ordered fan of its spectrum, red bent least and violet most, fading
 /// as it travels. In dark mode the colours add up as light does, and the lamp's own glow lifts the corner it
 /// shines from. The lamp and the page stay put while the cards' glass slides over them, so nothing here
-/// moves and it costs nothing while scrolling; only the cards' beams turn. With Reduce Transparency on it is
-/// the plain page colour, as the glass turns solid too.
+/// moves and it costs nothing while scrolling; only the glints on the cards' edges travel. With Reduce
+/// Transparency on it is the plain page colour, as the glass turns solid too.
 struct PrismField: View {
     var strength: Double = 1
     @Environment(\.colorScheme) private var scheme
@@ -148,10 +134,6 @@ struct PrismField: View {
         return stops
     }
 
-    static func white(_ alpha: Double) -> [Gradient.Stop] {
-        [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .white.opacity(alpha), location: 0.5),
-         Gradient.Stop(color: .clear, location: 1)]
-    }
 }
 
 // MARK: - Titles and icons
