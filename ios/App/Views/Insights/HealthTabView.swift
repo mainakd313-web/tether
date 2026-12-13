@@ -1,9 +1,9 @@
-// The Health tab: your profile picture inside today's health status ring, with the three parts behind the
-// score; then anything worth a look, this week against the last, your sleep habits, your latest workouts, and
-// questions about your health answered from the band's numbers. Your usual for each number is on its own
-// screen, opened from Today. Tether's rules write every line (HealthAdvisor, WeekReport and SleepHabits in
-// Fit3Kit), on the iPhone: nothing is sent anywhere. The screen says so. The first card opens the profile,
-// with the last 30 days of the health status.
+// The Health tab: your profile picture inside today's health status ring, with the three parts behind the score; then
+// anything worth a look, this week against the last, your sleep habits, your latest workouts, a report for your
+// doctor, and questions about your health answered from the band's numbers. Your usual for each number is on its own
+// screen, opened from Today. Tether's rules write every line (HealthAdvisor, WeekReport and SleepHabits in Fit3Kit),
+// on the iPhone: nothing is sent anywhere. The screen says so. The first card opens the profile, with the last 30
+// days of the health status.
 import Combine
 import Fit3Kit
 import SwiftUI
@@ -112,6 +112,7 @@ enum HealthRoute: Hashable {
     /// The weekly report, this many weeks back.
     case week(Int)
     case sleepHabits
+    case doctorReport
 }
 
 struct HealthTabView: View {
@@ -138,6 +139,8 @@ struct HealthTabView: View {
                         WeekReportView(model: model, weeksBack: back)
                     case .sleepHabits:
                         SleepHabitsView(model: model)
+                    case .doctorReport:
+                        DoctorReportView()
                     }
                 }
         }
@@ -189,6 +192,8 @@ private struct HealthTabScreen: View {
                     .scrollReveal()
                 }
                 WorkoutsCard(workouts: model.workouts)
+                    .scrollReveal()
+                DoctorReportCard()
                     .scrollReveal()
                 HealthAskCard(model: model)
                     .scrollReveal()

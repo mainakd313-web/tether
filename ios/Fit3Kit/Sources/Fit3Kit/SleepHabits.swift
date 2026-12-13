@@ -140,22 +140,11 @@ extension SleepHabits {
         let today = store.dayKey(now)
         let all = store.sleepNights().filter { $0.day <= today && $0.minutes > 0 }
 
-        /// Minutes after noon the day before `day`, by the clock, so a change of clocks overnight doesn't
-        /// shift the times.
-        func offset(_ ms: Int64, day: String) -> Int {
-            let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-            let parts = cal.dateComponents([.hour, .minute], from: date)
-            let clock = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-            let key = HealthStore.dayKey(date, cal)
-            if key == day { return clock + 720 }
-            return key < day ? clock - 720 : clock + 2160
-        }
-
         let since = store.dayKey(daysBack: habitDays - 1, from: now)
         let nights: [Night] = all.filter { $0.day >= since }.compactMap { night in
             guard let noon = store.date(ofDay: night.day) else { return nil }
-            return Night(day: night.day, date: noon, bedtime: offset(night.start, day: night.day),
-                         wake: offset(night.end, day: night.day), minutes: night.minutes, naps: night.naps.count,
+            return Night(day: night.day, date: noon, bedtime: clockOffset(night.start, day: night.day, cal),
+                         wake: clockOffset(night.end, day: night.day, cal), minutes: night.minutes, naps: night.naps.count,
                          napMinutes: night.napMinutes)
         }
 
@@ -167,6 +156,17 @@ extension SleepHabits {
                            balance: balance, balanceNights: week.count, naps: nights.reduce(0) { $0 + $1.naps },
                            napMinutes: nights.reduce(0) { $0 + $1.napMinutes },
                            shortNights: shortNights(store, nights: all, now: now, today: today, goal: goal), goal: goal)
+    }
+
+    /// Minutes after noon the day before `day`, by the clock, so a change of clocks overnight doesn't shift the
+    /// times: 720 is midnight, 1140 seven in the morning of `day`.
+    static func clockOffset(_ ms: Int64, day: String, _ cal: Calendar) -> Int {
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        let parts = cal.dateComponents([.hour, .minute], from: date)
+        let clock = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        let key = HealthStore.dayKey(date, cal)
+        if key == day { return clock + 720 }
+        return key < day ? clock - 720 : clock + 2160
     }
 
     /// The middle of the times, the range most fall in and how far they stray; nil before 7 nights.

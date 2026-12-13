@@ -58,6 +58,7 @@ private struct ProfileHeader: View {
 
     var body: some View {
         let profile = profiles.profile
+        let hasPhoto = profiles.photo != nil
         VStack(spacing: 14) {
             HealthRingAvatar(status: status, profile: profile, photo: profiles.photo, size: 156)
             VStack(spacing: 4) {
@@ -76,7 +77,7 @@ private struct ProfileHeader: View {
             }
             HStack(spacing: 10) {
                 PhotosPicker(selection: $picked, matching: .images) {
-                    Label(profiles.photo == nil ? "Add photo" : "Change photo", systemImage: "photo")
+                    Label(hasPhoto ? "Change photo" : "Add photo", systemImage: "photo")
                 }
                 .buttonStyle(.glass)
                 if profiles.photo != nil {
