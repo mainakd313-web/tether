@@ -152,18 +152,18 @@ struct WeekReportView: View {
             WeekHeader(report: report, weeksBack: $weeksBack, canGoBack: canGoBack)
         } content: {
             if let report, report.hasData {
-                WeekStepsCard(report: report)
+                ReportStepsCard(report: report)
                     .scrollReveal()
-                WeekSleepCard(report: report)
+                ReportSleepCard(report: report)
                     .scrollReveal()
                 if report.days.contains(where: { $0.resting != nil }) {
-                    WeekHeartCard(report: report)
+                    ReportHeartCard(report: report)
                         .scrollReveal()
                 }
                 HealthStatsCard(title: "Activity", items: activity(report), note: activityNote(report))
                     .scrollReveal()
                 if report.stepStreak != nil || report.sleepStreak != nil {
-                    WeekStreaksCard(report: report)
+                    ReportStreaksCard(report: report)
                         .scrollReveal()
                 }
             } else {
@@ -350,7 +350,7 @@ private struct WeekLine: View {
 
 // MARK: - Cards
 
-private struct WeekStepsCard: View {
+private struct ReportStepsCard: View {
     let report: WeekReport
 
     var body: some View {
@@ -382,7 +382,7 @@ private struct WeekStepsCard: View {
     }
 }
 
-private struct WeekSleepCard: View {
+private struct ReportSleepCard: View {
     let report: WeekReport
 
     var body: some View {
@@ -439,7 +439,7 @@ private struct WeekHeartPoint: Identifiable {
     let current: Bool
 }
 
-private struct WeekHeartCard: View {
+private struct ReportHeartCard: View {
     let report: WeekReport
 
     var body: some View {
@@ -522,7 +522,7 @@ private struct WeekHeartChart: View {
 }
 
 /// Days in a row at the step goal and nights in a row at the sleep goal.
-private struct WeekStreaksCard: View {
+private struct ReportStreaksCard: View {
     let report: WeekReport
 
     var body: some View {
