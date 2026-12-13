@@ -256,11 +256,14 @@ private struct ProfileGoalsCard: View {
                      text: ProfileText.goal(profiles.profile.sleepGoalMinutes))
             }
             Text("Today's rings and charts use these goals, and your health status measures your steps and sleep "
-                 + "against them. Your band keeps its own goals.")
+                 + "against them. Tether sends your steps, active time and calorie goals to your band too.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .onChange(of: steps) { GoalSync.shared.changed() }
+        .onChange(of: activeMinutes) { GoalSync.shared.changed() }
+        .onChange(of: calories) { GoalSync.shared.changed() }
     }
 
     private func goal(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, step: Int, text: String) -> some View {

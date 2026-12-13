@@ -42,6 +42,8 @@ public enum GoalCodec {
     }
 
     static let epoch1990: Int64 = 631_152_000
+    /// The SYNC_DATA types that carry goals: steps, activity calories, active minutes, and A2 (sent with them).
+    public static let goalTypes: Set<Int> = [0x09, 0x7c, 0x7d, 0xa2]
 
     /// The goals message: `82 05 E0 <sequence LE16>`, then four records, each
     /// `<type> 00 75 <record id, 16 bytes reversed> 05 <t> <start tag> <t>` (t = LE32 seconds since 1990 of

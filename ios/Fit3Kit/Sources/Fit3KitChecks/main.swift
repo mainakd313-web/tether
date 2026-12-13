@@ -657,6 +657,7 @@ runWeekReportChecks()
 runSleepHabitsChecks()
 runBackupChecks()
 runSyncCursorChecks()
+runGoalSyncChecks()
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

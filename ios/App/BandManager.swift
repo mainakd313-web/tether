@@ -228,6 +228,12 @@ final class BandManager: NSObject, ObservableObject {
         session.health.onStatus = { [weak self] text, busy in self?.healthStatus(text, busy: busy) }
         session.health.onChange = { [weak self] in self?.revision += 1 }
         session.health.onFinished = { [weak self] outcome in self?.syncFinished(outcome) }
+        session.health.onGoalsAnswered = { ok in GoalSync.shared.answered(ok) }
+        session.health.onBandGoals = { [weak self] observations in
+            guard GoalSync.shared.bandReported(observations) else { return }
+            self?.log("Profile's daily goals now match the ones set on the band")
+            self?.revision += 1
+        }
     }
 
     // MARK: Starting and choosing a band
@@ -608,6 +614,15 @@ final class BandManager: NSObject, ObservableObject {
         session.health.sync()
     }
 
+    /// Sends the daily goals to the band when they changed in Tether and the band hasn't taken them yet. Only
+    /// while the band is linked and idle; it runs again after every sync.
+    func sendGoalsIfNeeded() {
+        guard session.phase == .ready, let change = GoalSync.shared.pending else { return }
+        if session.health.sendGoals(change.goals, revision: change.revision, recordId: change.recordId) {
+            GoalSync.shared.sent(change.goals, revision: change.revision)
+        }
+    }
+
     /// The band only sends its data when asked, so ask whenever Tether is running and the last sync is old.
     private func syncIfDue(after minutes: Double, reason: String) {
         // Right after setup the session starts its own sync, as Tether's web app did: leave that alone.
@@ -655,6 +670,7 @@ final class BandManager: NSObject, ObservableObject {
         endHold(.link)
         if outcome == .completed {
             refreshBatteryIfStale()
+            sendGoalsIfNeeded()
             Task { @MainActor in BackupManager.shared.runIfDue() }
         }
     }

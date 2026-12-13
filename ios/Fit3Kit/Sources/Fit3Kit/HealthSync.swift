@@ -61,6 +61,10 @@ public final class HealthSync {
     public var onChange: (() -> Void)?
     /// How a sync ended: once for every sync that began, right after its last status.
     public var onFinished: ((Outcome) -> Void)?
+    /// The band's answer to the daily goals Tether sent: true when it took them.
+    public var onGoalsAnswered: ((Bool) -> Void)?
+    /// Daily goals the band reports itself, as they are set on it.
+    public var onBandGoals: (([GoalCodec.Observation]) -> Void)?
 
     public private(set) var syncing = false
     public private(set) var saved = Saved()
@@ -92,6 +96,8 @@ public final class HealthSync {
     private var fullExchange = false
     /// Data came since the running sync asked: a batch with data in it, or part of a long transfer.
     private var dataSeen = false
+    /// The sequence of the goals message waiting for the band's answer.
+    private var goalSeq: Int?
     private var doneToken = 0
     private var stallToken = 0
 
@@ -120,6 +126,7 @@ public final class HealthSync {
         capable = false
         probePending = false
         pendingSeq = nil
+        goalSeq = nil
         requested = false
         syncing = false
         storeBroken = false
@@ -168,6 +175,26 @@ public final class HealthSync {
         }
     }
 
+    /// Sends the daily goals to the band, when it can now: the link is set up and no sync or transfer is
+    /// running, since a message in the middle of one can make the band start it again. False when it
+    /// can't; send again after the next sync. `recordId` is new for each change of the goals and the same
+    /// when the same change is sent again.
+    @discardableResult
+    public func sendGoals(_ goals: ActivityGoals, revision: Date, recordId: UUID, timeZone: TimeZone = .current) -> Bool {
+        guard sessionReady, capable, !syncing, large.next == 0 else { return false }
+        let sequence = (healthSeq % 0xfffe) + 1
+        guard let packet = GoalCodec.packet(goals, sequence: sequence, revision: revision, timeZone: timeZone,
+                                            recordId: recordId) else {
+            log("daily goals not sent: outside what the band takes")
+            return false
+        }
+        healthSeq = sequence
+        goalSeq = sequence
+        send(packet)
+        log("sent the daily goals to the band")
+        return true
+    }
+
     var summary: String {
         "saved \(saved.steps) step minutes, \(saved.readings) readings, \(saved.floors) floor records, " +
             "\(saved.stages) sleep stages, \(saved.details) nights of sleep detail, \(saved.workouts) workouts" +
@@ -199,11 +226,17 @@ public final class HealthSync {
         }
         let payload = chunk?.payload ?? msg
         if let chunk { log("HEALTH transfer complete: \(chunk.chunks) chunks, \(payload.count) bytes") }
+        if let sequence = goalSeq, let answer = GoalCodec.parseAck(payload), answer.sequence == sequence {
+            goalSeq = nil
+            log(answer.ok ? "the band took the daily goals" : "the band didn't take the daily goals")
+            onGoalsAnswered?(answer.ok)
+            return
+        }
         let r = HealthCodec.replyFor(payload)
         var reply = r.reply
 
         // Store first, then acknowledge: an acknowledged batch may be gone from the band.
-        if r.event == .syncData && !keep(payload) { reply = nil }
+        if r.event == .syncData && SAMessage.parseHeader(payload)?.type == SAMessage.typeRequest && !keep(payload) { reply = nil }
         if let chunkReply = chunk?.reply, reply != nil || r.event != .syncData { send(chunkReply) }
         if let reply { send(reply) }
 
@@ -264,6 +297,11 @@ public final class HealthSync {
         storeBroken = false
         if !syncing { begin("Receiving data…") } else { activity() }
         if !batch.params.isEmpty { dataSeen = true }
+        let bandGoals = GoalCodec.observations(payload)
+        if !bandGoals.isEmpty {
+            log("the band reported its daily goals")
+            onBandGoals?(bandGoals)
+        }
 
         saved.steps += batch.steps.count
         saved.floors += batch.floors.count
@@ -388,7 +426,8 @@ public final class HealthSync {
         for param in batch.params.dropFirst() where !param.read && HealthCodec.DataType.name(param.type) == nil {
             log("could not read a \(HealthCodec.DataType.label(param.type)) part of a batch; the rest of it was skipped")
         }
-        if let first = batch.params.first, !first.read, HealthCodec.DataType.name(first.type) == nil {
+        if let first = batch.params.first, !first.read, HealthCodec.DataType.name(first.type) == nil,
+           !GoalCodec.goalTypes.contains(first.type) {
             log("confirmed a \(HealthCodec.DataType.label(first.type)) batch Tether doesn't read (\(payload.count) bytes)")
         }
     }

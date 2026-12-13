@@ -317,6 +317,7 @@ final class BackupManager: ObservableObject {
         defaults.set(backup.goals.steps, forKey: "goal.steps")
         defaults.set(backup.goals.activeMinutes, forKey: "goal.activeMinutes")
         defaults.set(backup.goals.calories, forKey: "goal.calories")
+        GoalSync.shared.changed()
         if let photo = backup.photo {
             _ = await ProfileStore.shared.setPhoto(photo)
         } else {

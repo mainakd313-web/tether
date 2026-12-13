@@ -175,7 +175,7 @@ private func cursorStepRecord(_ startMs: Int64, steps: Int, last: Bool) -> [UInt
 
 /// A HealthSync on a fake clock, and a band that answers like the real one in a saved log: its reply to a
 /// request comes at once, with its DeviceInfo, then a DeviceInfo batch, and data only seconds later.
-private final class CursorRig {
+final class CursorRig {
     let clock: FakeClock
     let store: HealthStore
     var sync: HealthSync!
