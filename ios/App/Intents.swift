@@ -1,28 +1,90 @@
-// Actions for the Shortcuts app. "Send to Galaxy Fit3" is what shows the iPhone's messages on the
-// band: an automation that runs when a message arrives passes it the sender and the text.
+// Actions for the Shortcuts app. "Send to Galaxy Fit3" is what shows the iPhone's messages and notifications
+// on the band: an automation that runs when a message or a notification arrives passes it the text, who it's
+// from and which app it came from. Automations made with earlier versions keep working: `message` and
+// `sender` keep their names, and the new App parameter defaults to Messages.
 import AppIntents
 import Fit3Kit
 
 struct SendToBandIntent: AppIntent {
     static var title: LocalizedStringResource = "Send to Galaxy Fit3"
     static var description = IntentDescription(
-        "Shows a message on your Galaxy Fit3. Use it in an automation that runs when you get a message.")
+        "Shows a message or a notification on your Galaxy Fit3. Use it in an automation that runs when you get a message or a notification.")
+    static let openAppWhenRun = false
 
-    @Parameter(title: "Message")
+    @Parameter(title: "Message", default: "")
     var message: String
 
     @Parameter(title: "From")
     var sender: String?
 
+    @Parameter(title: "App", default: .messages)
+    var app: BandApp
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Show \(\.$message) from \(\.$sender) on Galaxy Fit3")
+        Summary("Show \(\.$message) from \(\.$sender) on Galaxy Fit3") {
+            \.$app
+        }
     }
 
+    /// Keeps within Shortcuts' 15 seconds: BandManager stops waiting for the band before then.
     @MainActor
     func perform() async throws -> some IntentResult {
-        let from = (sender ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = await BandManager.shared.deliver(title: from.isEmpty ? "Message" : from, text: message, app: .messages)
+        await BandManager.shared.showFromShortcut(message: message, sender: sender, app: app.forwardedApp)
         return .result()
+    }
+}
+
+/// The app a message came from, as the band shows it: its name and its icon. "Any app" is for one automation
+/// that covers several apps, since iOS doesn't tell the shortcut which app a notification came from.
+enum BandApp: String, AppEnum {
+    case messages, whatsapp, whatsappBusiness, instagram, facebook, messenger, snapchat, x, linkedin,
+         telegram, signal, discord, slack, teams, gmail, mail, outlook, phone, anyApp
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "App"
+    static var caseDisplayRepresentations: [BandApp: DisplayRepresentation] = [
+        .messages: "Messages",
+        .whatsapp: "WhatsApp",
+        .whatsappBusiness: "WhatsApp Business",
+        .instagram: "Instagram",
+        .facebook: "Facebook",
+        .messenger: "Messenger",
+        .snapchat: "Snapchat",
+        .x: "X",
+        .linkedin: "LinkedIn",
+        .telegram: "Telegram",
+        .signal: "Signal",
+        .discord: "Discord",
+        .slack: "Slack",
+        .teams: "Teams",
+        .gmail: "Gmail",
+        .mail: "Mail",
+        .outlook: "Outlook",
+        .phone: "Phone",
+        .anyApp: "Any app",
+    ]
+
+    var forwardedApp: ForwardedApp {
+        switch self {
+        case .messages: return .messages
+        case .whatsapp: return .whatsapp
+        case .whatsappBusiness: return .whatsappBusiness
+        case .instagram: return .instagram
+        case .facebook: return .facebook
+        case .messenger: return .messenger
+        case .snapchat: return .snapchat
+        case .x: return .x
+        case .linkedin: return .linkedin
+        case .telegram: return .telegram
+        case .signal: return .signal
+        case .discord: return .discord
+        case .slack: return .slack
+        case .teams: return .teams
+        case .gmail: return .gmail
+        case .mail: return .mail
+        case .outlook: return .outlook
+        case .phone: return .phone
+        case .anyApp: return .other
+        }
     }
 }
 
@@ -31,10 +93,15 @@ struct SyncBandIntent: AppIntent {
     static var description = IntentDescription(
         "Gets the latest steps, heart rate, sleep, blood oxygen and stress from your band.")
 
+    /// At most about 24 seconds, connecting included. A long sync carries on after the action ends.
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        if await BandManager.shared.syncAndWait(timeout: 40) {
+        let band = BandManager.shared
+        if await band.syncAndWait(timeout: 24) {
             return .result(dialog: "Your band is synced.")
+        }
+        if band.syncing {
+            return .result(dialog: "Your band is still syncing. Tether finishes in the background.")
         }
         return .result(dialog: "Couldn't reach your band. Keep it close with its screen on.")
     }

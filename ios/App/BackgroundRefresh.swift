@@ -22,9 +22,11 @@ enum BackgroundRefresh {
         if !registered { Logbook.shared.add("background refresh not available (\(identifier))") }
     }
 
+    /// Asks for the next run in 15 minutes or later. Tether asks at launch, when it goes to the background
+    /// and at the start of every run.
     static func schedule() {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
@@ -32,6 +34,7 @@ enum BackgroundRefresh {
         }
     }
 
+    /// BandManager.backgroundRefresh keeps within about 24 seconds, inside the time iOS gives.
     private static func handle(_ task: BGAppRefreshTask) {
         schedule()
         let work = Task { @MainActor in

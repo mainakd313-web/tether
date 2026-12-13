@@ -1,5 +1,6 @@
 // Tether for iPhone: keeps a Samsung Galaxy Fit3 connected in the background, syncs its health data,
-// and shows the phone's messages and calls on the band. Free software under GPL-3.0; see NOTICE.md.
+// and shows the phone's messages, notifications and calls on the band. Free software under GPL-3.0; see
+// NOTICE.md.
 import SwiftUI
 import UIKit
 
@@ -12,15 +13,18 @@ struct TetherApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(BandManager.shared)
-                .onOpenURL { BandManager.shared.open($0) }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 BandManager.shared.appBecameActive()
+                KeepAlive.shared.reconcile()
                 UpdateCheck.shared.checkIfDue()
-            case .background: BackgroundRefresh.schedule()
-            default: break
+                Task { await Permissions.shared.refresh() }
+            case .background:
+                BackgroundRefresh.schedule()
+            default:
+                break
             }
         }
     }
@@ -29,12 +33,16 @@ struct TetherApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        // iOS relaunches Tether in the background for its band: the Bluetooth manager must exist before
-        // this method returns, so iOS can hand back the link it kept.
-        let relaunched = (launchOptions?[.bluetoothCentrals] as? [String])?.isEmpty == false
+        // Before this returns: the notification delegate, so Tether's banners show while it's open, and
+        // the Bluetooth manager with its restoration identifier, so iOS can hand back the link it kept
+        // when it brings Tether back for its band. Creating the manager also shows the Bluetooth prompt
+        // the first time.
+        LocalNotifier.shared.install()
         BackgroundRefresh.register()
-        BandManager.shared.start(relaunchedForBluetooth: relaunched)
+        BandManager.shared.start(relaunchedForBluetooth: application.applicationState == .background)
         CallMonitor.shared.start()
+        KeepAlive.shared.reconcile()
+        BackgroundRefresh.schedule()
         return true
     }
 }

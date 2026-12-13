@@ -1,5 +1,5 @@
 // Tells the owner when a newer Tether build is on GitHub, so they know to install it again with siboot.
-// One small request to GitHub's public releases API, at most every 6 hours, when the app comes to the
+// One small request to GitHub's public releases API, at most every 30 minutes, when the app comes to the
 // front. Nothing about the owner, the phone or the band is sent.
 import Foundation
 
@@ -28,10 +28,10 @@ final class UpdateCheck: ObservableObject {
         available = latest > Self.installedBuild ? latest : nil
     }
 
-    /// Checks GitHub if the last check was more than 6 hours ago.
+    /// Checks GitHub if the last check was more than 30 minutes ago.
     func checkIfDue(now: Date = Date()) {
         let last = UserDefaults.standard.double(forKey: Self.checkedKey)
-        guard now.timeIntervalSince1970 - last > 6 * 3600 else { return }
+        guard now.timeIntervalSince1970 - last > 30 * 60 else { return }
         Task { await check(now: now) }
     }
 

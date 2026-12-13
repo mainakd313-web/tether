@@ -10,7 +10,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "1.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
 
@@ -47,18 +47,17 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSBluetoothAlwaysUsageDescription: "Tether connects to your Galaxy Fit3 to sync your health data and to show your messages and calls on it."
+        NSLocationWhenInUseUsageDescription: "Tether uses your location to show the local weather on your Galaxy Fit3."
         # bluetooth-central: iOS wakes Tether when the band talks, so it stays connected in the background.
         # fetch: lets iOS run Tether now and then to sync (BackgroundRefresh.swift).
+        # audio: used only while "Keep Tether running" is on (KeepAlive.swift). Silence at volume zero keeps
+        # iOS from suspending Tether, so calls and messages reach the band at once.
         UIBackgroundModes:
           - bluetooth-central
           - fetch
+          - audio
         BGTaskSchedulerPermittedIdentifiers:
           - app.tether.fit3.refresh
-        # tether:// links, for example to bring past nights of sleep over from the web app.
-        CFBundleURLTypes:
-          - CFBundleURLName: app.tether.fit3
-            CFBundleURLSchemes:
-              - tether
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.tether.fit3
