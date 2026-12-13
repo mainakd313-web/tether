@@ -18,6 +18,7 @@ func runDataChecks() {
     DataCheckSuite.heartBuckets()
     DataCheckSuite.stressAndOxygen()
     DataCheckSuite.napsAndNights()
+    DataCheckSuite.sleepThroughTheSync()
     DataCheckSuite.wakeUpsAndEfficiency()
     DataCheckSuite.hourlyStepsAndFloors()
     DataCheckSuite.daysAndZones()
@@ -727,6 +728,68 @@ private enum DataCheckSuite {
               [HealthStore.Reading(value: 42, min: 20, max: 70, at: now - 2 * hour)], "a stress record reaches the log through the sync")
     }
 
+    // MARK: Sleep through the sync
+
+    /// Made-up sleep records laid out like a real Fit3's (fields 117, 5, 1, 2, 3, 80, 81, 86, 151, 153),
+    /// through the sync. The band sends each sleep once and drops it when confirmed, so each one is either
+    /// saved or, when Tether can't use it, kept as a copy before it is confirmed.
+    static func sleepThroughTheSync() {
+        let india = zone("Asia/Kolkata")
+        let now = ist("2026-12-13 07:00")
+        func fields(_ uuid: String, _ from: String, _ to: String, before: [UInt8] = [], after: [UInt8] = []) -> [UInt8] {
+            var f: [UInt8] = [117] + Array(uuid.utf8.prefix(16))
+            f += [UInt8](repeating: 0, count: 16 - min(16, uuid.utf8.count))
+            f += [5] + bandSeconds(ist(from))
+            f += before
+            f += [1] + bandSeconds(ist(from)) + [2] + bandSeconds(ist(to))
+            f += [3] + le4(19_800_000) + [80] + le4(0x4040_0000) + [81, 0xff, 86, 1]
+            f += [151] + le4(100_000) + [153] + le4(100_000)
+            return f + after
+        }
+
+        let rig = DataSyncRig(store: HealthStore(fileURL: nil, timeZone: india), start: now)
+        rig.sync.handle(vitalBatch(seq: 0x0701, type: 16, [fields("1796782247719850", "2026-12-12 23:20", "2026-12-13 06:35")]))
+        check(rig.acked(0x0701) && rig.store.latestSleep().map { $0.day == "2026-12-13" && $0.minutes == 435 } == true,
+              "a night laid out like the band's reaches the Today screen through the sync")
+        check(rig.logs.contains("sleep from the band, 2026-12-12 23:20 to 2026-12-13 06:35 (7 h 15 min): saved"),
+              "the log says when the night was and that it was saved (\(rig.logs.filter { $0.hasPrefix("sleep") }))")
+        check(rig.store.unreadBatchCount == 0, "a night read in full keeps no copy")
+
+        // A field Tether doesn't know, before the start and end times: the sleep can't be used yet.
+        rig.sync.handle(vitalBatch(seq: 0x0702, type: 16, [fields("1796869999999999", "2026-12-12 13:00", "2026-12-12 14:00",
+                                                                  before: [84, 1, 2])]))
+        check(rig.acked(0x0702) && rig.store.unreadBatchCount == 1,
+              "a sleep cut short before its times is confirmed only once a copy is kept, for a later Tether to read")
+        check(rig.logs.contains { $0.hasPrefix("sleep from the band, with no start or end time: not kept") } &&
+              rig.logs.contains { $0.hasPrefix("kept a copy of the sleep batch as it came") }, "and the log says so")
+        check(rig.store.rereadUnread(now: date(now)) == 0 && rig.store.unreadBatchCount == 1,
+              "reading the copies again keeps the one this Tether still can't read in full")
+
+        // A field Tether doesn't know after the times: the night is saved, and a copy kept for the rest.
+        rig.sync.handle(vitalBatch(seq: 0x0703, type: 16, [fields("1796950000000001", "2026-12-11 23:00", "2026-12-12 05:30",
+                                                                  after: [84, 9])]))
+        check(rig.acked(0x0703) && rig.store.sleepNight("2026-12-12")?.minutes == 390 && rig.store.unreadBatchCount == 2,
+              "a field Tether doesn't know after the times: the night is saved, and a copy is kept")
+
+        // A sleep that ends after the iPhone's time (the band's clock running ahead, say).
+        rig.sync.handle(vitalBatch(seq: 0x0704, type: 16, [fields("1796960000000002", "2026-12-13 06:00", "2026-12-13 09:00")]))
+        check(rig.acked(0x0704) && rig.store.unreadBatchCount == 3 && rig.store.latestSleep()?.minutes == 435,
+              "a sleep that ends after the iPhone's time is kept as a copy, not as sleep")
+        check(rig.logs.contains { $0.contains("not kept, it ends after the iPhone's time") }, "and the log says why")
+
+        // A later launch reads the copies again: that one is in once its time has come, and its copy goes.
+        let dir = tempDir()
+        defer { remove(dir) }
+        let url = dir.appendingPathComponent("health.json")
+        let fileRig = DataSyncRig(store: HealthStore(fileURL: url, timeZone: india), start: now)
+        fileRig.sync.handle(vitalBatch(seq: 0x0705, type: 16, [fields("1796960000000003", "2026-12-13 06:00", "2026-12-13 09:00")]))
+        check(fileRig.acked(0x0705) && fileRig.store.unreadBatchCount == 1, "the copy is kept in its file")
+        let later = HealthStore(fileURL: url, timeZone: india)
+        check(later.rereadUnread(now: date(ist("2026-12-13 10:00"))) == 1 && later.unreadBatchCount == 0 &&
+              later.latestSleep().map { $0.minutes == 180 && $0.end == ist("2026-12-13 09:00") } == true,
+              "a later launch reads it once its time has come, and drops the copy")
+    }
+
     // MARK: Naps and nights
 
     static func napsAndNights() {
@@ -747,16 +810,55 @@ private enum DataCheckSuite {
         ], now: date(now))
         let night = store.sleepNight("2026-12-13")
         check(night.map { $0.minutes == 480 && $0.start == ist("2026-12-12 23:00") && $0.end == ist("2026-12-13 07:00") } == true &&
-              night?.score == 84, "a nap the same day doesn't count toward the night")
-        check(store.latestSleep()?.day == "2026-12-13", "the latest sleep is the night, not the afternoon nap")
-        check(store.sleepNight("2026-12-11")?.minutes == 179, "a short sleep that ends before 10:00 is a night")
-        check(store.sleepNight("2026-12-09") == nil && store.sleepNight("2026-12-07") == nil,
-              "a sleep under 3 hours that ends between 10:00 and 20:00 is a nap and left out")
-        check(store.sleepNight("2026-12-05")?.minutes == 180, "3 hours or more is never a nap")
-        check(store.sleepNights().contains { $0.start == ist("2026-12-03 18:00") && $0.end == ist("2026-12-03 20:30") && $0.minutes == 150 },
-              "a short sleep that ends after 20:00 is not a nap")
+              night?.score == 84, "the day's night is its longest sleep, and its times and score are the night's")
+        check(night.map { $0.naps.count == 1 && $0.naps[0].start == ist("2026-12-13 13:00") && $0.naps[0].end == ist("2026-12-13 14:30") &&
+                          $0.naps[0].minutes == 90 && $0.napMinutes == 90 && $0.totalMinutes == 570 } == true,
+              "an afternoon nap shows with the night it follows, and the day's total counts both")
+        check(store.latestSleep()?.day == "2026-12-13", "the latest sleep is the day's, with the nap in it, not a day of its own")
+        check(store.sleepNight("2026-12-11")?.minutes == 179, "a short sleep that ends in the morning is that day's night")
+        check(store.sleepNight("2026-12-09").map { $0.minutes == 179 && $0.naps.isEmpty } == true &&
+              store.sleepNight("2026-12-07").map { $0.minutes == 179 && $0.end == ist("2026-12-07 19:59") } == true,
+              "a short daytime sleep on a day without a night still shows: nothing the band measured is left out")
+        check(store.sleepNight("2026-12-05")?.minutes == 180, "a 3-hour midday sleep shows")
+        check(store.sleepNight("2026-12-03").map { $0.start == ist("2026-12-03 18:00") && $0.end == ist("2026-12-03 20:30") && $0.minutes == 150 } == true,
+              "an evening sleep counts for the day it ended on, not the next")
         let days = store.sleepNights().map(\.day)
-        check(days == days.sorted() && days.count == Set(days).count, "nights come one per day, newest last")
+        check(days == days.sorted() && days.count == Set(days).count, "sleep comes one entry per day, newest last")
+
+        // The owner's day: a night of 7 h 15 min that ends in the morning, then an evening sleep that the
+        // band sends later. The night shows in the morning; the evening sleep joins that day once it ends.
+        let owner = HealthStore(fileURL: nil, timeZone: india)
+        owner.addVitals([episode("o-night", "2026-12-12 23:20", "2026-12-13 06:35")], now: date(ist("2026-12-13 07:00")))
+        let morning = owner.latestSleep()
+        check(morning.map { $0.day == "2026-12-13" && $0.minutes == 435 && $0.naps.isEmpty } == true,
+              "the night shows the morning it ends: 7 h 15 min")
+        owner.addVitals([episode("o-evening", "2026-12-13 16:40", "2026-12-13 18:10")], now: date(ist("2026-12-13 18:30")))
+        let evening = owner.latestSleep()
+        check(evening.map { $0.day == "2026-12-13" && $0.minutes == 435 && $0.napMinutes == 90 && $0.totalMinutes == 525 } == true,
+              "an evening sleep the band sends later joins the same day (got \(evening?.minutes ?? -1) + \(evening?.napMinutes ?? -1) min)")
+
+        // Parts closer than 90 minutes are one sleep; further apart, two.
+        let parts = HealthStore(fileURL: nil, timeZone: india)
+        parts.addVitals([episode("p1", "2026-12-08 23:00", "2026-12-09 02:00"),
+                         episode("p2", "2026-12-09 03:15", "2026-12-09 07:00"),
+                         episode("q1", "2026-12-09 23:00", "2026-12-10 02:00"),
+                         episode("q2", "2026-12-10 03:45", "2026-12-10 07:00")], now: date(now))
+        let joined = parts.sleepNight("2026-12-09"), split = parts.sleepNight("2026-12-10")
+        check(joined.map { $0.minutes == 405 && $0.start == ist("2026-12-08 23:00") && $0.awakenings == 1 && $0.naps.isEmpty } == true,
+              "waking for 75 minutes in the night keeps one night, with one wake-up")
+        check(split.map { $0.minutes == 195 && $0.start == ist("2026-12-10 03:45") && $0.napMinutes == 180 } == true,
+              "waking for 105 minutes makes two sleeps: the longer one is the night (got \(split?.minutes ?? -1) min)")
+
+        // The band may send a sleep again with new times (the same uuid): the newest version counts.
+        let moved = HealthStore(fileURL: nil, timeZone: india)
+        moved.addVitals([episode("m", "2026-12-12 23:00", "2026-12-13 05:00")], now: date(now))
+        let changes = moved.changes
+        moved.addVitals([episode("m", "2026-12-12 23:00", "2026-12-13 06:40", score: 77)], now: date(now))
+        check(moved.changes != changes && moved.latestSleep().map { $0.minutes == 460 && $0.score == 77 } == true &&
+              moved.sleepNights().count == 1, "a sleep sent again with a later end and a score is updated, not added twice")
+        let same = moved.changes
+        moved.addVitals([episode("m", "2026-12-12 23:00", "2026-12-13 06:40")], now: date(now))
+        check(moved.changes == same && moved.latestSleep()?.score == 77, "the same sleep again, without its score, changes nothing")
 
         // Sleep is kept 30 days: an older night isn't stored, and a kept one leaves once it ended 30 days ago.
         let kept = HealthStore(fileURL: nil, timeZone: india)
@@ -1012,6 +1114,8 @@ private final class DataSyncRig {
     /// "status" while running, "final" for a status that ends the sync, "finished" for the outcome.
     private(set) var order: [String] = []
     private(set) var lastStatus = ""
+    /// Everything the sync wrote to the log.
+    private(set) var logs: [String] = []
     var onSend: (([UInt8]) -> Void)?
     lazy var sync: HealthSync = makeSync()
 
@@ -1026,7 +1130,7 @@ private final class DataSyncRig {
                               send: { [unowned self] message in
                                   self.sent.append(message)
                                   self.onSend?(message)
-                              }, log: { _ in })
+                              }, log: { [unowned self] line in self.logs.append(line) })
         made.onStatus = { [unowned self] text, running in
             self.lastStatus = text
             self.order.append(running ? "status" : "final")

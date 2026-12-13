@@ -151,10 +151,21 @@ public final class HealthStore {
         public var minutes: Int { Int((Double(end - start) / 60_000).rounded()) }
     }
 
+    /// A sleep apart from the day's main one: a nap, or an evening sleep.
+    public struct SleepSpan: Equatable {
+        /// Unix ms.
+        public let start: Int64
+        public let end: Int64
+        /// Minutes asleep.
+        public let minutes: Int
+    }
+
+    /// One day's sleep: its longest sleep (the night, usually), with the day's other sleeps as naps.
     public struct SleepNight: Equatable, Identifiable {
-        /// The local day the night ended on, "YYYY-MM-DD".
+        /// The local day the sleep ended on, "YYYY-MM-DD".
         public let day: String
-        /// Minutes asleep: the whole time in bed, less the awake stages when the band measured stages.
+        /// Minutes asleep in the night: the whole time in bed, less the awake stages when the band
+        /// measured stages. The naps are apart (`napMinutes`, `totalMinutes`).
         public let minutes: Int
         /// The band's sleep score, 0-100.
         public let score: Int?
@@ -166,7 +177,14 @@ public final class HealthStore {
         public let blocks: [StageBlock]
         /// How many times the band saw you wake up during the night.
         public let awakenings: Int
+        /// The day's other sleeps, oldest first: naps, an evening sleep.
+        public let naps: [SleepSpan]
         public var id: String { day }
+
+        /// Minutes asleep in the naps.
+        public var napMinutes: Int { naps.reduce(0) { $0 + $1.minutes } }
+        /// Minutes asleep that day: the night and the naps together.
+        public var totalMinutes: Int { minutes + napMinutes }
 
         /// Minutes from falling asleep to waking up.
         public var inBedMinutes: Int { Int((Double(end - start) / 60_000).rounded()) }
@@ -203,8 +221,9 @@ public final class HealthStore {
     /// Stress and blood oxygen exist only when they're measured, so the latest one may be weeks old.
     static let keepReadingDays: Int64 = 120
     static let keepDetailNights = 30      // raw sleep sensor data, about 20 KB a night
-    /// A night shorter than this that ends in the daytime counts as a nap.
-    static let napMaxMs: Int64 = 3 * 3_600_000
+    /// Parts of sleep closer together than this are one sleep: the time between them is time awake.
+    /// Further apart, they are two sleeps, such as a night and an afternoon nap.
+    static let sleepGapMs: Int64 = 90 * 60_000
     /// Batches Tether couldn't read, kept as they came: the newest this many, in this many bytes of
     /// base64 (the newest one is always kept).
     static let keepUnreadBatches = 20
@@ -817,20 +836,49 @@ public final class HealthStore {
         return data.spo2Log.values.filter { $0.at >= cutoff }.sorted { $0.at < $1.at }
     }
 
-    /// True when the episode is new or its score changed.
+    /// True when the episode is new or changed. The band may send a sleep again with new times or a
+    /// score (the same uuid): the newest version counts.
     private func addSleepEpisode(_ s: VitalRecord, _ now: Int64) -> Bool {
         guard let start = s.start, let end = s.end, Self.validSpan(start, end, now),
               end >= now - Self.keepHistoryDays * Self.day else { return false }
         let id = s.uuid ?? "\(start):\(end)"
         let score = s.score.flatMap { $0 <= 100 ? $0 : nil }
         if let i = data.episodes.firstIndex(where: { $0.id == id }) {
-            guard let score, data.episodes[i].score != score else { return false }
-            data.episodes[i].score = score
+            var episode = data.episodes[i]
+            episode.start = start
+            episode.end = end
+            if let score { episode.score = score }
+            guard episode != data.episodes[i] else { return false }
+            data.episodes[i] = episode
+            data.episodes.sort { $0.start < $1.start }
             return true
         }
         data.episodes.append(Episode(id: id, start: start, end: end, score: score))
         data.episodes.sort { $0.start < $1.start }
         return true
+    }
+
+    /// Why a sleep record from the band can't be kept, or nil when it can (one that ended more than 30
+    /// days ago is left out on purpose, and isn't a problem). For the log, and to keep a copy of a sleep
+    /// Tether couldn't use, as the band sends each one only once.
+    public func sleepProblem(_ s: VitalRecord, now: Date) -> String? {
+        guard let start = s.start, let end = s.end else { return "it has no start or end time" }
+        guard start >= 946_684_800_000, end > start else { return "its times are out of order" }
+        guard end - start <= 36 * Self.hour else { return "it is longer than 36 hours" }
+        guard end <= Self.ms(now) + 5 * Self.minute else { return "it ends after the iPhone's time (\(timeLabel(ms: end)))" }
+        return nil
+    }
+
+    /// True when a batch has a sleep record Tether couldn't read in full (a field it doesn't know cut it
+    /// short) or can't keep. The band sends each sleep once, so a copy of such a batch is kept as it came.
+    public func sleepIncomplete(_ batch: HealthCodec.SyncData, now: Date) -> Bool {
+        batch.unknownFields.contains { $0.type == HealthCodec.DataType.sleep } ||
+            batch.vitals.contains { $0.type == HealthCodec.DataType.sleep && sleepProblem($0, now: now) != nil }
+    }
+
+    /// True when a sleep that ended at `end` (Unix ms) is too old to keep.
+    public func sleepTooOld(end: Int64, now: Date) -> Bool {
+        end < Self.ms(now) - Self.keepHistoryDays * Self.day
     }
 
     /// Keeps a night's raw sleep sensor data (type 139) exactly as the band sent it, in its own file so
@@ -917,6 +965,7 @@ public final class HealthStore {
             rereadDone = true
             return 0
         }
+        let changesBefore = changes
         var left: [UnreadEntry] = []
         var read = 0
         for entry in all {
@@ -934,10 +983,17 @@ public final class HealthStore {
                 left.append(entry)
                 continue
             }
+            // A sleep still not read in full stays kept: what could be read is in, and a later Tether
+            // may read the rest. The band sends each sleep only once.
+            if sleepIncomplete(batch, now: now) {
+                left.append(entry)
+                continue
+            }
             read += 1
         }
         guard left.count != all.count else {
             rereadDone = true
+            if changes != changesBefore { save() }
             return 0
         }
         // The data first, then drop the copies: a failed save keeps them for next time.
@@ -1009,40 +1065,56 @@ public final class HealthStore {
         return changed
     }
 
-    /// A short sleep that ends in the daytime.
-    func isNap(_ e: Episode, _ cal: Calendar) -> Bool {
-        guard e.end - e.start < Self.napMaxMs else { return false }
-        let hour = cal.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(e.end) / 1000))
-        return hour >= 10 && hour < 20
-    }
-
-    /// The local day a sleep counts for: the day it ended, or the next day when it ended in the evening
-    /// (from 20:00), because then it is the first part of the night that ends the next morning.
-    func nightDay(_ e: Episode, _ cal: Calendar) -> String {
-        let end = Date(timeIntervalSince1970: TimeInterval(e.end) / 1000)
-        if cal.component(.hour, from: end) >= 20, let next = cal.date(byAdding: .day, value: 1, to: end) {
-            return Self.dayKey(next, cal)
+    /// The episodes in time order, cut into sleeps wherever the gap between them is over 90 minutes.
+    /// A shorter gap is time awake within one sleep (the band often splits a night where you woke up).
+    static func sleeps(_ episodes: [Episode]) -> [[Episode]] {
+        var out: [[Episode]] = []
+        var reach: Int64 = 0
+        for e in episodes.sorted(by: { $0.start < $1.start }) {
+            if let last = out.indices.last, e.start <= reach + sleepGapMs {
+                out[last].append(e)
+                reach = max(reach, e.end)
+            } else {
+                out.append([e])
+                reach = e.end
+            }
         }
-        return Self.dayKey(end, cal)
+        return out
     }
 
-    /// The nights of sleep, newest last, one per local day it ended on. Naps are left out.
+    /// Each day's sleep, newest last. A sleep counts for the local day it ended on, so last night shows
+    /// in the morning and a nap or an evening sleep shows as soon as it ends. The day's longest sleep is
+    /// its night; its other sleeps are its naps. Like Samsung Health, nothing the band measured is left out.
     public func sleepNights() -> [SleepNight] {
         let cal = makeCalendar()
-        var byDay: [String: [Episode]] = [:]
-        for e in data.episodes where !isNap(e, cal) { byDay[nightDay(e, cal), default: []].append(e) }
-        return byDay.keys.sorted().compactMap { day in night(day, byDay[day] ?? []) }
+        var byDay: [String: [[Episode]]] = [:]
+        for sleep in Self.sleeps(data.episodes) {
+            guard let end = sleep.map(\.end).max() else { continue }
+            byDay[Self.dayKey(Date(timeIntervalSince1970: TimeInterval(end) / 1000), cal), default: []].append(sleep)
+        }
+        return byDay.keys.sorted().compactMap { day in
+            let sleeps = byDay[day] ?? []
+            let asleep = sleeps.map { Self.sleepDurationMs($0, data.stages) }
+            guard let main = asleep.indices.max(by: { asleep[$0] < asleep[$1] }) else { return nil }
+            var naps: [SleepSpan] = []
+            for (i, sleep) in sleeps.enumerated() where i != main {
+                guard let start = sleep.map(\.start).min(), let end = sleep.map(\.end).max() else { continue }
+                naps.append(SleepSpan(start: start, end: end, minutes: Int((Double(asleep[i]) / 60_000).rounded())))
+            }
+            naps.sort { $0.start < $1.start }
+            return night(day, sleeps[main], naps: naps)
+        }
     }
 
-    /// The night that ended on a local day, if the band recorded one.
+    /// The sleep that ended on a local day, if the band recorded one.
     public func sleepNight(_ day: String) -> SleepNight? {
         sleepNights().first { $0.day == day }
     }
 
-    /// The most recent night with sleep data.
+    /// The most recent day with sleep data.
     public func latestSleep() -> SleepNight? { sleepNights().last }
 
-    private func night(_ day: String, _ night: [Episode]) -> SleepNight? {
+    private func night(_ day: String, _ night: [Episode], naps: [SleepSpan]) -> SleepNight? {
         guard let first = night.min(by: { $0.start < $1.start }) else { return nil }
         let minutes = Int((Double(Self.sleepDurationMs(night, data.stages)) / 60_000).rounded())
         var stages: StageMinutes?
@@ -1090,7 +1162,8 @@ public final class HealthStore {
         let start = night.map(\.start).min() ?? first.start
         let end = night.map(\.end).max() ?? first.end
         return SleepNight(day: day, minutes: minutes, score: night.last(where: { $0.score != nil })?.score,
-                          stages: stages, start: start, end: end, blocks: blocks, awakenings: awakenings)
+                          stages: stages, start: start, end: end, blocks: blocks, awakenings: awakenings,
+                          naps: naps)
     }
 
     // MARK: Sleep helpers (port of Fit3-App Fit3Sleep)

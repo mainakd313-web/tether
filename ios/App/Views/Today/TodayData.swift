@@ -258,12 +258,21 @@ struct SleepStageShare: Identifiable, Equatable {
     var id: Int { stage.rawValue }
 }
 
-/// One night, ready to show.
+/// A nap, or any sleep apart from the day's night.
+struct SleepNap: Identifiable, Equatable {
+    let start: Date
+    let end: Date
+    let minutes: Int
+    var id: Date { start }
+}
+
+/// One day's sleep, ready to show: its night (the longest sleep), and its naps.
 struct SleepNightDetail: Identifiable, Equatable {
-    /// The local day the night ended on, "YYYY-MM-DD".
+    /// The local day the sleep ended on, "YYYY-MM-DD".
     let day: String
     let start: Date
     let end: Date
+    /// Asleep in the night; the naps are apart.
     let asleepMinutes: Int
     let inBedMinutes: Int
     let efficiency: Int?
@@ -274,7 +283,13 @@ struct SleepNightDetail: Identifiable, Equatable {
     let stages: [SleepStageShare]
     let segments: [SleepSegment]
     let wakes: [SleepWake]
+    /// The day's other sleeps, oldest first.
+    let naps: [SleepNap]
     var id: String { day }
+
+    var napMinutes: Int { naps.reduce(0) { $0 + $1.minutes } }
+    /// Asleep that day, the night and the naps together.
+    var totalMinutes: Int { asleepMinutes + napMinutes }
 }
 
 /// One bar of the chart of the week's nights: one stage of a night, or the whole night when the band
@@ -436,10 +451,11 @@ enum HealthReader {
         let wakes = wakeTimes(blocks)
         // With stages, count the wake-ups that are listed, so the number and the list agree.
         let awakenings = blocks.isEmpty ? night.awakenings : wakes.count
+        let naps = night.naps.map { SleepNap(start: moment($0.start), end: moment($0.end), minutes: $0.minutes) }
         return SleepNightDetail(day: night.day, start: moment(night.start), end: moment(night.end),
                                 asleepMinutes: night.minutes, inBedMinutes: night.inBedMinutes,
                                 efficiency: night.efficiency, score: night.score, awakenings: awakenings,
-                                stages: shares, segments: segments, wakes: wakes)
+                                stages: shares, segments: segments, wakes: wakes, naps: naps)
     }
 
     /// The times the band saw you wake up: awake stretches with sleep before and after them, and gaps
@@ -481,7 +497,8 @@ enum HealthReader {
                 continue
             }
             if night.stages.isEmpty {
-                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: night.asleepMinutes))
+                // Without stages, the bar is the day's whole sleep: the night and its naps.
+                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: night.totalMinutes))
             } else {
                 for share in night.stages {
                     bars.append(SleepBar(day: key, date: date, label: share.stage.name, minutes: share.minutes))

@@ -69,6 +69,10 @@ private struct SleepNightContent: View {
     var body: some View {
         HealthStatsCard(title: "Summary", items: summary, note: note)
             .scrollReveal()
+        if !night.naps.isEmpty {
+            SleepNapsCard(night: night)
+                .scrollReveal()
+        }
         if !night.segments.isEmpty {
             SleepStagesCard(night: night)
                 .scrollReveal()
@@ -194,6 +198,30 @@ private struct SleepStageRow: View {
 // MARK: - Waking up
 
 /// How often you woke up, and when: "Awake at 2:14 AM for 6 min".
+/// The day's other sleeps: an afternoon nap, an evening sleep. The band sends each one when it ends.
+private struct SleepNapsCard: View {
+    let night: SleepNightDetail
+
+    var body: some View {
+        Card(tint: Palette.sleep) {
+            Text(night.naps.count == 1 ? "Nap" : "Naps").font(.cardTitle)
+            Text("\(Format.minutes(night.totalMinutes)) asleep in all")
+                .font(.headline)
+            ForEach(night.naps) { nap in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Circle()
+                        .fill(Palette.sleep)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text("\(HealthWords.span(nap.start, nap.end)), \(Format.minutes(nap.minutes))")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
 private struct SleepWakesCard: View {
     let night: SleepNightDetail
 

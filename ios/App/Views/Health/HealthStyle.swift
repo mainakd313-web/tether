@@ -80,6 +80,18 @@ enum HealthWords {
         night.day == today ? "Last night" : night.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
+    /// "Nap 4:40 PM – 6:10 PM, 1 h 30 min".
+    static func nap(_ nap: SleepNap) -> String {
+        "Nap \(span(nap.start, nap.end)), \(Format.minutes(nap.minutes))"
+    }
+
+    /// "8 h 45 min asleep today, with your nap.", for a day with naps.
+    static func allDay(_ night: SleepNightDetail, today: String) -> String {
+        let when = night.day == today ? "today" : "that day"
+        let naps = night.naps.count == 1 ? "your nap" : "your \(night.naps.count) naps"
+        return "\(Format.minutes(night.totalMinutes)) asleep \(when), with \(naps)."
+    }
+
     /// "2 PM", for an hour of the day.
     static func hour(_ date: Date) -> String {
         date.formatted(.dateTime.hour())

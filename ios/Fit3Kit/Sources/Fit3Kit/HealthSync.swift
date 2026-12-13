@@ -266,6 +266,20 @@ public final class HealthSync {
                 log("could not read a \(name) part of a batch or keep a copy (\(store.lastError ?? "no detail")); the rest of it was skipped")
             }
         }
+        // A sleep record read only in part (a field Tether doesn't know cut it short) or that Tether can't
+        // keep: the band sends each sleep once and drops it when confirmed, so keep a copy of the batch
+        // as it came first, for a later Tether to read (`rereadUnread`). No copy, no confirmation.
+        if missed == nil && store.sleepIncomplete(batch, now: now) {
+            if store.addUnreadBatch(payload, type: HealthCodec.DataType.sleep, now: now) {
+                keptUnread += 1
+                log("kept a copy of the sleep batch as it came (\(payload.count) bytes), for a later Tether to read in full")
+            } else {
+                unread += 1
+                confirm = false
+                log("could not keep a copy of a sleep batch Tether couldn't read in full (\(store.lastError ?? "no detail")); " +
+                    "not confirmed, so the band keeps it")
+            }
+        }
         if confirm && batch.hasSleepDetail && !detailKept {
             // The band sends a night's sleep detail once and drops it when confirmed: no file, no confirmation.
             unread += 1
@@ -290,11 +304,27 @@ public final class HealthSync {
         if !batch.floors.isEmpty { log("saved \(batch.floors.count) floor records") }
         var types: [Int] = []
         for v in batch.vitals where !types.contains(v.type) { types.append(v.type) }
-        for type in types {
+        for type in types where type != HealthCodec.DataType.sleep {
             let records = batch.vitals.filter { $0.type == type }
             let minutes = records.reduce(0) { $0 + $1.minutes.count }
             log("saved \(records.count) \(HealthCodec.DataType.label(type)) records" +
                 (minutes > 0 ? " (\(minutes) minutes from hourly records)" : ""))
+        }
+        // The band sends each sleep once: say when each one was and what became of it.
+        let now = clock()
+        for r in batch.vitals where r.type == HealthCodec.DataType.sleep {
+            var when = "with no start or end time"
+            if let start = r.start, let end = r.end {
+                let minutes = max(0, Int((Double(end - start) / 60_000).rounded()))
+                when = "\(store.timeLabel(ms: start)) to \(store.timeLabel(ms: end)) (\(minutes / 60) h \(minutes % 60) min)"
+            }
+            if let problem = store.sleepProblem(r, now: now) {
+                log("sleep from the band, \(when): not kept, \(problem)")
+            } else if let end = r.end, store.sleepTooOld(end: end, now: now) {
+                log("sleep from the band, \(when): ended over 30 days ago, not kept")
+            } else {
+                log("sleep from the band, \(when): saved")
+            }
         }
         if !batch.stages.isEmpty { log("saved \(batch.stages.count) sleep stages") }
         if detailKept {

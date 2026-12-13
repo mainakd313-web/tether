@@ -171,6 +171,13 @@ struct SleepVitalCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                ForEach(night.naps) { nap in
+                    Text(HealthWords.nap(nap))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             } else {
                 VitalNoValue(text: "No sleep yet")
             }
@@ -185,7 +192,9 @@ struct SleepVitalCard: View {
     private var note: String {
         guard let night else { return "Wear your band tonight to see your sleep here." }
         let title = HealthWords.nightTitle(night, today: today)
-        return HealthWords.isStale(night.end) ? "\(title). Wear your band tonight for a new night." : title
+        if HealthWords.isStale(night.end) { return "\(title). Wear your band tonight for a new night." }
+        guard !night.naps.isEmpty else { return title }
+        return "\(title). \(HealthWords.allDay(night, today: today))"
     }
 }
 

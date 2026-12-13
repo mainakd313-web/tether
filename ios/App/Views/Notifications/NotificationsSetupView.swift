@@ -289,7 +289,7 @@ struct NotificationKeepAliveCard: View {
                 }
             }
             .tint(Palette.accent)
-            Text("Keeps Tether awake in the background so notifications and calls reach your band faster. Uses a little more battery.")
+            Text("Keeps Tether awake in the background so notifications and calls reach your band faster, and new sleep and steps come in every 20 minutes. Uses a little more battery.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

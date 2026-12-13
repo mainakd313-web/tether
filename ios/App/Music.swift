@@ -1,7 +1,10 @@
-// Tether for iPhone. The band's music screen. It shows what Apple's Music app is playing, and its play, pause
-// and skip buttons control that app: iOS lets an app control only Apple's own player, so Spotify, YouTube
-// Music and other apps can't be paused or skipped from the band. The band's volume buttons change the
-// iPhone's volume, for whatever is playing. Tether answers the band the way Samsung's plugin does
+// Tether for iPhone. The band's music screen. Its play, pause and skip buttons control whatever is playing on
+// the iPhone: Spotify, YouTube Music, Apple Music, a podcast app. They go through MediaRemote, the iOS service
+// behind Control Center's media buttons: a private framework, but open to any app (sending commands needs no
+// entitlement; the MacRemote and ScooterLink projects use it from apps signed like Tether, on iOS 27.2).
+// iOS shows no app the song another app plays, so the band shows the title and artist only for Apple's Music
+// app, with Apple Music access; for other apps it shows "Your iPhone" and whether something is playing. The
+// band's volume buttons change the iPhone's volume. Tether answers the band the way Samsung's plugin does
 // (MediaCodec in Fit3Kit), without artwork or the play queue, which the band would fetch over a link iOS
 // doesn't offer.
 import AVFoundation
@@ -9,17 +12,42 @@ import Fit3Kit
 import MediaPlayer
 import UIKit
 
+/// MediaRemote's command sender, loaded at run time. Without it (a future iOS could take it away) the
+/// band's buttons fall back to Apple's Music app.
+enum MediaRemote {
+    enum Command: UInt32 {
+        case play = 0, pause = 1, togglePlayPause = 2, stop = 3, nextTrack = 4, previousTrack = 5
+    }
+
+    private typealias SendCommand = @convention(c) (UInt32, CFDictionary?) -> Bool
+
+    private static let sendCommand: SendCommand? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
+              let symbol = dlsym(handle, "MRMediaRemoteSendCommand") else { return nil }
+        return unsafeBitCast(symbol, to: SendCommand.self)
+    }()
+
+    /// True when iOS offers the command sender.
+    static var available: Bool { sendCommand != nil }
+
+    /// Sends a command to the app iOS plays from, the one Control Center shows. True when iOS took it.
+    static func send(_ command: Command) -> Bool { sendCommand?(command.rawValue, nil) ?? false }
+}
+
 @MainActor
 final class MusicService: ObservableObject {
     static let shared = MusicService()
 
-    /// The player Tether tells the band about, and its name on the band.
-    static let appId = "com.apple.Music"
-    static let appTitle = "Music"
+    /// The players Tether tells the band about, and their names on the band. "iPhone" stands for any app
+    /// but Music: iOS doesn't say which app is playing.
+    static let musicId = "com.apple.Music"
+    static let musicTitle = "Music"
+    static let iphoneId = "app.tether.iphone"
+    static let iphoneTitle = "iPhone"
     /// The iPhone's volume has 16 steps; the band gets the same scale.
     static let volumeSteps = 16
 
-    /// Whether Tether may use Apple Music (the Music app's player).
+    /// Whether Tether may use Apple Music (to show the Music app's songs on the band).
     @Published private(set) var access = MPMediaLibrary.authorizationStatus()
     /// What the band's buttons did last, for the Band tab: "Paused", "Next track", "Volume up".
     @Published private(set) var lastAction: String?
@@ -28,6 +56,8 @@ final class MusicService: ObservableObject {
     @Published private(set) var problem: String?
 
     var allowed: Bool { access == .authorized }
+    /// The band's buttons reach every app, not only Music.
+    var controlsEveryApp: Bool { MediaRemote.available }
 
     private var observing = false
     /// What the band was last told, so only changes go out. Cleared each time the band connects.
@@ -37,6 +67,13 @@ final class MusicService: ObservableObject {
     private var toldVolume: Int?
     private var volumeBeforeMute = 8
     private var volumeView: MPVolumeView?
+    /// The Music app played last: iOS sends the buttons to the app that played last, playing or paused.
+    private var musicPlayedLast = false
+    /// The band's music screen is open; while it is, Tether looks for changes every 2 seconds, as other
+    /// apps tell Tether nothing.
+    private var screenOpen = false
+    private var watchUntil = Date.distantPast
+    private var watching = false
 
     // MARK: Hooks
 
@@ -46,6 +83,7 @@ final class MusicService: ObservableObject {
         toldTrack = nil
         toldPlayback = nil
         toldVolume = nil
+        screenOpen = false
         refreshAccess()
         syncIfChanged()
     }
@@ -77,7 +115,9 @@ final class MusicService: ObservableObject {
         switch request {
         case .screen(let state):
             send(MediaCodec.screenEcho(state))
+            screenOpen = state == 1
             syncIfChanged()
+            if screenOpen { watch(for: 300) }
         case .metadata:
             sendTrack(nowPlaying())
         case .playbackState:
@@ -87,13 +127,9 @@ final class MusicService: ObservableObject {
         case .volumeInfo:
             sendVolume()
         case .appInfo(let appId):
-            if !appId.isEmpty, appId == nowPlaying().appId {
-                send(MediaCodec.appInfo(appId: appId, title: Self.appTitle))
-            }
+            if let title = title(of: appId) { send(MediaCodec.appInfo(appId: appId, title: title)) }
         case .queue(let appId):
-            if !appId.isEmpty, appId == nowPlaying().appId {
-                send(MediaCodec.emptyQueue(appId: appId, title: Self.appTitle))
-            }
+            if let title = title(of: appId) { send(MediaCodec.emptyQueue(appId: appId, title: title)) }
         case .skipToItem:
             break
         case .remote(let action, let pressed):
@@ -102,6 +138,11 @@ final class MusicService: ObservableObject {
         case .volume(let action, let value):
             changeVolume(action, value: value)
         }
+    }
+
+    private func title(of appId: String) -> String? {
+        guard !appId.isEmpty, appId == nowPlaying().appId else { return nil }
+        return appId == Self.musicId ? Self.musicTitle : Self.iphoneTitle
     }
 
     /// Tells the band what changed since it was last told: the player, the track, playing or paused, the
@@ -123,26 +164,54 @@ final class MusicService: ObservableObject {
         if currentVolume != toldVolume { sendVolume() }
     }
 
+    /// Looks for changes every 2 seconds for `seconds`, while the band's music screen is open and the band
+    /// connected. Other apps don't tell Tether when they start or stop, so this is how the band's play
+    /// button keeps up with a pause on the iPhone.
+    private func watch(for seconds: TimeInterval) {
+        watchUntil = max(watchUntil, Date().addingTimeInterval(seconds))
+        guard !watching else { return }
+        watching = true
+        Task { @MainActor in
+            while screenOpen && Date() < watchUntil && BandManager.shared.isReady {
+                try? await Task.sleep(for: .seconds(2))
+                syncIfChanged()
+            }
+            watching = false
+        }
+    }
+
     // MARK: Playing
 
-    /// What the Music app is playing, as the band shows it. Nothing when Tether may not use Apple Music,
-    /// when Music has no track, or when Music sits paused while another app plays: the band would show
-    /// the wrong song.
+    /// What's playing, as the band shows it. The Music app's song when Music plays (or played last), with
+    /// Apple Music access; otherwise "Your iPhone", playing or paused. Without MediaRemote, only the Music
+    /// app, and nothing while Music sits paused and another app plays: the band would show the wrong song.
     private func nowPlaying() -> MediaCodec.NowPlaying {
-        guard allowed else { return .nothing }
+        let other = AVAudioSession.sharedInstance().isOtherAudioPlaying
         let player = MPMusicPlayerController.systemMusicPlayer
-        guard let item = player.nowPlayingItem else { return .nothing }
-        let playing = isPlaying(player)
-        if !playing && AVAudioSession.sharedInstance().isOtherAudioPlaying { return .nothing }
-        let duration = item.playbackDuration
-        let position = player.currentPlaybackTime
-        return MediaCodec.NowPlaying(
-            appId: Self.appId,
-            title: item.title ?? "",
-            artist: item.artist ?? item.albumArtist ?? "",
-            durationMs: duration.isFinite ? Int64(max(duration, 0) * 1000) : 0,
-            positionMs: position.isFinite ? Int64(max(position, 0) * 1000) : 0,
-            playback: playing ? .playing : .paused)
+        if allowed, let item = player.nowPlayingItem {
+            let playing = isPlaying(player)
+            if playing {
+                musicPlayedLast = true
+            } else if other {
+                musicPlayedLast = false
+            }
+            if playing || (!other && (musicPlayedLast || !controlsEveryApp)) {
+                let duration = item.playbackDuration
+                let position = player.currentPlaybackTime
+                return MediaCodec.NowPlaying(
+                    appId: Self.musicId,
+                    title: item.title ?? "",
+                    artist: item.artist ?? item.albumArtist ?? "",
+                    durationMs: duration.isFinite ? Int64(max(duration, 0) * 1000) : 0,
+                    positionMs: position.isFinite ? Int64(max(position, 0) * 1000) : 0,
+                    playback: playing ? .playing : .paused)
+            }
+        } else if other {
+            musicPlayedLast = false
+        }
+        guard controlsEveryApp else { return .nothing }
+        return MediaCodec.NowPlaying(appId: Self.iphoneId, title: "Your iPhone", artist: "", durationMs: 0,
+                                     positionMs: 0, playback: other ? .playing : .paused)
     }
 
     /// The Music app's state can lag behind; a running playback rate settles it.
@@ -154,6 +223,47 @@ final class MusicService: ObservableObject {
     }
 
     private func press(_ action: MediaCodec.RemoteAction) {
+        guard controlsEveryApp else {
+            pressInMusic(action)
+            return
+        }
+        let command: MediaRemote.Command
+        switch action {
+        case .stop: command = .pause
+        case .playPause: command = .togglePlayPause
+        case .next: command = .nextTrack
+        case .previous: command = .previousTrack
+        }
+        let wasPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
+        guard MediaRemote.send(command) else {
+            fail("iOS didn't take the band's button. Try it again with Tether open.")
+            return
+        }
+        // The player takes a moment to change, then the band hears what happened.
+        Task { @MainActor in
+            var playing = wasPlaying
+            for wait in [400, 900] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                playing = AVAudioSession.sharedInstance().isOtherAudioPlaying
+                syncIfChanged()
+                if action != .playPause || playing != wasPlaying { break }
+            }
+            switch action {
+            case .playPause where playing == wasPlaying:
+                fail("Nothing started or stopped. Play something on your iPhone once; then the band can pause and resume it.")
+            case .playPause, .stop:
+                done(playing ? "Playing" : "Paused")
+            case .next:
+                done("Next track")
+            case .previous:
+                done("Previous track")
+            }
+            if screenOpen { watch(for: 300) }
+        }
+    }
+
+    /// Without MediaRemote: Apple's Music app only, with Apple Music access.
+    private func pressInMusic(_ action: MediaCodec.RemoteAction) {
         guard allowed else {
             fail("The band's music buttons need Apple Music access. Tap Music on the Band tab to allow it.")
             return
@@ -168,9 +278,9 @@ final class MusicService: ObservableObject {
             player.pause()
             done("Paused")
         case .playPause:
-            // Starting Music would cut off the app that's playing, and iOS doesn't let Tether pause it.
+            // Starting Music would cut off the app that's playing.
             if AVAudioSession.sharedInstance().isOtherAudioPlaying {
-                fail("Another app is playing. iOS lets Tether control only Apple's Music app.")
+                fail("Another app is playing, and this iPhone lets Tether control only Apple's Music app.")
                 return
             }
             guard player.nowPlayingItem != nil else {
@@ -188,7 +298,6 @@ final class MusicService: ObservableObject {
             player.skipToPreviousItem()
             done("Previous track")
         }
-        // Music takes a moment to change, then the band hears what happened.
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
             sendPlayback(nowPlaying())

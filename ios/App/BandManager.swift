@@ -112,6 +112,10 @@ final class BandManager: NSObject, ObservableObject {
     private var pendingSearch = false
     private var lastSyncAttempt = Date.distantPast
     private var readyAt = Date.distantPast
+    /// The once-a-minute look at whether a regular sync is due.
+    private var regularCheck: DispatchWorkItem?
+    /// While Tether runs, it asks the band for new data at least this often.
+    static let regularSyncMinutes: Double = 20
     private var noteWaiters: [Int32: (NoteOutcome) -> Void] = [:]
     private var syncWaiters: [UUID: (HealthSync.Outcome) -> Void] = [:]
     private var outbox = Outbox()
@@ -237,6 +241,31 @@ final class BandManager: NSObject, ObservableObject {
             CBCentralManagerOptionRestoreIdentifierKey: Self.restoreId,
             CBCentralManagerOptionShowPowerAlertKey: true,
         ])
+        scheduleRegularCheck()
+    }
+
+    /// Once a minute while Tether runs (on screen, or kept running in the background), ask the band for
+    /// new data when 20 minutes have passed since the last try. The band sends a night only when asked,
+    /// so this brings last night in soon after you wake up, and a nap soon after it ends. While iOS holds
+    /// Tether suspended the check waits; the band waking Tether, opening it or a background refresh syncs.
+    private func scheduleRegularCheck() {
+        regularCheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.regularSyncIfDue()
+            self.scheduleRegularCheck()
+        }
+        regularCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
+    }
+
+    private func regularSyncIfDue() {
+        let wait = Self.regularSyncMinutes * 60
+        guard session.phase == .ready, !syncing, Date().timeIntervalSince(readyAt) > 5,
+              Date().timeIntervalSince(lastSyncAttempt) > wait,
+              Date().timeIntervalSince(store.lastSync ?? .distantPast) > wait else { return }
+        log("sync: regular check, every \(Int(Self.regularSyncMinutes)) minutes")
+        syncNow()
     }
 
     /// One line for the log: what the health file holds, counts and times only, never the values.
@@ -246,9 +275,10 @@ final class BandManager: NSObject, ObservableObject {
             return
         }
         let nights = store.sleepNights()
-        let newest = nights.last.map { ", newest night ended \(store.timeLabel(ms: $0.end))" } ?? ""
+        let naps = nights.reduce(0) { $0 + $1.naps.count }
+        let newest = nights.last.map { ", newest sleep ended \(store.timeLabel(ms: max($0.end, $0.naps.map(\.end).max() ?? 0)))" } ?? ""
         let synced = store.lastSync.map { ", last full sync \(store.timeLabel(ms: Int64($0.timeIntervalSince1970 * 1000)))" } ?? ", never fully synced"
-        log("health data on this iPhone: \(store.daySummaries().count) days of steps, \(nights.count) nights of sleep" +
+        log("health data on this iPhone: \(store.daySummaries().count) days of steps, \(nights.count) days with sleep (\(naps) naps)" +
             newest + synced + (store.lastError.map { "; \($0)" } ?? ""))
     }
 
@@ -1307,7 +1337,7 @@ extension BandManager: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard p == peripheral, characteristic.uuid == BandGATT.notify, let value = characteristic.value else { return }
         session.receive([UInt8](value))
-        syncIfDue(after: 20, reason: "the band woke Tether")
+        syncIfDue(after: Self.regularSyncMinutes, reason: "the band woke Tether")
         checkKeepAlive()
     }
 
