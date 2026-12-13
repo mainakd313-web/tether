@@ -140,6 +140,26 @@ func runSyncCursorChecks() {
               "an unconfirmed request: the next sync asks for everything again")
     }
 
+    do { // minutes summed into ten-minute stretches for Apple Health
+        let store = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
+        let nine = Int64(1_796_911_200) * 1000   // a whole hour a day before `start`: 2026-12-09 13:00 UTC
+        let minute: Int64 = 60_000
+        store.addStepBins([
+            StepBin(start: nine, count: 100, walk: 100, run: 0, distance: 80, calories: 4, duration: 60_000),
+            StepBin(start: nine + 5 * minute, count: 50, walk: 50, run: 0, distance: 40, calories: 2, duration: 60_000),
+            StepBin(start: nine + 12 * minute, count: 30, walk: 30, run: 0, distance: 24, calories: 1, duration: 60_000),
+            StepBin(start: nine + 25 * minute, count: 0, walk: 0, run: 0, distance: 0, calories: 0, duration: 60_000),
+        ], now: start)
+        let buckets = store.activityBuckets(from: nine, to: nine + 3_600_000)
+        check(buckets.map(\.start) == [nine, nine + 10 * minute] && buckets.map(\.steps) == [150, 30] &&
+              buckets.first.map { $0.end == nine + 10 * minute && $0.distance == 120 && $0.calories == 6 } == true,
+              "minutes are summed into ten-minute stretches; a stretch without steps is left out")
+        check(store.activityBuckets(from: nine + 7 * minute, to: nine + 3_600_000).map(\.steps) == [150, 30],
+              "a range that starts inside a stretch still gives the whole stretch")
+        check(store.activityBuckets(from: nine, to: nine + 10 * minute).map(\.steps) == [150] &&
+              store.activityBuckets(from: nine, to: nine).isEmpty, "the range's end is left out")
+    }
+
     do { // a week after the last full sync, everything again
         let store = HealthStore(fileURL: nil)
         store.markSynced(start.addingTimeInterval(-8 * 86_400), asked: start.addingTimeInterval(-8 * 86_400), full: true)

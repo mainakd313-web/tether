@@ -671,6 +671,7 @@ final class BandManager: NSObject, ObservableObject {
         if outcome == .completed {
             refreshBatteryIfStale()
             sendGoalsIfNeeded()
+            Task { @MainActor in AppleHealth.shared.exportIfOn() }
             Task { @MainActor in BackupManager.shared.runIfDue() }
         }
     }
@@ -1140,6 +1141,7 @@ final class BandManager: NSObject, ObservableObject {
     func dataReplaced() {
         revision += 1
         log("health data restored from a backup")
+        Task { @MainActor in AppleHealth.shared.dataReplaced() }
     }
 
     // MARK: Helpers

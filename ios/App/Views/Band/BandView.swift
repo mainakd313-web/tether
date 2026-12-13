@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The screens the Band tab opens.
 enum BandRoute: Hashable {
-    case notifications, permissions, connectHelp, log, helpAndData, backup
+    case notifications, permissions, connectHelp, log, helpAndData, backup, appleHealth
 }
 
 struct BandView: View {
@@ -130,6 +130,8 @@ struct BandRouteScreen: View {
             HelpAndDataView(namespace: namespace)
         case .backup:
             BackupView()
+        case .appleHealth:
+            AppleHealthView()
         }
     }
 }

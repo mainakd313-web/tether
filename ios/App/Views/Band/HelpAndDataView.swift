@@ -1,12 +1,13 @@
 // Help and data, opened from the Band tab: what to try when the band won't connect, the log of what Tether
 // and the band said, the permissions once all of them are allowed (while one isn't, the Band tab shows them
-// itself), backups, deleting the health data kept on this iPhone, and forgetting the band.
+// itself), backups, copying to Apple Health, deleting the health data kept on this iPhone, and forgetting the band.
 import SwiftUI
 
 struct HelpAndDataView: View {
     @EnvironmentObject private var band: BandManager
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var backups = BackupManager.shared
+    @ObservedObject private var appleHealth = AppleHealth.shared
     @Environment(\.dismiss) private var dismiss
     /// The Band tab's namespace: the screens these rows open grow out of them.
     let namespace: Namespace.ID
@@ -32,11 +33,17 @@ struct HelpAndDataView: View {
                              tint: backups.problem == nil ? Palette.accent : Palette.statusFair,
                              subtitle: backups.summary, namespace: namespace)
                     .appearReveal(3)
+                if appleHealth.status != .unavailable {
+                    BandRouteRow(route: .appleHealth, title: "Apple Health", systemName: "heart.text.square",
+                                 tint: appleHealth.problem == nil ? Palette.accent : Palette.statusFair,
+                                 subtitle: appleHealthSubtitle, namespace: namespace)
+                        .appearReveal(4)
+                }
                 deleteButton
-                    .appearReveal(4)
+                    .appearReveal(5)
                 if band.hasBand {
                     forgetButton
-                        .appearReveal(5)
+                        .appearReveal(6)
                 }
             }
             .padding(.horizontal, Spacing.page)
@@ -46,6 +53,14 @@ struct HelpAndDataView: View {
         .navigationTitle("Help and data")
         .task {
             await permissions.refresh()
+        }
+    }
+
+    private var appleHealthSubtitle: String {
+        switch appleHealth.status {
+        case .needsSiboot: return "Needs one step in siboot first."
+        case .on: return "Copies your band's data after each sync."
+        case .off, .unavailable: return "Copy your band's data into Apple Health."
         }
     }
 

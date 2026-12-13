@@ -794,6 +794,38 @@ public final class HealthStore {
         return any ? hours : (daySummaries()[day]?.hasData == true ? nil : hours)
     }
 
+    /// Steps, metres and kilocalories in one stretch of time, for Apple Health.
+    public struct ActivityBucket: Equatable, Sendable {
+        public let start: Int64
+        public let end: Int64
+        public let steps: Int
+        public let distance: Double
+        public let calories: Double
+    }
+
+    /// The minutes kept one by one, summed into stretches of `bucket` ms that begin on whole multiples of it
+    /// since 1970: every stretch from the one holding `start` up to `end` that has steps, oldest first. A
+    /// stretch is always whole, so one sent again replaces the earlier one in full.
+    public func activityBuckets(from start: Int64, to end: Int64, bucket: Int64 = 600_000) -> [ActivityBucket] {
+        guard bucket > 0, end > start else { return [] }
+        let first = start - ((start % bucket) + bucket) % bucket
+        var sums: [Int64: (steps: Int, distance: Double, calories: Double)] = [:]
+        for (minute, bin) in data.bins {
+            let t = Int64(minute)
+            guard t >= first, t < end else { continue }
+            let key = t - ((t % bucket) + bucket) % bucket
+            var sum = sums[key] ?? (0, 0, 0)
+            sum.steps += bin.c
+            sum.distance += bin.d
+            sum.calories += bin.k
+            sums[key] = sum
+        }
+        return sums.keys.sorted().compactMap { key in
+            guard let sum = sums[key], sum.steps > 0 else { return nil }
+            return ActivityBucket(start: key, end: key + bucket, steps: sum.steps, distance: sum.distance, calories: sum.calories)
+        }
+    }
+
     // MARK: Heart rate, stress, SpO2, sleep
 
     static func validHeart(_ v: Int?) -> Bool {
