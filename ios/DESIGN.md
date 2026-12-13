@@ -53,6 +53,10 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Workouts: the Health tab's Workouts card lists the latest three and opens the rest, by month. A workout's
   screen has the time moving as its hero, then the summary, the heart rate against the time moving, the time
   in each zone (from the highest down) and the splits, a bar each that is longest for the fastest.
+- Weekly report: the Health tab's week card (this week, or last week on a week's first day) shows steps,
+  sleep and resting heart rate a row each, how each compares, then the best day and the step streak. The
+  report's screen moves between weeks with `HealthDaySwitcher`; its charts set each day beside the same
+  day the week before, in grey.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
@@ -153,6 +157,10 @@ Say what a reading means, plainly, without diagnosing:
   mile, where the iPhone's region uses miles) on foot, speed on a bike. Time in each zone comes from the
   heart rate samples, each standing for the time moved since the one before, against the maximum in the
   profile; without one, the zones card asks for a birthday.
+- Weeks start on the first day of the week in the iPhone's region. The week we're in is set against the
+  same days of the week before, counting only the days that are over (sleep and workouts up to today's),
+  so a half-finished today never looks like a drop: "12% more than the same days last week". A past week
+  is set against the whole week before it. Streaks count today once it reaches the goal.
 - The profile stays on the iPhone and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
   so nothing from the original file comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be

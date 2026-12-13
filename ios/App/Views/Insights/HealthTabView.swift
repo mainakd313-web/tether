@@ -1,7 +1,8 @@
 // The Health tab: your profile picture inside today's health status ring, with the three parts behind the
-// score; then anything worth a look, your normal over the last 4 weeks as tiles, your latest workouts, and
-// questions about your health answered from the band's numbers. Tether's rules write every line (HealthAdvisor in Fit3Kit), on the
-// iPhone: nothing is sent anywhere. The screen says so. The first card opens the profile.
+// score; then anything worth a look, your normal over the last 4 weeks as tiles, this week against the last,
+// your latest workouts, and questions about your health answered from the band's numbers. Tether's rules
+// write every line (HealthAdvisor and WeekReport in Fit3Kit), on the iPhone: nothing is sent anywhere. The
+// screen says so. The first card opens the profile.
 import Combine
 import Fit3Kit
 import SwiftUI
@@ -14,10 +15,17 @@ final class HealthTabModel: ObservableObject {
     @Published private(set) var brief = HealthBrief()
     /// The workouts the band recorded, newest first.
     @Published private(set) var workouts: [Workout] = []
+    /// The weekly card's week: this one once a day of it is over, else last week; nil without data.
+    @Published private(set) var week: WeekReport?
+    /// How many weeks back the card's week is: 0 or 1.
+    @Published private(set) var weekBack = 0
 
     private var store: HealthStore?
     private var revision: Int?
     private var pending: Task<Void, Never>?
+    /// Weekly reports already worked out, until the data, the goals or the day change.
+    private var weekCache: [Int: WeekReport] = [:]
+    private var weekCacheKey = ""
 
     func attach(_ store: HealthStore, revision: Int) {
         guard self.store !== store || self.revision != revision else { return }
@@ -45,6 +53,31 @@ final class HealthTabModel: ObservableObject {
         if fresh != brief { brief = fresh }
         let list = store.workouts
         if list != workouts { workouts = list }
+        var back = 0
+        var card = weekReport(weeksBack: 0)
+        if let current = card, current.daysSoFar < 2 {
+            back = 1
+            card = weekReport(weeksBack: 1)
+        }
+        if card?.hasData != true { card = nil }
+        if card != week { week = card }
+        if back != weekBack { weekBack = back }
+    }
+
+    /// The weekly report for the week `weeksBack` weeks before this one, in weeks from the region's first day.
+    func weekReport(weeksBack: Int) -> WeekReport? {
+        guard let store else { return nil }
+        let now = Date()
+        let goals = Self.goals()
+        let key = "\(store.changes) \(store.dayKey(now)) \(goals.steps) \(goals.sleepMinutes) \(Calendar.current.firstWeekday)"
+        if key != weekCacheKey {
+            weekCache = [:]
+            weekCacheKey = key
+        }
+        if let kept = weekCache[weeksBack] { return kept }
+        let report = WeekReport.make(store, now: now, weeksBack: weeksBack, goals: goals)
+        weekCache[weeksBack] = report
+        return report
     }
 
     /// The step goal Today shows and the sleep goal in the profile.
@@ -65,6 +98,8 @@ enum HealthRoute: Hashable {
     case profile
     case workouts
     case workout(String)
+    /// The weekly report, this many weeks back.
+    case week(Int)
 }
 
 struct HealthTabView: View {
@@ -87,6 +122,8 @@ struct HealthTabView: View {
                         WorkoutListView(model: model)
                     case .workout(let id):
                         WorkoutDetailView(model: model, id: id)
+                    case .week(let back):
+                        WeekReportView(model: model, weeksBack: back)
                     }
                 }
         }
@@ -123,6 +160,14 @@ private struct HealthTabScreen: View {
                 }
                 HealthNormalSection(normals: brief.normals, daysOfData: brief.daysOfData)
                     .appearReveal(2)
+                if let week = model.week {
+                    NavigationLink(value: HealthRoute.week(model.weekBack)) {
+                        WeekCard(report: week, weeksBack: model.weekBack)
+                            .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.pressable)
+                    .scrollReveal()
+                }
                 WorkoutsCard(workouts: model.workouts)
                     .scrollReveal()
                 HealthAskCard(model: model)
