@@ -58,6 +58,8 @@ private struct TodayScreen: View {
         let snapshot = model.snapshot
         ScrollView {
             LazyVStack(spacing: Spacing.cards) {
+                // Shows only when GitHub has a newer build than this one.
+                UpdateCard()
                 activity(snapshot)
                     .appearReveal(0)
                 if snapshot.hasAnyData {
