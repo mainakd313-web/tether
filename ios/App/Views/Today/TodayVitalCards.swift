@@ -1,11 +1,11 @@
-// The reading cards on Today, two by two: heart rate and sleep, then blood oxygen and stress, each of those
-// two only when the band measured it in the last 7 days. Each card opens its own screen.
+// The four reading cards on Today, two by two: heart rate and sleep, then blood oxygen and stress. Each opens
+// its own screen.
 import Charts
 import SwiftUI
 
 /// The reading cards in two rows. Both cards in a row take the taller one's height; at the largest text
-/// sizes they stack one above the other. Blood oxygen and stress wait for a reading from the last 7 days;
-/// with only one of them, it takes the whole row.
+/// sizes they stack one above the other. Blood oxygen and stress are always there: without a reading they
+/// say how to take one, and an old reading shows in grey with a nudge to measure again.
 struct TodayVitalsGrid: View {
     let snapshot: TodaySnapshot
     let zoom: Namespace.ID
@@ -27,23 +27,17 @@ struct TodayVitalsGrid: View {
                 .appearReveal(2)
             }
             .fixedSize(horizontal: false, vertical: true)
-            if snapshot.oxygenIsRecent || snapshot.stressIsRecent {
-                row {
-                    if snapshot.oxygenIsRecent {
-                        HealthCardLink(.oxygen, zoom: zoom) {
-                            OxygenVitalCard(latest: snapshot.oxygen)
-                        }
-                        .appearReveal(3)
-                    }
-                    if snapshot.stressIsRecent {
-                        HealthCardLink(.stress, zoom: zoom) {
-                            StressVitalCard(latest: snapshot.stress)
-                        }
-                        .appearReveal(4)
-                    }
+            row {
+                HealthCardLink(.oxygen, zoom: zoom) {
+                    OxygenVitalCard(latest: snapshot.oxygen)
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .appearReveal(3)
+                HealthCardLink(.stress, zoom: zoom) {
+                    StressVitalCard(latest: snapshot.stress)
+                }
+                .appearReveal(4)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -61,9 +61,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Sleep habits: the Health tab's card gives the usual bedtime and wake-up with how steady they are, the
   sleep owed over the last 7 days and the naps. Its screen draws each night of the last two weeks as a bar
   from falling asleep to waking, with the usual times as dashed lines.
-- Today is only today: the activity card, then heart rate and sleep, then blood oxygen and stress, each of
-  those two only with a reading from the last 7 days (one alone takes the whole row). The week belongs to
-  the Health tab's weekly report.
+- Today is only today: the activity card, then heart rate and sleep, then blood oxygen and stress, all four
+  always there. Without a reading a card says how to take one; an old reading is grey, with a nudge to
+  measure again. The week belongs to the Health tab's weekly report.
 - The Band tab keeps what's used day to day: the band, Sync now and Find band, Notifications, Weather,
   Music, keeping Tether running and Version, with Permissions while one isn't allowed. The rest (connection
   help, the log, the permissions once all are allowed, deleting health data, forgetting the band) is in Help

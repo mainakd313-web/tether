@@ -6,7 +6,7 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band, keeps 
 
 ## What the app does
 
-- **Today** shows today only: your activity, heart rate and sleep, and blood oxygen and stress when the band measured them in the last 7 days. Tap a card to see that metric's charts and history, with your usual range over the last 4 weeks and where each day or night stands in it.
+- **Today** shows today only: your activity, heart rate, sleep, blood oxygen and stress. Tap a card to see that metric's charts and history, with your usual range over the last 4 weeks and where each day or night stands in it.
 - **Health** scores each morning from 0 to 100 (last night's sleep, yesterday's steps and today's resting heart rate) in a ring round your profile picture, with the last 30 days of it on your profile. It also has a weekly report, your sleep habits (usual bedtime and wake-up, sleep owed, naps), your workouts, and answers to plain questions. Tether's own rules write every line, on the iPhone.
 - **Band** shows your texts, iMessages and other apps' notifications (WhatsApp, Instagram, Gmail and more) on the band, and rings the band for calls. It keeps the band's weather screen up to date with the forecast for where your iPhone is, from [Open-Meteo](https://open-meteo.com) (free, no account), and its music screen plays, pauses and skips in whatever app is playing (Spotify, YouTube Music, Apple Music, podcasts) and changes the iPhone's volume. It rings the band so you can find it, and sets the band's clock each time it connects and whenever the iPhone's time or time zone changes.
 
