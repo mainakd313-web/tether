@@ -19,6 +19,8 @@ final class HealthTabModel: ObservableObject {
     @Published private(set) var week: WeekReport?
     /// How many weeks back the card's week is: 0 or 1.
     @Published private(set) var weekBack = 0
+    /// Sleep habits over the last two weeks; nil before the first night.
+    @Published private(set) var habits: SleepHabits?
 
     private var store: HealthStore?
     private var revision: Int?
@@ -49,8 +51,12 @@ final class HealthTabModel: ObservableObject {
         pending?.cancel()
         pending = nil
         guard let store else { return }
-        let fresh = HealthAdvisor.brief(store, now: now, goals: Self.goals())
+        let goals = Self.goals()
+        let fresh = HealthAdvisor.brief(store, now: now, goals: goals)
         if fresh != brief { brief = fresh }
+        let sleep = SleepHabits.make(store, now: now, goal: goals.sleepMinutes)
+        let shownHabits = sleep.nights.isEmpty ? nil : sleep
+        if shownHabits != habits { habits = shownHabits }
         let list = store.workouts
         if list != workouts { workouts = list }
         var back = 0
@@ -100,6 +106,7 @@ enum HealthRoute: Hashable {
     case workout(String)
     /// The weekly report, this many weeks back.
     case week(Int)
+    case sleepHabits
 }
 
 struct HealthTabView: View {
@@ -124,6 +131,8 @@ struct HealthTabView: View {
                         WorkoutDetailView(model: model, id: id)
                     case .week(let back):
                         WeekReportView(model: model, weeksBack: back)
+                    case .sleepHabits:
+                        SleepHabitsView(model: model)
                     }
                 }
         }
@@ -163,6 +172,14 @@ private struct HealthTabScreen: View {
                 if let week = model.week {
                     NavigationLink(value: HealthRoute.week(model.weekBack)) {
                         WeekCard(report: week, weeksBack: model.weekBack)
+                            .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.pressable)
+                    .scrollReveal()
+                }
+                if let habits = model.habits {
+                    NavigationLink(value: HealthRoute.sleepHabits) {
+                        SleepHabitsCard(habits: habits)
                             .foregroundStyle(.primary)
                     }
                     .buttonStyle(.pressable)

@@ -57,6 +57,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
   sleep and resting heart rate a row each, how each compares, then the best day and the step streak. The
   report's screen moves between weeks with `HealthDaySwitcher`; its charts set each day beside the same
   day the week before, in grey.
+- Sleep habits: the Health tab's card gives the usual bedtime and wake-up with how steady they are, the
+  sleep owed over the last 7 days and the naps. Its screen draws each night of the last two weeks as a bar
+  from falling asleep to waking, with the usual times as dashed lines.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
@@ -161,6 +164,11 @@ Say what a reading means, plainly, without diagnosing:
   same days of the week before, counting only the days that are over (sleep and workouts up to today's),
   so a half-finished today never looks like a drop: "12% more than the same days last week". A past week
   is set against the whole week before it. Streaks count today once it reaches the goal.
+- Sleep habits need 7 nights in the last two weeks before they name a usual time: the middle night, with
+  most nights between the 10th and 90th percentiles. Within 30 minutes of it on average is "Steady", within
+  an hour "Fairly steady", else "Irregular". Sleep owed is the goal less the sleep of each night recorded
+  in the last 7 days. A short night is an hour or more under the goal; the days after them are compared
+  with the days after the others only with 3 of each in the last 30 days.
 - The profile stays on the iPhone and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
   so nothing from the original file comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
