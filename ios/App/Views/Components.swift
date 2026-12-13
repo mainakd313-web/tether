@@ -12,11 +12,78 @@ extension View {
     }
 }
 
-/// Light split by a prism, behind every screen. Two beams of white light come in from beyond the screen's
-/// edges and fan out into their spectrum, red bent least and violet most. Past each fan lies a wider, fainter
-/// second one, the way a diffraction grating spreads light into orders. In dark mode the colours add up as
-/// light does, so where fans cross they turn white. Nothing in it moves, so it costs nothing while
-/// scrolling. With Reduce Transparency on it is the plain page colour, as the glass turns solid too.
+/// The one light behind every prism effect: a white lamp beyond the screen's top-left corner. The page's
+/// spectrum fans out from it and each card's beam and glint come from it, so they all agree, as they would
+/// under one real lamp. Places are in points from the screen's top-left corner; angles are in degrees
+/// clockwise from pointing right.
+enum PrismLight {
+    /// Where the lamp is.
+    static let source = CGPoint(x: -260, y: -60)
+    /// The page's spectrum spans these directions from the lamp: red, bent least, along the first, and
+    /// violet, bent most, along the last. Its centre crosses the middle of the screen.
+    static let fanStart: Double = 33
+    static let fanEnd: Double = 59
+    /// The refractive index of the cards' glass. Real glass is about 1.5, which would flatten the beam's
+    /// swing to a few degrees; this keeps the bend's direction and lets the swing show.
+    static let glassIndex = 1.18
+    /// The angles used under Reduce Motion, as if every card sat in the middle of the screen.
+    static let restingIncidence: Double = 50
+    static let restingBeam: Double = 57
+    /// The angle round a card's centre at which `PrismRim` draws its glint, before turning it into place.
+    static let glintCentre: Double = 225
+
+    /// The direction the lamp's light travels to reach `point`.
+    static func incidence(at point: CGPoint) -> Double {
+        atan2(Double(point.y - source.y), Double(point.x - source.x)) * 180 / .pi
+    }
+
+    /// Where the light that reaches a card's top-left corner goes once inside the glass. The card's top face
+    /// bends it towards straight down, by Snell's law: sin(in) = n · sin(out), both measured from the face's
+    /// normal. So the beam is steeper than the light that made it, and steeper still lower on the screen.
+    static func beamAngle(at corner: CGPoint) -> Double {
+        let incoming = min(max(incidence(at: corner), 2), 88)
+        let fromNormal = (90 - incoming) * .pi / 180
+        let bent = asin(sin(fromNormal) / glassIndex)
+        return 90 - bent * 180 / .pi
+    }
+
+    /// Where on a card's edge the light glints: the point of the rounded top-left corner whose face looks
+    /// straight back at the lamp, given as an angle round the card's centre.
+    static func glintAngle(incidence: Double, size: CGSize, cornerRadius: CGFloat) -> Double {
+        let toLamp = (incidence + 180) * .pi / 180
+        let r = Double(min(cornerRadius, min(size.width, size.height) / 2))
+        let x = r + r * cos(toLamp) - Double(size.width) / 2
+        let y = r + r * sin(toLamp) - Double(size.height) / 2
+        let angle = atan2(y, x) * 180 / .pi
+        return angle < 0 ? angle + 360 : angle
+    }
+
+    // MARK: Turns for `visualEffect`, worked out from where a card is on screen at each frame of a scroll.
+
+    /// How far to turn a card's beam, drawn pointing right from the card's corner.
+    static func beamTurn(_ proxy: GeometryProxy, still: Bool) -> Angle {
+        .degrees(still ? restingBeam : beamAngle(at: proxy.frame(in: .global).origin))
+    }
+
+    /// The beam's length: full on a full-width card, shorter on a small one.
+    static func beamScale(_ proxy: GeometryProxy) -> CGFloat {
+        min(1, max(0.45, proxy.size.width / 360))
+    }
+
+    /// How far to turn a card's rim gradient, drawn with its glint at `glintCentre`.
+    static func rimTurn(_ proxy: GeometryProxy, cornerRadius: CGFloat, still: Bool) -> Angle {
+        let frame = proxy.frame(in: .global)
+        let incoming = still ? restingIncidence : incidence(at: frame.origin)
+        return .degrees(glintAngle(incidence: incoming, size: frame.size, cornerRadius: cornerRadius) - glintCentre)
+    }
+}
+
+/// Light split by a prism, behind every screen. The lamp (`PrismLight`) shines through a prism off screen
+/// and its light crosses the page as one ordered fan of its spectrum, red bent least and violet most, fading
+/// as it travels. In dark mode the colours add up as light does, and the lamp's own glow lifts the corner it
+/// shines from. The lamp and the page stay put while the cards' glass slides over them, so nothing here
+/// moves and it costs nothing while scrolling; only the cards' beams turn. With Reduce Transparency on it is
+/// the plain page colour, as the glass turns solid too.
 struct PrismField: View {
     var strength: Double = 1
     @Environment(\.colorScheme) private var scheme
@@ -33,30 +100,33 @@ struct PrismField: View {
         Color(light: 0xAF52DE, dark: 0xBF5AF2),   // violet
     ]
 
-    /// A beam of white light: where it comes in (as a fraction of the screen, beyond its edge), the
-    /// direction its spectrum fans out to (degrees clockwise from pointing right), the fan's width in
-    /// degrees, and how bright it is.
-    private struct Beam {
-        let origin: UnitPoint
-        let angle: Double
-        let spread: Double
-        let brightness: Double
-    }
-
-    private static let beams = [
-        Beam(origin: UnitPoint(x: -0.22, y: -0.08), angle: 50, spread: 15, brightness: 1),
-        Beam(origin: UnitPoint(x: 1.28, y: 0.46), angle: 150, spread: 12, brightness: 0.75),
-    ]
-
     var body: some View {
         GeometryReader { geometry in
-            let reach = max(geometry.size.width, geometry.size.height) * 1.3
+            let size = geometry.size
+            // The lamp in this view's own space, which is the screen's unless the page sits in a sheet.
+            let origin = geometry.frame(in: .global).origin
+            let lampX = PrismLight.source.x - origin.x
+            let lampY = PrismLight.source.y - origin.y
+            let lamp = UnitPoint(x: lampX / max(size.width, 1), y: lampY / max(size.height, 1))
+            let reach = CGFloat(hypot(Double(size.width - lampX), Double(size.height - lampY)))
             ZStack {
                 Palette.background
                 if !reduceTransparency {
-                    ForEach(Self.beams.indices, id: \.self) { index in
-                        beam(Self.beams[index], reach: reach)
+                    if dark {
+                        RadialGradient(colors: [.white.opacity(0.11 * strength), .clear], center: lamp,
+                                       startRadius: 0, endRadius: reach * 0.55)
                     }
+                    Rectangle()
+                        .fill(AngularGradient(stops: Self.band((dark ? 0.5 : 0.3) * strength), center: lamp,
+                                              startAngle: .degrees(PrismLight.fanStart),
+                                              endAngle: .degrees(PrismLight.fanEnd)))
+                        .mask {
+                            RadialGradient(stops: [Gradient.Stop(color: .white, location: 0),
+                                                   Gradient.Stop(color: .white.opacity(0.55), location: 0.6),
+                                                   Gradient.Stop(color: .clear, location: 1)],
+                                           center: lamp, startRadius: 0, endRadius: reach)
+                        }
+                        .blendMode(dark ? .plusLighter : .normal)
                 }
             }
         }
@@ -66,35 +136,6 @@ struct PrismField: View {
     }
 
     private var dark: Bool { scheme == .dark }
-
-    @ViewBuilder
-    private func beam(_ beam: Beam, reach: CGFloat) -> some View {
-        let alpha = (dark ? 0.5 : 0.3) * beam.brightness * strength
-        // The white light just before it splits. On paper it can't show, so only in dark mode.
-        if dark {
-            fan(beam, from: beam.angle - 7, spread: 4, stops: Self.white(alpha * 0.45), reach: reach)
-        }
-        // The first order: the spectrum itself.
-        fan(beam, from: beam.angle, spread: beam.spread, stops: Self.band(alpha), reach: reach)
-        // The second order beyond it: wider and fainter.
-        fan(beam, from: beam.angle + beam.spread * 1.3, spread: beam.spread * 1.7, stops: Self.band(alpha * 0.35),
-            reach: reach)
-    }
-
-    /// One fan of light from the beam's origin, fading with distance.
-    private func fan(_ beam: Beam, from start: Double, spread: Double, stops: [Gradient.Stop],
-                     reach: CGFloat) -> some View {
-        Rectangle()
-            .fill(AngularGradient(stops: stops, center: beam.origin,
-                                  startAngle: .degrees(start), endAngle: .degrees(start + spread)))
-            .mask {
-                RadialGradient(stops: [Gradient.Stop(color: .white, location: 0),
-                                       Gradient.Stop(color: .white.opacity(0.5), location: 0.55),
-                                       Gradient.Stop(color: .clear, location: 1)],
-                               center: beam.origin, startRadius: 0, endRadius: reach)
-            }
-            .blendMode(dark ? .plusLighter : .normal)
-    }
 
     /// The spectrum across a fan, fading in and out at its edges.
     static func band(_ alpha: Double) -> [Gradient.Stop] {

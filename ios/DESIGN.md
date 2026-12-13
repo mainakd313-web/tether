@@ -57,17 +57,23 @@ Every surface is real Liquid Glass (`.glassEffect`), not a blur:
   (`.buttonStyle(.glass)`).
 - Don't wrap cards in a `GlassEffectContainer`: glass inside one container melts together, and a card
   would swallow the buttons on it.
-- Every screen sits on `.screenBackground()`, the prism field (`PrismField`): the page colour with two
-  beams of white light coming in from beyond its edges (top left, brighter, and right) and fanning out into
-  their spectrum, red to violet, as a prism disperses light, with a faint second-order fan beside each and,
-  in dark mode, the beam's white core. It stays in place while the cards scroll over it, so the glass bends
-  the colour as it moves. Dark mode adds the light (`.plusLighter`); light mode lays it on paper at lower
-  strength. A health screen turns it down (`.screenBackground(strength: 0.6)`) so its metric colour leads.
-- Each card's edge catches the light (`PrismRim`, drawn by `CardBackground`): a 1 pt hairline that runs
-  through the spectrum over the top-left corner, where the brighter beam comes from, with a fainter echo on
-  the right, and is clear the rest of the way round.
-- Under Reduce Transparency the glass turns solid by itself, the prism field becomes the plain page and the
-  rims go.
+- All the prism light comes from one white lamp beyond the screen's top-left corner (`PrismLight`), so the
+  page and every card agree, as they would under one real lamp. Don't add a second light.
+- Every screen sits on `.screenBackground()`, the prism field (`PrismField`): the page colour crossed by one
+  ordered fan of the lamp's spectrum, red (bent least) to violet (bent most), running diagonally through the
+  middle of the screen and fading as it travels. In dark mode the lamp's own glow lifts the top-left corner.
+  It stays in place while the cards scroll over it, so the glass bends the colour as it moves. Dark mode adds
+  the light (`.plusLighter`); light mode lays it on paper at lower strength. A health screen turns it down
+  (`.screenBackground(strength: 0.6)`) so its metric colour leads.
+- Each card catches the lamp twice, both drawn by `CardBackground`:
+  - `PrismBeam`: the light entering at the card's top-left corner and splitting inside the glass into a
+    narrow fan of the spectrum that fades across the card, under its content. Its angle is worked out at
+    each frame from where the card is on screen, bent at the glass's face by Snell's law, so it swings as
+    the page scrolls: steeper as the card moves down, away from the lamp, shallower as it rises.
+  - `PrismRim`: a 1 pt hairline through the spectrum at the point of the rounded corner that faces the lamp,
+    sliding round the corner as the card moves, and clear the rest of the way round.
+- Under Reduce Motion the beams and glints hold one angle. Under Reduce Transparency the glass turns solid by
+  itself, the prism field becomes the plain page, and the beams and rims go.
 
 ## Motion
 

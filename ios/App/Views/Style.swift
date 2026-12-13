@@ -184,47 +184,114 @@ struct CardBackground: View {
             .fill(RadialGradient(colors: [(tint ?? .clear).opacity(scheme == .dark ? 0.24 : 0.13), .clear],
                                  center: .topLeading, startRadius: 0, endRadius: 280))
             .glassEffect(.regular, in: shape)
+            .overlay { PrismBeam(cornerRadius: cornerRadius) }
             .overlay { PrismRim(cornerRadius: cornerRadius) }
     }
 }
 
-/// The glass's cut edge catching the light: a hairline that runs through the spectrum where the page's light
-/// strikes it (over the top-left corner, where the brighter beam of `PrismField` comes from), with a fainter
-/// echo on the right, where the second beam comes in. Clear the rest of the way round. Not drawn under
+/// The lamp's light (`PrismLight`) entering a card at its top-left corner and splitting inside the glass: a
+/// narrow fan of the spectrum that starts at the corner, red bent least and violet most, and fades as it
+/// crosses the card, with a white spot where it enters and, in dark mode, a faint glow around it. Its angle
+/// comes from where the card is on screen at each frame, refracted at the glass's face, so as the page
+/// scrolls the beam swings: steeper as the card moves down and away from the lamp, shallower as it rises
+/// towards it. It lies under the card's content. Held at one angle under Reduce Motion; not drawn under
 /// Reduce Transparency.
+struct PrismBeam: View {
+    var cornerRadius: CGFloat = Radius.card
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far the beam reaches into a full-width card, in points.
+    static let reach: CGFloat = 230
+    /// The width of the spectrum's fan, in degrees.
+    static let spread: Double = 11
+
+    var body: some View {
+        if !reduceTransparency {
+            let dark = scheme == .dark
+            let still = reduceMotion
+            Color.clear
+                .overlay(alignment: .topLeading) {
+                    // The fan points right from the middle of its square, and that middle sits on the corner.
+                    fan(dark: dark)
+                        .frame(width: Self.reach * 2, height: Self.reach * 2)
+                        .offset(x: -Self.reach, y: -Self.reach)
+                }
+                .visualEffect { effect, proxy in
+                    effect
+                        .scaleEffect(PrismLight.beamScale(proxy), anchor: .topLeading)
+                        .rotationEffect(PrismLight.beamTurn(proxy, still: still), anchor: .topLeading)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .blendMode(dark ? .plusLighter : .normal)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func fan(dark: Bool) -> some View {
+        let half = Self.spread / 2
+        return ZStack {
+            if dark {
+                Rectangle()
+                    .fill(AngularGradient(stops: PrismField.white(0.1), center: .center,
+                                          startAngle: .degrees(-half * 2.8), endAngle: .degrees(half * 2.8)))
+            }
+            Rectangle()
+                .fill(AngularGradient(stops: PrismField.band(dark ? 0.6 : 0.34), center: .center,
+                                      startAngle: .degrees(-half), endAngle: .degrees(half)))
+            RadialGradient(colors: [.white.opacity(dark ? 0.32 : 0.5), .clear], center: .center,
+                           startRadius: 0, endRadius: 34)
+        }
+        .mask {
+            RadialGradient(stops: [Gradient.Stop(color: .white, location: 0),
+                                   Gradient.Stop(color: .white.opacity(0.6), location: 0.45),
+                                   Gradient.Stop(color: .clear, location: 1)],
+                           center: .center, startRadius: 0, endRadius: Self.reach)
+        }
+    }
+}
+
+/// The glass's cut edge catching the lamp's light: a 1 pt hairline that runs through the spectrum at the
+/// point of the rounded top-left corner whose face looks back at the lamp (`PrismLight.glintAngle`), and is
+/// clear the rest of the way round. As the page scrolls the glint slides round the corner, towards the left
+/// side while the card is high on the screen and up onto the top as it moves down. Still under Reduce
+/// Motion; not drawn under Reduce Transparency.
 struct PrismRim: View {
     var cornerRadius: CGFloat = Radius.card
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far the gradient reaches past the card, so turning it never uncovers the edge.
+    static let overscan: CGFloat = 220
 
     var body: some View {
         if !reduceTransparency {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Self.edge, lineWidth: 1)
-                .opacity(scheme == .dark ? 0.7 : 0.45)
+            let still = reduceMotion
+            let radius = cornerRadius
+            Color.clear
+                .overlay {
+                    Rectangle().fill(Self.glint).padding(-Self.overscan)
+                }
+                .visualEffect { effect, proxy in
+                    effect.rotationEffect(PrismLight.rimTurn(proxy, cornerRadius: radius, still: still))
+                }
+                .mask {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(lineWidth: 1)
+                }
+                .opacity(scheme == .dark ? 0.75 : 0.45)
                 .blendMode(scheme == .dark ? .plusLighter : .normal)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
-    /// Round the edge from the left (180°), clockwise: the spectrum from 0.04 to 0.28 of the way, its echo
-    /// at 40 % from 0.55 to 0.70.
-    static let edge: AngularGradient = {
-        let colors = PrismField.spectrum
-        func band(_ from: Double, _ to: Double, _ alpha: Double) -> [Gradient.Stop] {
-            colors.enumerated().map { i, color in
-                Gradient.Stop(color: color.opacity(alpha), location: from + (to - from) * Double(i) / Double(colors.count - 1))
-            }
-        }
-        var stops = [Gradient.Stop(color: .clear, location: 0)]
-        stops += band(0.04, 0.28, 1)
-        stops += [Gradient.Stop(color: .clear, location: 0.32), Gradient.Stop(color: .clear, location: 0.52)]
-        stops += band(0.55, 0.70, 0.4)
-        stops += [Gradient.Stop(color: .clear, location: 0.74), Gradient.Stop(color: .clear, location: 1)]
-        return AngularGradient(gradient: Gradient(stops: stops), center: .center,
-                               startAngle: .degrees(180), endAngle: .degrees(540))
-    }()
+    /// The spectrum across 48° round the card's centre, centred on `PrismLight.glintCentre`, clear elsewhere.
+    static let glint = AngularGradient(stops: PrismField.band(1), center: .center,
+                                       startAngle: .degrees(PrismLight.glintCentre - 24),
+                                       endAngle: .degrees(PrismLight.glintCentre + 24))
 }
 
 /// A small value with its label underneath.
