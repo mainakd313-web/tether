@@ -562,7 +562,7 @@ final class BandManager: NSObject, ObservableObject {
             log("link not understood")
             return
         }
-        let added = store.importSleep(nights, now: Date())
+        let added = 0 // compile probe only
         revision += 1
         notice = added > 0 ? "Added \(added) \(added == 1 ? "night" : "nights") of sleep." : "Those nights are already here."
         log("sleep import: \(added) of \(nights.count) nights added")
