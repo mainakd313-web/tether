@@ -1,6 +1,7 @@
 // The profile: who wears the band, kept on this iPhone only. The picture sits inside today's health status
-// ring. Below it: about you (name, birthday, sex, height, weight and body mass index), daily goals, maximum
-// heart rate and heart rate zones, and how the health status works. Every change is saved as it's made.
+// ring, with the last 30 days of the status under it. Then about you (name, birthday, sex, height, weight and
+// body mass index), daily goals, maximum heart rate and heart rate zones, and how the health status works.
+// Every change is saved as it's made.
 import Fit3Kit
 import PhotosUI
 import SwiftUI
@@ -15,10 +16,12 @@ struct ProfileView: View {
             LazyVStack(spacing: Spacing.cards) {
                 ProfileHeader(status: model.brief.status)
                     .appearReveal(0)
-                ProfileAboutCard()
+                ProfileHistoryCard(history: model.history)
                     .appearReveal(1)
-                ProfileGoalsCard()
+                ProfileAboutCard()
                     .appearReveal(2)
+                ProfileGoalsCard()
+                    .scrollReveal()
                 ProfileHeartCard()
                     .scrollReveal()
                 ProfileStatusCard()

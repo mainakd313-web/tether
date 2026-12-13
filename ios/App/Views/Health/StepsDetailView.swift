@@ -1,4 +1,5 @@
-// Steps: one day hour by hour, or the last 7 or 30 days day by day, against the daily goal.
+// Steps: one day hour by hour, with the day against your usual, or the last 7 or 30 days day by day, against
+// the daily goal.
 import Charts
 import SwiftUI
 
@@ -32,6 +33,13 @@ struct StepsDetailView: View {
             switch range {
             case .day:
                 StepsDayContent(detail: day)
+                if day.currentHour != nil || day.activity.hasData {
+                    UsualRangeCard(rows: usualRows(snapshot, day: day), tint: Palette.steps,
+                                   waiting: "After a week with your band, Tether learns your usual steps and shows "
+                                       + "where each day stands.",
+                                   daysOfData: snapshot.normalDays)
+                        .scrollReveal()
+                }
             case .week:
                 StepsPeriodContent(period: snapshot.week, goal: goal, labelEvery: 1,
                                    labelFormat: Date.FormatStyle.dateTime.weekday(.narrow))
@@ -60,6 +68,15 @@ struct StepsDetailView: View {
         case .month:
             return periodHero(snapshot.month)
         }
+    }
+
+    /// The day's steps against your usual: today's against what you usually have by this time, a past day's
+    /// against whole days.
+    private func usualRows(_ snapshot: TodaySnapshot, day: StepsDayDetail) -> [UsualRow] {
+        guard let normal = snapshot.normal(.steps) else { return [] }
+        let today = day.currentHour != nil
+        return [UsualRow(name: "Steps", normal: normal, value: Double(day.activity.steps),
+                         valueName: today ? "Today so far" : "This day", byNow: today)]
     }
 
     private func periodHero(_ period: StepsPeriod) -> StepsHero {

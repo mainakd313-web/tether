@@ -45,8 +45,13 @@ public struct HealthNormal: Equatable, Identifiable {
             if latest > typicalByNow * 1.4 { return .above }
             return .within
         }
-        if latest < low { return .below }
-        if latest > high { return .above }
+        return standing(latest)
+    }
+
+    /// Where any value stands against the range: a past night or day on its own screen.
+    public func standing(_ value: Double) -> Status {
+        if value < low { return .below }
+        if value > high { return .above }
         return .within
     }
 
@@ -185,7 +190,34 @@ public enum HealthAdvisor {
         return brief
     }
 
+    /// Your normal for each number and the past days it has to go on, without the rest of the brief: for the
+    /// screens of steps, heart rate and sleep.
+    public static func normals(_ store: HealthStore, now: Date) -> (normals: [HealthNormal], daysOfData: Int) {
+        let facts = Facts(store, now: now)
+        return (facts.normals, facts.daysOfData)
+    }
+
     // MARK: The health status
+
+    /// The sleep part: a night's sleep against the sleep goal.
+    static func sleepScore(minutes: Int, goal: Int) -> Int { score(Double(minutes) / Double(max(goal, 1))) }
+
+    /// The activity part: a day's steps against the step goal.
+    static func stepsScore(steps: Int, goal: Int) -> Int { score(Double(steps) / Double(max(goal, 1))) }
+
+    /// The heart part: 10 points off for each bpm more than 1 above your usual resting heart rate.
+    static func heartScore(resting: Int, usual: Int) -> Int {
+        min(100, max(0, 100 - 10 * max(0, resting - usual - 1)))
+    }
+
+    /// The parts weighted 40, 30 and 30. A part without a score leaves its weight to the others; nil without any.
+    static func combined(sleep: Int?, activity: Int?, heart: Int?) -> Int? {
+        let parts: [(part: HealthStatus.Part, score: Int?)] = [(.sleep, sleep), (.activity, activity), (.heart, heart)]
+        let scored = parts.compactMap { item in item.score.map { (weight: item.part.weight, value: Double($0)) } }
+        let weight = scored.reduce(0) { $0 + $1.weight }
+        guard weight > 0 else { return nil }
+        return Int((scored.reduce(0) { $0 + $1.weight * $1.value } / weight).rounded())
+    }
 
     static func status(_ f: Facts, goals: HealthGoals) -> HealthStatus {
         let sleepGoal = max(goals.sleepMinutes, 1)
@@ -194,7 +226,8 @@ public enum HealthAdvisor {
 
         if let night = f.lastNight, night.minutes > 0 {
             let share = Double(night.minutes) / Double(sleepGoal)
-            items.append(HealthStatus.Item(part: .sleep, score: score(share), value: minutes(night.minutes),
+            items.append(HealthStatus.Item(part: .sleep, score: sleepScore(minutes: night.minutes, goal: sleepGoal),
+                                           value: minutes(night.minutes),
                                            detail: "Last night, \(percent(share)) of your \(goalText(sleepGoal)) goal"))
         } else {
             items.append(HealthStatus.Item(part: .sleep, score: nil, value: nil,
@@ -203,7 +236,8 @@ public enum HealthAdvisor {
 
         if let day = f.pastDays.last, day.day == f.yesterday, day.hasData {
             let share = Double(day.steps) / Double(stepGoal)
-            items.append(HealthStatus.Item(part: .activity, score: score(share), value: "\(grouped(day.steps)) steps",
+            items.append(HealthStatus.Item(part: .activity, score: stepsScore(steps: day.steps, goal: stepGoal),
+                                           value: "\(grouped(day.steps)) steps",
                                            detail: "Yesterday, \(percent(share)) of your \(grouped(stepGoal)) step goal"))
         } else {
             items.append(HealthStatus.Item(part: .activity, score: nil, value: nil,
@@ -222,7 +256,7 @@ public enum HealthAdvisor {
                 } else {
                     detail = "Today, about your usual \(usual) bpm"
                 }
-                items.append(HealthStatus.Item(part: .heart, score: min(100, max(0, 100 - 10 * max(0, over - 1))),
+                items.append(HealthStatus.Item(part: .heart, score: heartScore(resting: resting, usual: usual),
                                                value: "\(resting) bpm", detail: detail))
             } else {
                 items.append(HealthStatus.Item(part: .heart, score: nil, value: "\(resting) bpm",
@@ -235,11 +269,8 @@ public enum HealthAdvisor {
 
         var status = HealthStatus()
         status.items = items
-        let scored = items.compactMap { item in item.score.map { (weight: item.part.weight, value: Double($0)) } }
-        let weight = scored.reduce(0) { $0 + $1.weight }
-        if weight > 0 {
-            status.score = Int((scored.reduce(0) { $0 + $1.weight * $1.value } / weight).rounded())
-        }
+        func part(_ part: HealthStatus.Part) -> Int? { items.first { $0.part == part }?.score }
+        status.score = combined(sleep: part(.sleep), activity: part(.activity), heart: part(.heart))
         status.headline = headline(items, score: status.score, goals: goals)
         return status
     }

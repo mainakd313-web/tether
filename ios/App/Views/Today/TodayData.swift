@@ -339,9 +339,15 @@ struct TodaySnapshot: Equatable {
     /// Today shows the blood oxygen and stress cards only with a reading from the last 7 days.
     var oxygenIsRecent = false
     var stressIsRecent = false
+    /// Your usual steps, sleep, deep sleep and resting heart rate over the last 4 weeks, for their screens.
+    var normals: [HealthNormal] = []
+    /// Past days with steps or a night's sleep in those 4 weeks: a usual needs a week of them.
+    var normalDays = 0
     var lastSync: Date?
 
     var lastNight: SleepNightDetail? { nights.last }
+
+    func normal(_ metric: HealthNormal.Metric) -> HealthNormal? { normals.first { $0.metric == metric } }
 
     var hasAnyData: Bool {
         month.days.contains { $0.hasData } || heart != nil || !nights.isEmpty || oxygen != nil || stress != nil
@@ -397,6 +403,9 @@ enum HealthReader {
         s.stressMonth = series(store.stressReadings(now: now, days: historyDays), now: now, days: historyDays)
         s.oxygenIsRecent = isRecent(s.oxygen, now: now)
         s.stressIsRecent = isRecent(s.stress, now: now)
+        let usual = HealthAdvisor.normals(store, now: now)
+        s.normals = usual.normals
+        s.normalDays = usual.daysOfData
         s.lastSync = store.lastSync
         return s
     }

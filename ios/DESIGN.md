@@ -44,12 +44,13 @@ field, white light split into its spectrum behind the glass (see Glass below):
   card opens a screen.
 - Two-up tiles use `LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())],
   spacing: 14)`, or rows of two with `.fixedSize(horizontal: false, vertical: true)` when both tiles in a row
-  should end level (Today's readings, the Health tab's normal). At accessibility text sizes they stack.
+  should end level (Today's readings). At accessibility text sizes they stack.
 - A group of tiles that needs a name gets a `HealthSectionHeader` above it, on the page: a `.title3`
   semibold title and one line under it. Single cards don't need one; their `CardTitle` names them.
 - The Health tab opens with its biggest card: the profile picture inside the health status ring
   (`HealthRingAvatar`), the score and level, one line, then the parts behind the score. Nothing else on the
-  tab repeats those numbers.
+  tab repeats those numbers. The profile it opens has the last 30 days of the score under the ring, a bar a
+  day in its level's colour.
 - Workouts: the Health tab's Workouts card lists the latest three and opens the rest, by month. A workout's
   screen has the time moving as its hero, then the summary, the heart rate against the time moving, the time
   in each zone (from the highest down) and the splits, a bar each that is longest for the fastest.
@@ -156,14 +157,17 @@ Say what a reading means, plainly, without diagnosing:
   the band's own sleep time is never changed by them.
 - Say who wrote a line. The Health tab and the sleep notes are written by Tether's rules from the band's
   numbers, on the iPhone, and say so; nothing claims an AI wrote it until one does.
-- "Your normal" is the middle of the last 4 weeks and the range 8 in 10 days fell in, needing a week of
-  days first. Compare today with it, not with fixed targets; today's steps compare with the same time of
-  day.
+- "Your normal" (on screen, "Your usual") is the middle of the last 4 weeks and the range 8 in 10 days fell
+  in, needing a week of days first. Compare today with it, not with fixed targets; today's steps compare
+  with the same time of day. It lives on each number's own screen (steps, heart rate, sleep and deep sleep),
+  as the "Your usual" card with the day or night on screen as a dot in the range, not as tiles of its own.
 - The health status is a score from 0 to 100: last night's sleep against the sleep goal (40%), yesterday's
   steps against the step goal (30%) and today's resting heart rate against your normal (30%, 10 points off
   for each bpm more than 1 above your usual). A part without data leaves its share to the others. 80 and up
   is "Great", 60 to 79 "Good", 40 to 59 "Fair", under 40 "Low". Always say it's a rough guide written by
-  Tether's rules, not a medical score.
+  Tether's rules, not a medical score. There is one score only: no second readiness score beside it. Its
+  history scores each of the last 30 days the same way (that day's night, the steps of the day before, that
+  day's resting heart rate against the normal of the 4 weeks before it); today's entry is the ring's own.
 - Workouts count the time moving, not the pauses: the band records both. Pace is minutes a kilometre (or a
   mile, where the iPhone's region uses miles) on foot, speed on a bike. Time in each zone comes from the
   heart rate samples, each standing for the time moved since the one before, against the maximum in the

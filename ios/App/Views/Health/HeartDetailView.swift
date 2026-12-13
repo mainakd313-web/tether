@@ -1,5 +1,6 @@
-// Heart rate: the latest reading against the typical range at rest, and a day's heart rate in 10-minute
-// stretches, lowest to highest, with the average of each as a dot.
+// Heart rate: the latest reading against the typical range at rest, a day's heart rate in 10-minute
+// stretches, lowest to highest, with the average of each as a dot, and that day's resting heart rate
+// against your usual.
 import Charts
 import SwiftUI
 
@@ -34,7 +35,19 @@ struct HeartDetailView: View {
                                 note: "Resting is your lowest 10-minute average of the day.")
                     .scrollReveal()
             }
+            UsualRangeCard(rows: usualRows(snapshot, detail: detail), tint: Palette.heart,
+                           waiting: "After a week of wearing your band, nights included, Tether learns your usual "
+                               + "resting heart rate and shows where each day stands.",
+                           daysOfData: snapshot.normalDays)
+                .scrollReveal()
         }
+    }
+
+    /// The day's resting heart rate against your usual.
+    private func usualRows(_ snapshot: TodaySnapshot, detail: HeartDayDetail) -> [UsualRow] {
+        guard let normal = snapshot.normal(.restingHeart) else { return [] }
+        return [UsualRow(name: "Resting heart rate", normal: normal, value: detail.resting.map(Double.init),
+                         valueName: daysBack == 0 ? "Today" : "This day")]
     }
 }
 

@@ -1,6 +1,6 @@
-// Sleep: one night at a time, last night first. Time asleep, time in bed, efficiency, the stages through
-// the night (the band's, or Tether's estimate), the time in each stage, notes on them, when you woke up,
-// and the last 7 nights.
+// Sleep: one night at a time, last night first. Time asleep, time in bed, efficiency, the night against your
+// usual, the stages through the night (the band's, or Tether's estimate), the time in each stage, notes on
+// them, when you woke up, and the last 7 nights.
 import Charts
 import SwiftUI
 
@@ -17,13 +17,29 @@ struct SleepDetailView: View {
             SleepHeader(nights: nights, index: index, today: snapshot.today, chosen: $chosen)
         } content: {
             if let index {
-                SleepNightContent(night: nights[index], week: snapshot.sleepWeek)
+                SleepNightContent(night: nights[index], week: snapshot.sleepWeek,
+                                  usual: usualRows(snapshot, night: nights[index], isLast: index == nights.count - 1),
+                                  normalDays: snapshot.normalDays)
             } else {
                 HealthEmptyState(systemName: "bed.double.fill", title: "No sleep yet",
                                  message: "Wear your band tonight to see your sleep here.", tint: Palette.sleep)
                     .scrollReveal()
             }
         }
+    }
+
+    /// The night's time asleep and deep sleep against your usual.
+    private func usualRows(_ snapshot: TodaySnapshot, night: SleepNightDetail, isLast: Bool) -> [UsualRow] {
+        let name = isLast ? "Last night" : "This night"
+        var rows: [UsualRow] = []
+        if let normal = snapshot.normal(.sleep) {
+            rows.append(UsualRow(name: "Time asleep", normal: normal, value: Double(night.asleepMinutes), valueName: name))
+        }
+        if let normal = snapshot.normal(.deepSleep) {
+            let deep = night.stages.first { $0.stage == .deep }.map { Double($0.minutes) }
+            rows.append(UsualRow(name: "Deep sleep", normal: normal, value: deep, valueName: name))
+        }
+        return rows
     }
 
     private func chosenIndex(_ nights: [SleepNightDetail]) -> Int? {
@@ -66,9 +82,17 @@ private struct SleepHeader: View {
 private struct SleepNightContent: View {
     let night: SleepNightDetail
     let week: [SleepBar]
+    /// The night against your usual; empty before a week of nights.
+    let usual: [UsualRow]
+    let normalDays: Int
 
     var body: some View {
         HealthStatsCard(title: "Summary", items: summary, note: note)
+            .scrollReveal()
+        UsualRangeCard(rows: usual, tint: Palette.sleep,
+                       waiting: "After a week of nights with your band, Tether learns your usual sleep and shows "
+                           + "where each night stands.",
+                       daysOfData: normalDays)
             .scrollReveal()
         if !night.naps.isEmpty {
             SleepNapsCard(night: night)

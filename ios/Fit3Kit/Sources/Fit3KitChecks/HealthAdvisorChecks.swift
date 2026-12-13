@@ -87,4 +87,32 @@ func runHealthAdvisorChecks() {
     check(empty.status.score == nil && empty.status.items.allSatisfy { $0.score == nil && $0.value == nil }
           && empty.status.headline.hasPrefix("Wear your band") && empty.daysOfData == 0,
           "without data there is no health status yet, and each part says how to get it")
+
+    // Your usual, on the screens of steps, heart rate and sleep.
+    let usual = HealthAdvisor.normals(store, now: now)
+    check(usual.normals == brief.normals && usual.daysOfData == 14, "the metric screens get the Health tab's normals")
+    let sleepNormal = brief.normal(.sleep)
+    check(sleepNormal?.low == 430 && sleepNormal?.high == 470 && sleepNormal?.standing(300) == .below
+          && sleepNormal?.standing(450) == .within && sleepNormal?.standing(500) == .above,
+          "any night stands against the usual range")
+
+    // The health status of the last 30 days, under the ring.
+    let history = HealthAdvisor.statusHistory(store, now: now)
+    func scoreOn(_ key: String) -> Int? { history.days.first { $0.day == key }?.score }
+    check(history.days.count == 30 && history.days.first?.day == "2026-11-21" && history.days.last?.day == "2026-12-20"
+          && history.days.last?.isToday == true && history.days.dropLast().allSatisfy { !$0.isToday },
+          "the history covers the last 30 days, today last")
+    check(history.days.last?.score == brief.status.score && brief.status.score == 55, "today's score in the history is the ring's")
+    check(history.days.prefix(while: { $0.day < "2026-12-06" }).allSatisfy { $0.score == nil } && history.scored.count == 15,
+          "a day without a night, steps the day before or a resting heart rate has no score")
+    check(scoreOn("2026-12-06") == 94 && scoreOn("2026-12-07") == 97,
+          "before there's a normal, a past day is scored on its night and the steps of the day before")
+    check(scoreOn("2026-12-13") == 98 && scoreOn("2026-12-16") == 95,
+          "with 7 days behind it, a day's resting heart rate counts against the normal before it")
+    check(history.average == 94 && history.count(.great) == 14 && history.count(.fair) == 1
+          && history.best?.day == "2026-12-19" && history.levelsText == "Great on 14 days and fair on 1",
+          "the history's average, best day and levels")
+    let quiet = HealthAdvisor.statusHistory(HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC")), now: now)
+    check(quiet.days.count == 30 && quiet.average == nil && quiet.best == nil && quiet.levelsText == nil,
+          "without data the history has no scores")
 }

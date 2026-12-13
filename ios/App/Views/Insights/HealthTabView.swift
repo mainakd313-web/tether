@@ -1,8 +1,9 @@
 // The Health tab: your profile picture inside today's health status ring, with the three parts behind the
-// score; then anything worth a look, your normal over the last 4 weeks as tiles, this week against the last,
-// your latest workouts, and questions about your health answered from the band's numbers. Tether's rules
-// write every line (HealthAdvisor and WeekReport in Fit3Kit), on the iPhone: nothing is sent anywhere. The
-// screen says so. The first card opens the profile.
+// score; then anything worth a look, this week against the last, your sleep habits, your latest workouts, and
+// questions about your health answered from the band's numbers. Your usual for each number is on its own
+// screen, opened from Today. Tether's rules write every line (HealthAdvisor, WeekReport and SleepHabits in
+// Fit3Kit), on the iPhone: nothing is sent anywhere. The screen says so. The first card opens the profile,
+// with the last 30 days of the health status.
 import Combine
 import Fit3Kit
 import SwiftUI
@@ -21,6 +22,8 @@ final class HealthTabModel: ObservableObject {
     @Published private(set) var weekBack = 0
     /// Sleep habits over the last two weeks; nil before the first night.
     @Published private(set) var habits: SleepHabits?
+    /// The health status of each of the last 30 days, for the profile.
+    @Published private(set) var history = HealthStatusHistory(days: [])
 
     private var store: HealthStore?
     private var revision: Int?
@@ -54,6 +57,8 @@ final class HealthTabModel: ObservableObject {
         let goals = Self.goals()
         let fresh = HealthAdvisor.brief(store, now: now, goals: goals)
         if fresh != brief { brief = fresh }
+        let past = HealthAdvisor.statusHistory(store, now: now, goals: goals)
+        if past != history { history = past }
         let sleep = SleepHabits.make(store, now: now, goal: goals.sleepMinutes)
         let shownHabits = sleep.nights.isEmpty ? nil : sleep
         if shownHabits != habits { habits = shownHabits }
@@ -167,8 +172,6 @@ private struct HealthTabScreen: View {
                     HealthAlertsCard(alerts: brief.alerts)
                         .appearReveal(1)
                 }
-                HealthNormalSection(normals: brief.normals, daysOfData: brief.daysOfData)
-                    .appearReveal(2)
                 if let week = model.week {
                     NavigationLink(value: HealthRoute.week(model.weekBack)) {
                         WeekCard(report: week, weeksBack: model.weekBack)
@@ -311,112 +314,6 @@ private struct HealthAlertsCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-}
-
-// MARK: - Your normal
-
-/// Your normal for each number with a week of days behind it, as tiles two by two; before that, one card
-/// that says how many days are in.
-private struct HealthNormalSection: View {
-    let normals: [HealthNormal]
-    let daysOfData: Int
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        if normals.isEmpty {
-            HealthNormalWaitingCard(days: daysOfData)
-        } else {
-            let row = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: Spacing.cards))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.cards))
-            VStack(spacing: Spacing.cards) {
-                HealthSectionHeader(title: "Your normal", detail: "The middle of your last 4 weeks, and where today stands.")
-                ForEach(Array(stride(from: 0, to: normals.count, by: 2)), id: \.self) { start in
-                    row {
-                        ForEach(normals[start..<min(start + 2, normals.count)]) { normal in
-                            HealthNormalTile(normal: normal)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-}
-
-/// One number against your normal: the latest value, where it stands and what's usual.
-private struct HealthNormalTile: View {
-    let normal: HealthNormal
-
-    var body: some View {
-        let tint = normal.metric.tint
-        Card(spacing: 10, padding: 16, tint: tint) {
-            CardTitle(title: normal.metric.shortName, systemName: normal.metric.systemName, tint: tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(normal.latest.map { normal.text($0) } ?? "No reading")
-                    .font(.rowNumber)
-                    .monospacedDigit()
-                    .foregroundStyle(normal.latest == nil ? Color.secondary : tint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(normal.latestLabel.prefix(1).uppercased() + normal.latestLabel.dropFirst())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let chip {
-                Chip(text: chip.text, tint: chip.tint)
-            }
-            Spacer(minLength: 0)
-            Text(usual)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var usual: String {
-        normal.metric == .steps ? "Usually \(normal.text(normal.typical)) a day" : "Usually \(normal.text(normal.typical))"
-    }
-
-    /// Where the latest value stands. Amber only in the direction that matters: short sleep, few steps or a
-    /// resting heart rate above your normal.
-    private var chip: (text: String, tint: Color)? {
-        guard let status = normal.status else { return nil }
-        let steps = normal.metric == .steps
-        let text: String
-        switch status {
-        case .below: text = steps ? "Behind usual" : "Below usual"
-        case .within: text = steps ? "On pace" : "Usual"
-        case .above: text = steps ? "Ahead of usual" : "Above usual"
-        }
-        let concern = normal.metric == .restingHeart ? status == .above : status == .below
-        return (text, concern ? Palette.statusFair : Color.secondary)
-    }
-}
-
-/// Before there's a week of days: what your normal will show, and how many days are in.
-private struct HealthNormalWaitingCard: View {
-    let days: Int
-
-    var body: some View {
-        let needed = HealthAdvisor.minNormalDays
-        let have = min(days, needed)
-        Card {
-            CardTitle(title: "Your normal", systemName: "calendar", tint: Palette.accent)
-            Text("After a week with your band, Tether learns what's normal for you: your sleep, deep sleep, steps "
-                 + "and resting heart rate. Then it shows where each day stands.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ScoreBar(fraction: Double(have) / Double(needed), tint: Palette.accent)
-            Text("\(have) of \(needed) days so far")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

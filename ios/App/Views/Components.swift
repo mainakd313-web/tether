@@ -308,9 +308,9 @@ extension ProgressRing where Label == EmptyView {
 }
 
 /// Where a reading sits against its typical range: the track spans `scale`, the typical part is tinted
-/// and a dot marks the value.
+/// and a dot marks the value. Without a value there's no dot.
 struct RangeBar: View {
-    let value: Double
+    let value: Double?
     let scale: ClosedRange<Double>
     let normal: ClosedRange<Double>
     let tint: Color
@@ -321,21 +321,28 @@ struct RangeBar: View {
             let width = geometry.size.width
             let low = position(normal.lowerBound, width)
             let high = position(normal.upperBound, width)
-            let dot = min(max(position(value, width) - 8, 0), max(width - 16, 0))
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.surfaceRaised).frame(height: 8)
                 Capsule().fill(tint.opacity(0.35)).frame(width: max(high - low, 8), height: 8).offset(x: low)
-                Circle()
-                    .fill(tint)
-                    .frame(width: 16, height: 16)
-                    .overlay(Circle().strokeBorder(Palette.surface, lineWidth: 3))
-                    .offset(x: dot)
+                if let value {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 16, height: 16)
+                        .overlay(Circle().strokeBorder(Palette.surface, lineWidth: 3))
+                        .offset(x: min(max(position(value, width) - 8, 0), max(width - 16, 0)))
+                }
             }
             .frame(maxHeight: .infinity)
         }
         .frame(height: 16)
         .accessibilityElement()
-        .accessibilityLabel("\(Int(value.rounded()))\(unit). Typical range \(Int(normal.lowerBound)) to \(Int(normal.upperBound))\(unit).")
+        .accessibilityLabel(label)
+    }
+
+    private var label: String {
+        let range = "Typical range \(Int(normal.lowerBound)) to \(Int(normal.upperBound))\(unit)."
+        guard let value else { return range }
+        return "\(Int(value.rounded()))\(unit). " + range
     }
 
     private func position(_ number: Double, _ width: CGFloat) -> CGFloat {
