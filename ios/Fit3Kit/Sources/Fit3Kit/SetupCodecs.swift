@@ -41,8 +41,10 @@ public enum BatteryCodec {
         public init(percent: Int, charging: Bool) { self.percent = percent; self.charging = charging }
     }
 
+    /// The band's reply `42 05 <level> 06 <charging>`, or its own push `02 06 <charging> 05 <level>`,
+    /// which it sends about every 26 s while charging and which needs no answer. Either param order.
     public static func parse(_ message: [UInt8]) -> Reading? {
-        guard let h = SAMessage.parseHeader(message), h.type == SAMessage.typeResponse, h.id == 2 else { return nil }
+        guard let first = message.first, first == 0x42 || first == 0x02 else { return nil }
         var level: Int?
         var charging: Int?
         var i = 1

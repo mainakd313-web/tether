@@ -18,14 +18,14 @@ public enum CallCodec {
 
     static let agentName = "com.samsung.android.providers.sacall.SACallHandlerService"
 
+    /// A name or number, at most 127 bytes, cut between whole characters.
     static func text(_ id: UInt8, _ value: String) -> [UInt8] {
-        let bytes = NotificationCodec.utf8Prefix(value, maxBytes: 127)
+        let bytes = NotificationCodec.bandText(value, maxBytes: 127)
         return [id, UInt8(bytes.count)] + bytes
     }
 
     public static func enableNotification(_ on: Bool = true) -> [UInt8] { [0x08, on ? 1 : 0] }
     public static func state(_ s: State) -> [UInt8] { [0x03, s.rawValue] }
-    public static let missedCallDeleteFromMobile: [UInt8] = [0x07]
 
     public static func contactPacket(name: String, number: String, when date: Date = Date(),
                                      video: Bool = false, exception: Bool = false) -> [UInt8] {

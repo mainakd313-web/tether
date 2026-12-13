@@ -1,8 +1,10 @@
 // Tether for iPhone. One band session over the SAP link: the handshake, the four-step setup,
-// battery, health sync, notifications and the call agent. A port of the protocol half of Tether's
-// js/band.js, which runs against a real Galaxy Fit3 (firmware R390XXU0AZE2). The app hands it every
-// notification from the band and writes the frames it produces; it knows nothing about Bluetooth.
-// Timers go through `schedule`, so the checks can run a whole session on a fake clock.
+// battery, health sync, notifications with their app icons, and the call agent. A port of the protocol
+// half of Tether's js/band.js, which runs against a real Galaxy Fit3 (firmware R390XXU0AZE2); the icon
+// exchange, the band's notification commands and the capability retries follow Fit3BleClient.kt from
+// yuriyurin/Fit3-App (GPL-3.0-only). The app hands it every notification from the band and writes the
+// frames it produces; it knows nothing about Bluetooth. Timers go through `schedule`, so the checks can
+// run a whole session on a fake clock.
 import Foundation
 
 public final class BandSession {
@@ -32,6 +34,12 @@ public final class BandSession {
     public static let setupStallTimeout: TimeInterval = 9
     /// A notification the band hasn't confirmed by then counts as unanswered.
     public static let noteTimeout: TimeInterval = 6
+    /// The band has this long to confirm an icon after its last chunk went out, as in Fit3-App.
+    public static let iconAckTimeout: TimeInterval = 15
+    /// Time given to each frame of an icon chunk before the next chunk is handed over. The app writes
+    /// frames in order, one at a time (30-90 ms each on the real band), so pacing the chunks keeps a
+    /// notification or a health reply from waiting behind a whole icon: at most one chunk is ahead of it.
+    public static let iconFrameInterval: TimeInterval = 0.1
 
     public let store: HealthStore
     public private(set) var health: HealthSync!
@@ -41,19 +49,32 @@ public final class BandSession {
     public private(set) var transportMtu = 0
     public private(set) var firmware: String?
     public private(set) var battery: BatteryCodec.Reading?
+    /// When `battery` was last read: the band's reply, or its push every ~26 s while charging.
+    public private(set) var batteryAt: Date?
     public private(set) var ringing = false
+    /// The band's notification icon format from its capability reply (3 on the Fit3: red, green, blue,
+    /// 255 - alpha); 0 until it answers.
+    public private(set) var iconFormat = 0
+    /// The icon sizes the band asks for, from the same reply (52 and 112 on the Fit3); [] until then.
+    public private(set) var iconSizes: [Int] = []
     /// Largest frame written in one GATT write. 180 is verified with a real band.
     public var maxFrame = 180
 
     public var onPhase: ((Phase) -> Void)?
     /// Firmware or battery changed.
     public var onInfo: (() -> Void)?
-    /// A notification's sequence and whether the band showed it (nil: no answer in time).
+    /// A notification's sequence and whether the band showed it (nil: no answer in time). Called once
+    /// for every sequence sendNotification returned, unless reset() drops the link first.
     public var onNoteResult: ((Int32, Bool?) -> Void)?
+    /// The wearer cleared all notifications on the band.
+    public var onBandClearedNotifications: (() -> Void)?
     /// The band's call buttons: reject, silence and so on.
     public var onBandCallAction: ((CallCodec.BandAction) -> Void)?
     /// The band stopped ringing: "band", "timeout", "answered", "ended" or "user".
     public var onRingingStopped: ((String) -> Void)?
+    /// Draws an app's icon at the size the band asks for (52 or 112 px on the Fit3). Called when the band
+    /// requests an icon. While it is nil, notifications don't offer one.
+    public var iconProvider: ((_ app: ForwardedApp, _ size: Int) -> NotificationIcon?)?
 
     private let clock: () -> Date
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void
@@ -66,6 +87,14 @@ public final class BandSession {
     private var noteSequence: Int32
     private var pendingNotes: Set<Int32> = []
     private var ringToken = 0
+    private var iconCapabilityAnswered = false
+    /// App ids whose icon URL went out with "newly added" on this link.
+    private var iconsAnnounced: Set<Int> = []
+    private let iconSender = NotificationIconSender()
+    /// Bumped whenever icon packets must stop: a new batch, a reset.
+    private var iconPump = 0
+    /// What each icon transfer is, for its two log lines.
+    private var iconLabels: [String: String] = [:]
 
     public init(store: HealthStore,
                 clock: @escaping () -> Date = { Date() },
@@ -87,6 +116,10 @@ public final class BandSession {
 
     /// A new link: forget everything about the previous one. Stored data stays.
     public func reset() {
+        forgetLink()
+    }
+
+    private func forgetLink() {
         generation += 1
         phase = .waiting
         transportMtu = 0
@@ -96,6 +129,16 @@ public final class BandSession {
         ringing = false
         ringToken += 1
         health.reset()
+        if iconSender.count > 0 {
+            log("icons: dropped \(iconSender.count) transfer(s) with the old link")
+        }
+        iconSender.reset()
+        iconPump += 1
+        iconLabels.removeAll()
+        iconCapabilityAnswered = false
+        iconFormat = 0
+        iconSizes = []
+        iconsAnnounced.removeAll()
     }
 
     // MARK: Receiving
@@ -103,6 +146,13 @@ public final class BandSession {
     /// One notification from the band's notify characteristic.
     public func receive(_ data: [UInt8]) {
         if data.count == 105 && data[0] == 104 && SapCodec.isCapabilityRequest(data) {
+            // A handshake on a link that already had one: the band started over, so the session does too.
+            var unanswered: [Int32] = []
+            if phase != .waiting {
+                log("handshake again on the same link: starting over")
+                unanswered = pendingNotes.sorted()
+                forgetLink()
+            }
             transportMtu = SapCodec.negotiatedTransportMtu(data)
             log("handshake: transport MTU \(transportMtu)")
             if let reply = try? SapCodec.capabilityResponse(data) { write(reply) }
@@ -111,13 +161,14 @@ public final class BandSession {
                 me.setupStage = 1
                 me.send(service: SapService.oobe, message: SapCodec.watchInfoRequest)
             }
-            later(0.65) { me in me.send(service: SapService.notifications, message: NotificationCodec.iconCapabilityRequest) }
+            later(0.65) { me in me.askIconCapability(attempt: 1) }
             later(Self.setupStallTimeout) { me in
                 if me.phase != .ready {
                     me.log("setup stalled; continuing")
                     me.becomeReady()
                 }
             }
+            for sequence in unanswered { onNoteResult?(sequence, nil) }
             return
         }
         let fragment: SapCodec.Fragment
@@ -142,14 +193,14 @@ public final class BandSession {
         case SapService.oobe:
             onSetup(message)
         case SapService.settings:
+            // The reply to our request, or the band's own push while it charges. The push gets no answer.
             if let reading = BatteryCodec.parse(message) {
                 battery = reading
+                batteryAt = clock()
                 onInfo?()
             }
         case SapService.notifications:
-            if let ack = NotificationCodec.parseAck(message), pendingNotes.remove(ack.sequence) != nil {
-                onNoteResult?(ack.sequence, ack.accepted)
-            }
+            onNotificationMessage(message)
         case SapService.call:
             if let action = CallCodec.parseBandAction(message) {
                 onBandCallAction?(action)
@@ -187,6 +238,48 @@ public final class BandSession {
         }
     }
 
+    /// Service 7 from the band: icon answers and requests, its delete and clear commands, and
+    /// notification acknowledgements. None of the commands gets a reply.
+    private func onNotificationMessage(_ message: [UInt8]) {
+        if message.first == 0x3e {
+            dispatchIcon(iconSender.acknowledge(message))
+            return
+        }
+        if let capability = NotificationCodec.parseIconCapability(message) {
+            iconCapabilityAnswered = true
+            iconFormat = capability.format
+            iconSizes = capability.sizes
+            let sizes = capability.sizes.isEmpty ? "none" : capability.sizes.map(String.init).joined(separator: " and ")
+            log("notification icons: format \(capability.format), sizes \(sizes)")
+            return
+        }
+        if let request = NotificationCodec.parseIconRequest(message) {
+            answerIconRequest(request)
+            return
+        }
+        if let command = NotificationCodec.parseBandCommand(message) {
+            switch command {
+            case .clearAll:
+                // The band had every note it was sent, and none will be answered now.
+                log("the band's notifications were cleared on the band")
+                for sequence in pendingNotes.sorted() {
+                    pendingNotes.remove(sequence)
+                    onNoteResult?(sequence, true)
+                }
+                onBandClearedNotifications?()
+            case .delete(let sequence):
+                // The wearer deleted it, so the band had it.
+                if pendingNotes.remove(sequence) != nil { onNoteResult?(sequence, true) }
+            case .showOnPhone:
+                break
+            }
+            return
+        }
+        if let ack = NotificationCodec.parseAck(message), pendingNotes.remove(ack.sequence) != nil {
+            onNoteResult?(ack.sequence, ack.accepted)
+        }
+    }
+
     private func becomeReady() {
         guard phase != .ready else { return }
         setPhase(.ready)
@@ -204,17 +297,24 @@ public final class BandSession {
     /// Frames one message and writes it. False before the handshake or when it can't be framed.
     @discardableResult
     public func send(service: Int, message: [UInt8]) -> Bool {
-        guard transportMtu > 0 else { return false }
-        log("TX \(SapService.name(service)) \(Self.preview(service, message))\(Self.label(service, message))")
+        transmit(service: service, message: message, logged: true) > 0
+    }
+
+    /// Writes one message and returns how many frames it took (0 when nothing was written).
+    @discardableResult
+    private func transmit(service: Int, message: [UInt8], logged: Bool) -> Int {
+        guard transportMtu > 0 else { return 0 }
+        if logged {
+            log("TX \(SapService.name(service)) \(Self.preview(service, message))\(Self.label(service, message))")
+        }
         do {
-            for frame in try SapCodec.encodeMessage(service: service, message: message,
-                                                    transportMtu: transportMtu, maxFrame: maxFrame) {
-                write(frame)
-            }
-            return true
+            let frames = try SapCodec.encodeMessage(service: service, message: message,
+                                                    transportMtu: transportMtu, maxFrame: maxFrame)
+            for frame in frames { write(frame) }
+            return frames.count
         } catch {
             log("could not frame a \(SapService.name(service)) message: \(error)")
-            return false
+            return 0
         }
     }
 
@@ -237,20 +337,122 @@ public final class BandSession {
     }
 
     /// Shows a notification on the band. Returns its sequence number, or nil when the band isn't ready.
+    /// Once the band has named its icon format, the notification carries the app's icon URL, marked
+    /// "newly added" the first time each app is seen on a link, and the band asks for the icon itself.
     @discardableResult
     public func sendNotification(title: String, text: String, app: ForwardedApp) -> Int32? {
         guard phase == .ready else { return nil }
         noteSequence = noteSequence >= Int32.max - 1 ? 1 : noteSequence + 1
         let sequence = noteSequence
+        let appId = app.appId
+        var iconUrl: String?
+        var newlyAdded = false
+        var iconBinary: [UInt8]?
+        if iconProvider != nil && NotificationCodec.urlIconFormats.contains(iconFormat) {
+            iconUrl = NotificationCodec.iconUrl(appId: appId)
+            newlyAdded = !iconsAnnounced.contains(appId)
+        } else if iconFormat == 1, let icon = iconProvider?(app, NotificationCodec.inlineIconSize) {
+            iconBinary = icon.resized(to: NotificationCodec.inlineIconSize)?.bandPixels(format: 1)
+        }
         let message = NotificationCodec.newNotification(
             sequence: sequence, title: title, text: text, appName: app.displayName,
-            packageName: app.packageName, when: clock(), appId: app.appId, popup: true, category: app.category)
+            packageName: app.packageName, when: clock(), appId: appId, popup: true, category: app.category,
+            iconUrl: iconUrl, iconBinary: iconBinary, iconNewlyAdded: newlyAdded)
         guard send(service: SapService.notifications, message: message) else { return nil }
+        if newlyAdded { iconsAnnounced.insert(appId) }
         pendingNotes.insert(sequence)
         later(Self.noteTimeout) { me in
             if me.pendingNotes.remove(sequence) != nil { me.onNoteResult?(sequence, nil) }
         }
         return sequence
+    }
+
+    /// Clears every notification on the band (`08`). False unless the band is ready. Like Fit3-App, the
+    /// next notification of each app announces its icon again.
+    @discardableResult
+    public func clearBandNotifications() -> Bool {
+        guard phase == .ready else { return false }
+        iconsAnnounced.removeAll()
+        return send(service: SapService.notifications, message: NotificationCodec.clearAllFromMobileRequest)
+    }
+
+    // MARK: Notification icons (service 7)
+
+    /// Asks which icon format and sizes the band wants: three tries, 3 s apart, until it answers.
+    private func askIconCapability(attempt: Int) {
+        guard !iconCapabilityAnswered else { return }
+        send(service: SapService.notifications, message: NotificationCodec.iconCapabilityRequest)
+        if attempt < 3 { later(3) { me in me.askIconCapability(attempt: attempt + 1) } }
+    }
+
+    /// Answers the band's request for an icon. With no icon to give (an unknown app id, no provider, a
+    /// format Tether can't draw), the answer carries an empty image, as Fit3-App's does. An answer over
+    /// 980 bytes goes out in chunks, one transfer at a time.
+    private func answerIconRequest(_ request: NotificationCodec.IconRequest) {
+        let app = request.appId.flatMap(ForwardedApp.app(forAppId:))
+        let name = app?.displayName ?? "an unknown app"
+        var pixels: [UInt8] = []
+        if let app, [1, 2, 3, 5].contains(iconFormat), let icon = iconProvider?(app, request.size),
+           let sized = icon.resized(to: request.size), let encoded = sized.bandPixels(format: iconFormat) {
+            pixels = encoded
+        }
+        guard let response = NotificationCodec.iconResponse(url: request.url, image: pixels, size: request.size) else { return }
+        if pixels.isEmpty || response.count <= NotificationIconSender.maxPacket {
+            log("icon for \(name), \(request.size) px: " + (pixels.isEmpty ? "none to give, said so" : "sent in one message"))
+            transmit(service: SapService.notifications, message: response, logged: false)
+            return
+        }
+        let key = "\(request.url)@\(request.size)"
+        let label = "icon for \(name), \(request.size) px, \(NotificationIconSender.packetCount(for: response.count)) chunks"
+        let update = iconSender.enqueue(key: key, payload: response)
+        if update.failedKey == key {
+            log("\(label): not sent, \(NotificationIconSender.maxWaiting) icons already waiting")
+            return
+        }
+        iconLabels[key] = label
+        dispatchIcon(update)
+    }
+
+    /// Logs what finished and starts the next batch (Fit3BleClient.kt dispatchNotificationIcon).
+    private func dispatchIcon(_ update: NotificationIconSender.Update) {
+        if let key = update.acceptedKey {
+            log("\(iconLabels.removeValue(forKey: key) ?? "icon"): the band took it")
+        }
+        if let key = update.failedKey {
+            log("\(iconLabels.removeValue(forKey: key) ?? "icon"): the band didn't take it in \(NotificationIconSender.maxAttempts) tries")
+        }
+        if let batch = update.batch {
+            if batch.attempt == 0 { log("\(iconLabels[batch.key] ?? "icon"): sending") }
+            iconPump += 1
+            sendIconPacket(batch, index: 0, pump: iconPump)
+        }
+    }
+
+    /// Hands over one chunk, and the next once this one's frames have had time to go out. A transfer
+    /// waits to start while the band is sending a chunked health transfer. After the last chunk the band
+    /// has `iconAckTimeout` to answer.
+    private func sendIconPacket(_ batch: NotificationIconSender.Batch, index: Int, pump: Int) {
+        guard pump == iconPump, iconSender.isCurrent(batch.version) else { return }
+        if index == batch.packets.count {
+            later(Self.iconAckTimeout) { me in
+                guard pump == me.iconPump else { return }
+                me.dispatchIcon(me.iconSender.timeout(batch.version))
+            }
+            return
+        }
+        if index == 0 && health.isTransferring {
+            later(1) { me in me.sendIconPacket(batch, index: 0, pump: pump) }
+            return
+        }
+        let frames = transmit(service: SapService.notifications, message: batch.packets[index], logged: false)
+        if frames == 0 {
+            later(0) { me in
+                guard pump == me.iconPump else { return }
+                me.dispatchIcon(me.iconSender.timeout(batch.version))
+            }
+            return
+        }
+        later(Double(frames) * Self.iconFrameInterval) { me in me.sendIconPacket(batch, index: index + 1, pump: pump) }
     }
 
     // MARK: Calls (service 3). Ringing = enable -> contact -> RINGING; it lasts until IDLE or OFFHOOK.
