@@ -1,13 +1,11 @@
 {
   "name": "tether-fit3",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Web companion for the Samsung Galaxy Fit3 over Web Bluetooth (Bluefy on iPhone, Chrome/Edge on a computer).",
+  "description": "Tether's web page: how to install the free Tether iPhone app for the Samsung Galaxy Fit3.",
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "start": "node tools/serve.mjs",
-    "test": "node --test tests/*.test.mjs",
     "icons": "node tools/make-icons.mjs"
   }
 }

@@ -1,19 +1,15 @@
-# Publishes the web app to GitHub Pages (the gh-pages branch) after the tests pass.
-# Only the files the app needs are published: never tools/, tests/ or ios/.
-name: Publish web app
+# Publishes Tether's web page, the install steps for the iPhone app, to GitHub Pages (the gh-pages branch).
+# Only the page's own files are published: never tools/ or ios/. The page doesn't connect to the band.
+name: Publish web page
 
 on:
   push:
     branches: [main]
     paths:
       - index.html
-      - manifest.webmanifest
-      - css/**
-      - js/**
+      - iphone/**
       - fonts/**
       - icons/**
-      - iphone/**
-      - tests/**
       - LICENSE
       - NOTICE.md
       - .github/workflows/pages.yml
@@ -32,13 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Run the tests
-        run: npm test
-
-      - name: Copy the app files
+      - name: Copy the page's files
         run: |
           mkdir site
-          cp -r index.html manifest.webmanifest css js fonts icons iphone LICENSE NOTICE.md site/
+          cp -r index.html iphone fonts icons LICENSE NOTICE.md site/
           touch site/.nojekyll
 
       - name: Push to the gh-pages branch
