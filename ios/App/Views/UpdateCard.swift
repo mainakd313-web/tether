@@ -9,7 +9,7 @@ struct UpdateCard: View {
         if let build = updates.available {
             Card(tint: Palette.accent) {
                 CardTitle(title: "A new version is ready", systemName: "arrow.down.circle.fill", tint: Palette.accent)
-                Text("Build \(build) of Tether is out. Tap Install and a-Shell mini opens siboot with the link already copied. In siboot: Install › tap the app's name › Custom .ipa › paste the link › Get › Install it.")
+                Text("Build \(build) of Tether is out. Tap Install and a-Shell mini opens siboot with the link already copied. When siboot's page appears: Install › tap the app's name › Custom .ipa › paste the link into Paste a download link › Get › Install it.")
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 InstallUpdateButton(title: "Install build \(build)")

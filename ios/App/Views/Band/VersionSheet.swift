@@ -121,10 +121,10 @@ struct VersionSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 step(1, "Have Wi-Fi on, and Loopback on in WireGuard.")
                 step(2, "Tap \(installTitle). a-Shell mini opens and starts siboot by itself, with Tether's link already copied.")
-                step(3, "In siboot: Install › tap the app's name › Custom .ipa › paste the link › Get › Install it.")
+                step(3, "Wait a few seconds for siboot's page. Then: Install › tap the app's name › Custom .ipa › paste the link into Paste a download link › Get › Install it.")
                 step(4, "Tether closes while siboot installs it. Open it again afterwards: your band and health data stay.")
             }
-            Text("siboot already open in a-Shell mini? Quit it first (Settings › Quit siboot), then tap \(installTitle) again.")
+            Text("The link goes only in siboot's box. a-Shell's text screen takes commands, and answers \"command not found\" to a link. siboot already open in a-Shell mini? Quit it first (Settings › Quit siboot), then tap \(installTitle) again.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
