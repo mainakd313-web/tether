@@ -1,0 +1,113 @@
+# Tether's design
+
+How the iPhone app looks and moves. The code is in `App/Views/Style.swift` (colours, type, cards, formats),
+`App/Views/Motion.swift` (springs, pressing, zoom, parallax, reveals) and `App/Views/Components.swift`
+(the building blocks). Use them rather than new one-off styles.
+
+## The idea: band glow
+
+The Galaxy Fit3's screen shows vivid colour on true black, and the app takes its look from that. Dark mode
+is true black (`Palette.background`) with near-black cards. Light mode is cool paper with white cards. Colour
+is light coming off the band, so it is used only for data and actions, never for decoration:
+
+- Each metric owns one colour everywhere: its icon, ring, chart, card glow and detail-screen backdrop.
+  Steps `Palette.steps`, heart `heart`, sleep `sleep`, blood oxygen `oxygen`, stress `stress`, calories
+  `calories`, active minutes `active`. Each has a lighter `…Glow` partner for gradients.
+- Sleep stages: `sleepAwake`, `sleepREM`, `sleepLight`, `sleepDeep`.
+- Actions and Tether itself use `Palette.accent`, the steps green. Set `.tint(Palette.accent)` at the root.
+- Small text is `.primary` or `.secondary`, never a data colour. Data colours are for numbers of 20 pt and
+  up, icons, rings and charts.
+
+## Type
+
+- Text is the system font at the standard text styles (`.headline`, `.subheadline`, `.footnote`…), so it
+  follows Dynamic Type. No fixed sizes, except through `.numberFont(size:)`, which scales.
+- Numbers are SF Pro Rounded: `Font.heroNumber` (a screen's main number), `.cardNumber` (a card's),
+  `.rowNumber` (a row of metrics), `.unit` beside them, and `.numberFont(size: 56)` for a detail
+  screen's hero. Numbers that change use `ValueText` or `RollingNumber`, so the digits roll.
+- Sentence case everywhere. No all-caps labels, no exclamation marks.
+
+## Layout
+
+- A screen is a `ScrollView` with a `LazyVStack(spacing: Spacing.cards)`, padded by `Spacing.page` at the
+  sides, on `.screenBackground()`. Forms and lists use `.screenBackground()` and
+  `.listRowBackground(Palette.surface)`.
+- Content sits in `Card(tint:)`. A tint gives the card a faint glow of that colour from its top corner;
+  give it the card's metric colour. Cards have no shadows.
+- A card starts with `CardTitle(title:systemName:tint:opens:)`; `opens: true` adds the chevron when the
+  card opens a screen.
+- Two-up tiles use `LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())],
+  spacing: 14)`.
+- Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
+  for small controls.
+- Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
+  Not every card needs the same height or layout.
+
+## Glass
+
+Liquid Glass is for controls that float over content: `StatusCapsule`, toolbar buttons, and the main
+button of a screen (`.buttonStyle(.glassProminent)` with `.controlSize(.large)`). Secondary buttons use
+`.buttonStyle(.glass)`. Cards are solid surfaces, never glass.
+
+## Motion
+
+Motion answers what the person does and shows what changed. Every helper already handles Reduce Motion,
+so use them rather than raw `.animation(.spring…)`:
+
+- Springs: `Motion.snappy` (taps, toggles), `Motion.smooth` (things moving into place), `Motion.bouncy`
+  (rings filling, badges arriving). `withMotion { … }` instead of `withAnimation`.
+- Cards that open something use `.buttonStyle(.pressable)`: the card sinks and tips back with a light
+  haptic tap.
+- A card that opens a screen grows into it: `.zoomSource(id, in: namespace)` on the card and
+  `.zoomDestination(id, in: namespace)` on the screen. Swiping down folds the screen back into its card.
+- One entrance per screen: the first screenful of cards uses `.appearReveal(index)`, one stagger step
+  apart. Cards further down use `.scrollReveal()`. Never both on one view.
+- A detail screen's header: `AmbientBackground` behind it with `.stretchy()`, and the hero number with
+  `.parallax(0.3)`; put `.tracksScrollOffset()` on the ScrollView.
+- `ProgressRing` sweeps in, `RollingNumber` counts up, `LiveHeart` beats at the real heart rate,
+  `StatusDot` ripples while connecting. Nothing else loops, and these pause off screen and in Low Power
+  Mode. No blur effects.
+- Use `.sensoryFeedback` for haptics on state changes, `Haptics` from plain code.
+
+## Charts
+
+Swift Charts, in the metric's colour:
+
+- Bars have rounded tops (`.cornerRadius(5)`) and a `LinearGradient` from the metric's `…Glow` colour at
+  the top to its main colour. The current bar (today, this hour) is full strength and the others at 0.55.
+- Detail charts have `.caption` axis labels and hairline grid lines (`Palette.hairline`). Small charts in
+  cards have no axes.
+- Pressing and dragging selects a value (`chartXSelection`) and shows it above the chart, with
+  `.sensoryFeedback(.selection, trigger:)`.
+- A typical range is a `RectangleMark` band in the metric's colour at 0.12 behind the data.
+- Every chart has an `accessibilityLabel` that says what it shows in one sentence, such as
+  "Heart rate today, from 58 to 112 bpm."
+
+## Health words
+
+Say what a reading means, plainly, without diagnosing:
+
+- Heart rate at rest: typically 60 to 100 bpm. Below or above: "Lower than typical" or "Higher than
+  typical", plus "If you feel unwell, talk to a doctor."
+- Blood oxygen: 95 to 100% is typical. 90 to 94% is "Lower than typical". Below 90% is "Low. If this
+  repeats, talk to a doctor."
+- Stress, on the band's 0 to 100 scale: 0 to 33 "Low", 34 to 66 "Medium", 67 to 100 "High".
+- Sleep: total time asleep, time in each stage, how many times awake, and efficiency (time asleep over
+  time in bed).
+- Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
+  off."
+
+## Words
+
+- Name things the way people say them: "Notifications", "Your band", "Battery", not internal names.
+- Buttons say what they do: "Connect band", "Send a test", "Open Shortcuts".
+- Errors say what happened and what to do next, in Tether's voice, without apologising.
+- An empty state says how to fill it: "Wear your band tonight to see your sleep here."
+
+## Accessibility
+
+- Every icon-only button has a label. Decorative images are `accessibilityHidden`.
+- Group a value with its label (`.accessibilityElement(children: .combine)`).
+- Check every screen at the largest text size: rows wrap, nothing is cut off. Use `ViewThatFits` or
+  switch HStacks to VStacks at accessibility sizes.
+- Touch targets are at least 44 by 44 points.
