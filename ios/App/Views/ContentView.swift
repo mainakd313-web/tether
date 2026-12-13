@@ -1,6 +1,6 @@
 // Tether's root. The first time Tether opens (and once after the update that added it) it shows the guide:
-// welcome, permissions, the band, notifications. After that, two tabs: Today and Band. One notice at a time
-// floats down from the top, for the whole app.
+// welcome, permissions, the band, notifications. After that, three tabs: Today, Health and Band. One notice at
+// a time floats down from the top, for the whole app.
 import SwiftUI
 import UIKit
 
@@ -26,10 +26,11 @@ struct ContentView: View {
 
 enum RootTab: Hashable {
     case today
+    case health
     case band
 }
 
-/// Today and Band, each with its own navigation. Today's band status opens the Band tab.
+/// Today, Health and Band, each with its own navigation. Today's band status opens the Band tab.
 struct RootTabs: View {
     @State private var tab = RootTab.today
 
@@ -37,6 +38,9 @@ struct RootTabs: View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "heart.text.square", value: RootTab.today) {
                 TodayView(onOpenBand: { tab = .band })
+            }
+            Tab("Health", systemImage: "waveform.path.ecg", value: RootTab.health) {
+                HealthTabView()
             }
             Tab("Band", systemImage: "applewatch.side.right", value: RootTab.band) {
                 BandView()

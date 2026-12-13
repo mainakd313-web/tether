@@ -119,7 +119,13 @@ Say what a reading means, plainly, without diagnosing:
   repeats, talk to a doctor."
 - Stress, on the band's 0 to 100 scale: 0 to 33 "Low", 34 to 66 "Medium", 67 to 100 "High".
 - Sleep: total time asleep, time in each stage, how many times awake, and efficiency (time asleep over
-  time in bed).
+  time in bed). Stages Tether worked out itself (the band sends none) always say "Estimated by Tether";
+  the band's own sleep time is never changed by them.
+- Say who wrote a line. The Health tab and the sleep notes are written by Tether's rules from the band's
+  numbers, on the iPhone, and say so; nothing claims an AI wrote it until one does.
+- "Your normal" is the middle of the last 4 weeks and the range 8 in 10 days fell in, needing a week of
+  days first. Compare today with it, not with fixed targets; today's steps compare with the same time of
+  day.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
   off."
 
