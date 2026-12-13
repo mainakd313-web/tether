@@ -145,25 +145,17 @@ func runBandChecks() {
         let ids = apps.map(\.appId)
         check(apps.count == 20 && Set(ids).count == ids.count, "20 apps, every app id different (\(ids))")
         check(apps.allSatisfy { ForwardedApp.app(forAppId: $0.appId) == $0 }, "app(forAppId:) finds every app by its id")
-        check([25, 0, 28, 227].allSatisfy { ForwardedApp.app(forAppId: $0) == nil }, "unknown ids find no app")
+        check([0, 19, 40, 226, 45305].allSatisfy { ForwardedApp.app(forAppId: $0) == nil }, "unknown ids find no app")
         check([ForwardedApp.test, .phone, .messages, .mail, .other].map(\.appId) == [20, 21, 22, 23, 24],
               "Tether's first five apps keep ids 20...24")
-        check(ForwardedApp.telegram.appId == 226, "Telegram has Samsung's predefined id 226")
-        // Samsung's fallback rule, pinned so the ids never move: floorMod(Java hashCode, 32517) + 33017.
+        // Small fixed ids, as Fit3-App's client sends them; pinned so they never move.
         let pinned: [ForwardedApp: Int] = [
-            .whatsapp: 45305, .whatsappBusiness: 39655, .instagram: 43170, .facebook: 36289,
-            .messenger: 38269, .snapchat: 45952, .x: 52258, .linkedin: 53335, .signal: 39104,
-            .discord: 44767, .slack: 39766, .teams: 38368, .gmail: 42998, .outlook: 44155,
+            .whatsapp: 25, .whatsappBusiness: 26, .instagram: 27, .facebook: 28, .messenger: 29, .snapchat: 30,
+            .x: 31, .linkedin: 32, .telegram: 33, .signal: 34, .discord: 35, .slack: 36, .teams: 37, .gmail: 38,
+            .outlook: 39,
         ]
-        check(pinned.allSatisfy { $0.key.appId == $0.value }, "the other apps' ids are stable")
-        check(NotificationCodec.appId(forPackage: "org.telegram.messenger.web") == 226, "Telegram's web build shares 226")
-        check(NotificationCodec.appId(forPackage: "tw.nekomimi.nekogram") == 52204,
-              "another Telegram client gets its own id, not 226 (Fit3-App test)")
-        check(NotificationCodec.appId(forPackage: "polygenelubricants") == 37083, "a hash of Int32.min still lands in range")
-        check(NotificationCodec.appId(forPackage: "Aa") == 35129 && NotificationCodec.appId(forPackage: "BB") == 35129,
-              "Java hashCode semantics (\"Aa\" and \"BB\" collide in Java too)")
-        check(NotificationCodec.appId(forPackage: "\u{1F600}") == 49998, "the hash runs over UTF-16 code units")
-        check(apps.filter { $0.appId > 1000 }.allSatisfy { (33017...65533).contains($0.appId) }, "fallback ids fit 16 bits")
+        check(pinned.count == 15 && pinned.allSatisfy { $0.key.appId == $0.value }, "the other apps keep ids 25...39")
+        check(ids.allSatisfy { (20...39).contains($0) }, "every id is small, from 20 up (\(ids))")
 
         let named: [ForwardedApp] = [.whatsapp, .whatsappBusiness, .x, .linkedin, .teams, .other, .test]
         check(named.map(\.displayName) == ["WhatsApp", "WhatsApp Business", "X", "LinkedIn", "Teams", "iPhone", "Tether"],
@@ -445,11 +437,11 @@ func runBandChecks() {
         let notes = notiSent(wire, from: start)
         check(note1 != nil && note2 != nil && notes.count == 3, "three notifications sent")
         if notes.count == 3 {
-            check(notes[0][1] == 13 && paramText(notes[0], 9) == "APP_ICON_45305" && param(notes[0], 19) == [1],
+            check(notes[0][1] == 13 && paramText(notes[0], 9) == "APP_ICON_25" && param(notes[0], 19) == [1],
                   "WhatsApp's first notification: its icon URL, newly added, count 13")
-            check(notes[1][1] == 12 && paramText(notes[1], 9) == "APP_ICON_45305" && param(notes[1], 19) == nil,
+            check(notes[1][1] == 12 && paramText(notes[1], 9) == "APP_ICON_25" && param(notes[1], 19) == nil,
                   "its second: the URL only, count 12")
-            check(paramText(notes[2], 9) == "APP_ICON_226" && param(notes[2], 19) == [1] && paramText(notes[2], 14) == "Telegram",
+            check(paramText(notes[2], 9) == "APP_ICON_33" && param(notes[2], 19) == [1] && paramText(notes[2], 14) == "Telegram",
                   "Telegram: its own URL, newly added and name")
             check(paramText(notes[2], 12) == "msg" && paramText(notes[2], 18) == "org.telegram.messenger", "Telegram's category and package")
         }
@@ -457,7 +449,7 @@ func runBandChecks() {
 
         // The band asks for WhatsApp's icon at 52 px.
         let before = wire.frames.count
-        fromBand(session, SapService.notifications, iconRequest("APP_ICON_45305", 52))
+        fromBand(session, SapService.notifications, iconRequest("APP_ICON_25", 52))
         check(wire.asked.last.map { $0.0 == .whatsapp && $0.1 == 52 } == true, "the provider is asked for WhatsApp at 52 px")
         let atOnce = notiSent(wire, from: before)
         check(atOnce.count == 1 && atOnce.first?.first == 0x3f && atOnce.first.map { $0[1] & 3 } == 0,
@@ -470,9 +462,9 @@ func runBandChecks() {
         check(all.count == 12, "12 chunks for 52 px (\(all.count))")
         let payload = Array(all.map { $0.message.dropFirst(6) }.joined())
         let pixels = solidIcon(52, brand)?.bandPixels(format: 3) ?? []
-        check(pixels.count == 52 * 52 * 4 && payload == NotificationCodec.iconResponse(url: "APP_ICON_45305", image: pixels, size: 52),
+        check(pixels.count == 52 * 52 * 4 && payload == NotificationCodec.iconResponse(url: "APP_ICON_25", image: pixels, size: 52),
               "the chunks carry the answer: URL, 52 x 52 format-3 pixels, size 52")
-        let head: [UInt8] = [0x43, 9, 14] + Array("APP_ICON_45305".utf8) + [7] + SAMessage.le(UInt32(52 * 52 * 4))
+        let head: [UInt8] = [0x43, 9, 11] + Array("APP_ICON_25".utf8) + [7] + SAMessage.le(UInt32(52 * 52 * 4))
         let end: [UInt8] = [0x25, 0xd3, 0x66, 0x00, 35, 52, 0, 0, 0]
         check(Array(payload.prefix(head.count)) == head && Array(payload.suffix(end.count)) == end,
               "answer layout, and the brand colour with its alpha inverted")
@@ -492,7 +484,7 @@ func runBandChecks() {
 
         // Two requests: the second waits for the first.
         let twoStart = wire.frames.count
-        fromBand(session, SapService.notifications, iconRequest("APP_ICON_45305", 112))
+        fromBand(session, SapService.notifications, iconRequest("APP_ICON_25", 112))
         fromBand(session, SapService.notifications, iconRequest(NotificationCodec.iconUrl(appId: ForwardedApp.instagram.appId), 52))
         clock.advance(40)
         let firstRun = iconChunks(wire, from: twoStart)
@@ -554,10 +546,10 @@ func runBandChecks() {
         check(notiSent(wire, from: start) == [none], "no icon: one answer with an empty image, as Fit3-App does")
         check(wire.logs.contains("icon for iPhone, 52 px: none to give, said so"), "and the log says so")
         start = wire.frames.count
-        fromBand(session, SapService.notifications, iconRequest("APP_ICON_28", 112))       // an id Tether never uses
+        fromBand(session, SapService.notifications, iconRequest("APP_ICON_99", 112))       // an id Tether never uses
         check(notiSent(wire, from: start).map { Array($0.suffix(10)) } == [emptyIconTail(112)], "an unknown app id gets the empty answer too")
         start = wire.frames.count
-        fromBand(session, SapService.notifications, iconRequest("APP_ICON_45305", 127))    // not a size the band uses
+        fromBand(session, SapService.notifications, iconRequest("APP_ICON_25", 127))    // not a size the band uses
         check(notiSent(wire, from: start).isEmpty, "an out-of-range request gets no answer")
 
         let (plain, clock2, wire2) = makeSession(icons: false)
@@ -577,7 +569,7 @@ func runBandChecks() {
         _ = early.sendNotification(title: "a", text: "b", app: .whatsapp)
         check(notiSent(wire3, from: earlyStart).first.map { $0[1] == 11 && param($0, 9) == nil } == true,
               "before the band names its icon format no URL is offered")
-        fromBand(early, SapService.notifications, iconRequest("APP_ICON_45305", 52))
+        fromBand(early, SapService.notifications, iconRequest("APP_ICON_25", 52))
         check(notiSent(wire3, from: earlyStart).last.map { Array($0.suffix(10)) } == emptyIconTail(52) && wire3.asked.isEmpty,
               "a request before then gets the empty answer, without drawing")
     }
@@ -591,7 +583,7 @@ func runBandChecks() {
         fromBand(session, SapService.health, [0x3f, 0x08, 0, 0, 0, 0, 0x82, 3, 0xe0, 5, 0, 149, 0])
         check(session.health.isTransferring, "a health transfer is arriving")
         let start = wire.frames.count
-        fromBand(session, SapService.notifications, iconRequest("APP_ICON_45305", 52))
+        fromBand(session, SapService.notifications, iconRequest("APP_ICON_25", 52))
         clock.advance(3)
         check(iconChunks(wire, from: start).isEmpty, "the icon doesn't start during the health transfer")
         fromBand(session, SapService.health, [0x3f, 0x0a, 1, 0, 0, 0, 1, 2, 3])
@@ -667,7 +659,7 @@ func runBandChecks() {
         bringUp(session, clock)
         clock.advance(2)
         let note = session.sendNotification(title: "a", text: "b", app: .whatsapp)
-        fromBand(session, SapService.notifications, iconRequest("APP_ICON_45305", 112))
+        fromBand(session, SapService.notifications, iconRequest("APP_ICON_25", 112))
         clock.advance(0.5)
         check(session.health.syncing, "a health sync is running")
         let start = wire.frames.count

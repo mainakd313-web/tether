@@ -2,7 +2,7 @@
 // yuriyurin/Fit3-App (GPL-3.0-only). See NOTICE.md.
 // Port of Fit3NotificationCodec.kt from yuriyurin/Fit3-App (GPL-3.0-only): the new-notification packet
 // with its app icon URL, the band's icon capability and icon requests, the icon answer, the band's delete
-// and clear commands, and its app id rule (appIdForPackage).
+// and clear commands. App ids follow Fit3BleClient.kt: small stable numbers from 20 up, never a big hash.
 import Foundation
 
 /// Notification Agent (service 7) packets.
@@ -286,30 +286,11 @@ public enum NotificationCodec {
         }
     }
 
-    // MARK: App ids
-
-    /// Samsung's predefined Telegram id, and its fallback rule for other apps:
-    /// floorMod(packageName.hashCode(), 32517) + 33017, a stable id in 33017...65533.
-    public static func appId(forPackage packageName: String) -> Int {
-        switch packageName {
-        case "org.telegram.messenger", "org.telegram.messenger.web":
-            return 226
-        default:
-            let m = 32517
-            return ((Int(javaHashCode(packageName)) % m) + m) % m + 33017
-        }
-    }
-
-    /// Java's String.hashCode: s[0]*31^(n-1) + ... + s[n-1] over UTF-16 code units, wrapping like an Int32.
-    static func javaHashCode(_ text: String) -> Int32 {
-        var hash: Int32 = 0
-        for unit in text.utf16 { hash = hash &* 31 &+ Int32(unit) }
-        return hash
-    }
 }
 
-/// The apps Tether forwards from iOS. Ids 20...24 are Tether's first five, in the range Samsung's plugin
-/// gives wearable apps; the others follow Samsung's rule for the Android package (appId(forPackage:)).
+/// The apps Tether forwards from iOS. Samsung's notification database numbers wearable apps from 20 up, and
+/// Fit3-App moved from big hash ids to small ones after the band misbehaved with them, so every app has a
+/// small fixed id: 20...24 for Tether's first five, 25...39 for the rest. Never renumber an app.
 public enum ForwardedApp: String, CaseIterable, Codable, Sendable {
     case test, phone, messages, mail, other
     case whatsapp, whatsappBusiness, instagram, facebook, messenger, snapchat, x, linkedin,
@@ -323,7 +304,21 @@ public enum ForwardedApp: String, CaseIterable, Codable, Sendable {
         case .messages: return 22
         case .mail: return 23
         case .other: return 24
-        default: return NotificationCodec.appId(forPackage: packageName)
+        case .whatsapp: return 25
+        case .whatsappBusiness: return 26
+        case .instagram: return 27
+        case .facebook: return 28
+        case .messenger: return 29
+        case .snapchat: return 30
+        case .x: return 31
+        case .linkedin: return 32
+        case .telegram: return 33
+        case .signal: return 34
+        case .discord: return 35
+        case .slack: return 36
+        case .teams: return 37
+        case .gmail: return 38
+        case .outlook: return 39
         }
     }
 
