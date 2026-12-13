@@ -204,7 +204,7 @@ struct BandRowLabel: View {
 struct BandFooter: View {
     var body: some View {
         VStack(spacing: 6) {
-            Text("Tether \(Self.version)")
+            Text("Tether \(BandManager.appVersion)")
                 .font(.footnote.weight(.semibold))
             Text("Tether is free software under the GPL-3.0 license. It isn't made or endorsed by Samsung. Galaxy and Galaxy Fit are trademarks of Samsung Electronics.")
                 .font(.footnote)
@@ -215,9 +215,5 @@ struct BandFooter: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 12)
         .accessibilityElement(children: .combine)
-    }
-
-    private static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 }

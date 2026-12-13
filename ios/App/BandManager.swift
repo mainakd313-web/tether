@@ -226,10 +226,24 @@ final class BandManager: NSObject, ObservableObject {
     func start(relaunchedForBluetooth: Bool) {
         guard central == nil else { return }
         log("Tether \(Self.appVersion) started\(relaunchedForBluetooth ? " in the background" : ""), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        logStoredHealth()
         central = CBCentralManager(delegate: self, queue: nil, options: [
             CBCentralManagerOptionRestoreIdentifierKey: Self.restoreId,
             CBCentralManagerOptionShowPowerAlertKey: true,
         ])
+    }
+
+    /// One line for the log: what the health file holds, counts and times only, never the values.
+    private func logStoredHealth() {
+        if store.loadFailed {
+            log("health data: the file can't be opened yet (\(store.lastError ?? "no detail")); it opens after unlock")
+            return
+        }
+        let nights = store.sleepNights()
+        let newest = nights.last.map { ", newest night ended \(store.timeLabel(ms: $0.end))" } ?? ""
+        let synced = store.lastSync.map { ", last full sync \(store.timeLabel(ms: Int64($0.timeIntervalSince1970 * 1000)))" } ?? ", never fully synced"
+        log("health data on this iPhone: \(store.daySummaries().count) days of steps, \(nights.count) nights of sleep" +
+            newest + synced + (store.lastError.map { "; \($0)" } ?? ""))
     }
 
     static var appVersion: String {
@@ -579,6 +593,7 @@ final class BandManager: NSObject, ObservableObject {
     private func syncFinished(_ outcome: HealthSync.Outcome) {
         // A sync that lost its link (or the band starting over) sends no last status: clear it here.
         if outcome == .linkLost && syncing { flushSyncText(nil, busy: false) }
+        logStoredHealth()
         let waiters = syncWaiters
         syncWaiters.removeAll()
         for (_, done) in waiters { done(outcome) }
