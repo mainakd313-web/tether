@@ -88,6 +88,11 @@ public final class HealthStore {
         var stages: [Stage] = []
         var workouts: [Workout] = []        // newest first
         var lastSync: Int64?
+        /// When Tether last asked the band for its data and got it: the next sync asks only for what came
+        /// after (less a margin). A sync the band starts on its own doesn't move it.
+        var lastAsked: Int64?
+        /// The last of those that asked for everything the band keeps, not just what's new.
+        var lastFullSync: Int64?
 
         init() {}
 
@@ -109,6 +114,8 @@ public final class HealthStore {
             // A workout that can't be read is left out, not the rest of the file with it.
             workouts = (try? c.decodeIfPresent([Lossy<Workout>].self, forKey: .workouts))?.compactMap(\.value) ?? []
             lastSync = try c.decodeIfPresent(Int64.self, forKey: .lastSync)
+            lastAsked = try c.decodeIfPresent(Int64.self, forKey: .lastAsked)
+            lastFullSync = try c.decodeIfPresent(Int64.self, forKey: .lastFullSync)
         }
     }
 
@@ -511,11 +518,19 @@ public final class HealthStore {
     public var stress: Reading? { data.stress }
     public var spo2: Reading? { data.spo2 }
     public var lastSync: Date? { data.lastSync.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
+    public var lastAsked: Date? { data.lastAsked.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
+    public var lastFullSync: Date? { data.lastFullSync.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
 
-    /// Remembers when the band last finished sending its data, and saves.
+    /// Remembers when the band last finished sending its data, and saves. `asked` is when Tether asked for
+    /// that data, if it did: a sync the band starts on its own says nothing about what came before it.
+    /// `full`: Tether asked for everything the band keeps.
     @discardableResult
-    public func markSynced(_ now: Date) -> Bool {
+    public func markSynced(_ now: Date, asked: Date? = nil, full: Bool = false) -> Bool {
         data.lastSync = Self.ms(now)
+        if let asked {
+            data.lastAsked = Self.ms(asked)
+            if full { data.lastFullSync = Self.ms(asked) }
+        }
         touch()
         return save()
     }

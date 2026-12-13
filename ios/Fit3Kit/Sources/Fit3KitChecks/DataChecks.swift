@@ -482,6 +482,8 @@ private enum DataCheckSuite {
             let rig = DataSyncRig(store: HealthStore(fileURL: nil, timeZone: india), start: start)
             rig.bandDone(rig.handshake())
             rig.clock.advance(5)
+            check(rig.outcomes.isEmpty, "with nothing yet, the sync waits for the band to start sending")
+            rig.clock.advance(HealthSync.firstDataWait)
             check(rig.outcomes == [.completed] && rig.lastStatus == "Up to date. No new data on the band.",
                   "a sync with nothing new ends completed: \(rig.lastStatus)")
         }

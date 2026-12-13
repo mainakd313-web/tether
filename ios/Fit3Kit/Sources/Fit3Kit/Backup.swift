@@ -308,6 +308,8 @@ private struct Checker {
             try workout(w)
         }
         if let t = s.lastSync { try time(t, "the last sync") }
+        if let t = s.lastAsked { try time(t, "the last data request") }
+        if let t = s.lastFullSync { try time(t, "the last full sync") }
     }
 
     func workout(_ w: Workout) throws {

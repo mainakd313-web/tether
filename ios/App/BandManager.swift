@@ -278,7 +278,8 @@ final class BandManager: NSObject, ObservableObject {
         let nights = store.sleepNights()
         let naps = nights.reduce(0) { $0 + $1.naps.count }
         let newest = nights.last.map { ", newest sleep ended \(store.timeLabel(ms: max($0.end, $0.naps.map(\.end).max() ?? 0)))" } ?? ""
-        let synced = store.lastSync.map { ", last full sync \(store.timeLabel(ms: Int64($0.timeIntervalSince1970 * 1000)))" } ?? ", never fully synced"
+        let synced = (store.lastSync.map { ", last sync \(store.timeLabel(ms: Int64($0.timeIntervalSince1970 * 1000)))" } ?? ", never synced") +
+            (store.lastFullSync.map { ", last full sync \(store.timeLabel(ms: Int64($0.timeIntervalSince1970 * 1000)))" } ?? "")
         log("health data on this iPhone: \(store.daySummaries().count) days of steps, \(nights.count) days with sleep (\(naps) naps)" +
             newest + synced + (store.lastError.map { "; \($0)" } ?? ""))
     }

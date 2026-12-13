@@ -123,18 +123,27 @@ public enum HealthCodec {
 
     public static let hostCapabilityRequest: [UInt8] = [UInt8(Command.hostCapability)]  // 0x34
 
-    /// REQUEST_DATA with the plugin's 25-byte DeviceInfo. A zero cursor asks for a full exchange.
-    public static func requestData(sequence: Int, now: Date) -> [UInt8] {
+    /// REQUEST_DATA with the plugin's 25-byte DeviceInfo. Its two cursors (fields 4 and 5) say what the phone
+    /// already has. Zero asks for a full exchange: everything the band keeps, its last 28 days, about 450 KB
+    /// and 45 seconds on a real band. A time asks only for what came after it. The band's own REQUEST_DATA
+    /// carries its cursors the same way, set to the moment it last had everything.
+    public static func requestData(sequence: Int, now: Date, since: Date? = nil) -> [UInt8] {
         precondition((1...0xffff).contains(sequence), "bad sequence")
-        let seconds = Int64(now.timeIntervalSince1970.rounded(.down)) - epoch1990
-        let end = UInt32(max(0, min(seconds, Int64(UInt32.max))))
+        let end = bandSeconds(now)
+        let cursor = since.map { min(bandSeconds($0), end) } ?? 0
         var out: [UInt8] = [UInt8(Command.requestData), seqParam] + le16(sequence)
         out += [5, 25, 1, 0, 2, 0, 0, 3, 4, 51]
-        out += [4] + le32(0)
-        out += [5] + le32(0)
+        out += [4] + le32(cursor)
+        out += [5] + le32(cursor)
         out += [6] + le32(end)
         out += [7, 1]
         return out
+    }
+
+    /// Band time for a moment: seconds since 1990, kept inside what 32 bits hold.
+    static func bandSeconds(_ date: Date) -> UInt32 {
+        let seconds = Int64(date.timeIntervalSince1970.rounded(.down)) - epoch1990
+        return UInt32(max(0, min(seconds, Int64(UInt32.max))))
     }
 
     /// The E0 sequence number carried by a health message.

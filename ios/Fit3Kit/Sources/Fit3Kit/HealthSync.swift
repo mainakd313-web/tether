@@ -31,6 +31,23 @@ public final class HealthSync {
     /// Seconds without anything from the band before a running sync gives up, and before a transfer
     /// that stopped half-way is dropped. A month of backlog takes 25-70 s, with pauses of about 1 s.
     public static let quietTimeout: TimeInterval = 30
+    /// A sync asks for what's new from this long before the last one, so a night or a workout that began
+    /// before it and ended after still comes in full. What comes twice is recognised and kept once.
+    public static let overlap: TimeInterval = 36 * 3600
+    /// At least this often a sync asks for everything the band keeps, in case asking for what's new ever
+    /// leaves something behind.
+    public static let fullEvery: TimeInterval = 7 * 86400
+    /// Seconds a sync that asked waits for the first data before it is called done. A real band answers at
+    /// once but takes up to about 3 s more to start sending; a sync called done before that ends too early.
+    public static let firstDataWait: TimeInterval = 8
+
+    /// Where a sync asks the band to start: nil for everything it keeps (the first sync, once a week, or
+    /// when the phone's clock went back).
+    public static func cursor(lastAsked: Date?, lastFull: Date?, now: Date) -> Date? {
+        guard let lastAsked, let lastFull, lastAsked <= now, lastFull <= now,
+              now.timeIntervalSince(lastFull) < fullEvery else { return nil }
+        return lastAsked.addingTimeInterval(-overlap)
+    }
 
     public let store: HealthStore
     private let clock: () -> Date
@@ -67,6 +84,14 @@ public final class HealthSync {
     private let large = LargeDataReceiver()
     private var generation = 0
     private var timeoutToken = 0
+    /// When the running sync began, for the log.
+    private var startedAt = Date.distantPast
+    /// When the running sync asked the band for its data; nil while it hasn't.
+    private var askedAt: Date?
+    /// The running sync asked the band for everything it keeps.
+    private var fullExchange = false
+    /// Data came since the running sync asked: a batch with data in it, or part of a long transfer.
+    private var dataSeen = false
     private var doneToken = 0
     private var stallToken = 0
 
@@ -169,6 +194,7 @@ public final class HealthSync {
                 begin("Receiving data… \(kb) KB")
                 scheduleDone()
             }
+            dataSeen = true
             return
         }
         let payload = chunk?.payload ?? msg
@@ -237,6 +263,7 @@ public final class HealthSync {
         }
         storeBroken = false
         if !syncing { begin("Receiving data…") } else { activity() }
+        if !batch.params.isEmpty { dataSeen = true }
 
         saved.steps += batch.steps.count
         saved.floors += batch.floors.count
@@ -370,6 +397,10 @@ public final class HealthSync {
     private func begin(_ text: String) {
         if !syncing {
             syncing = true
+            startedAt = clock()
+            askedAt = nil
+            fullExchange = false
+            dataSeen = false
             saved = Saved()
             unread = 0
             keptUnread = 0
@@ -431,12 +462,23 @@ public final class HealthSync {
         }
     }
 
-    private func requestData() {
+    /// Asks the band for what's new since the last sync Tether asked for, or for everything it keeps.
+    private func requestData(everything: Bool = false) {
         healthSeq = (healthSeq % 0xfffe) + 1
         pendingSeq = healthSeq
-        pendingAt = clock()
+        let now = clock()
+        pendingAt = now
         requested = true
-        send(HealthCodec.requestData(sequence: healthSeq, now: clock()))
+        askedAt = now
+        dataSeen = false
+        let since = everything ? nil : Self.cursor(lastAsked: store.lastAsked, lastFull: store.lastFullSync, now: now)
+        fullExchange = since == nil
+        if let since {
+            log("health sync: asking for what's new since \(store.timeLabel(ms: HealthStore.ms(since)))")
+        } else {
+            log("health sync: asking for everything the band keeps")
+        }
+        send(HealthCodec.requestData(sequence: healthSeq, now: now, since: since))
     }
 
     private func scheduleDone(after seconds: TimeInterval = 2.5) {
@@ -455,10 +497,29 @@ public final class HealthSync {
                 me.scheduleDone()
                 return
             }
-            if !me.store.markSynced(now) {
+            if let asked = me.askedAt, !me.dataSeen {
+                let waited = now.timeIntervalSince(asked)
+                if waited < Self.firstDataWait {
+                    me.scheduleDone(after: min(2.5, Self.firstDataWait - waited))
+                    return
+                }
+                if !me.fullExchange {
+                    // Asking for what's new brought nothing, not even the hours before the last sync that it
+                    // asks for again. In case the band read the request another way, ask once for everything.
+                    me.log("health sync: nothing came; asking for everything the band keeps, to be sure")
+                    me.requestData(everything: true)
+                    me.scheduleDone()
+                    return
+                }
+            }
+            // A request the band neither confirmed nor answered with data says nothing about what's here.
+            let answered = me.pendingSeq == nil || me.dataSeen
+            let full = answered && me.fullExchange
+            if !me.store.markSynced(now, asked: answered ? me.askedAt : nil, full: full) {
                 me.log("could not save the sync time (\(me.store.lastError ?? "no detail"))")
             }
-            me.log("health sync done: " + me.summary)
+            let took = String(format: "%.1f", now.timeIntervalSince(me.startedAt))
+            me.log("health sync done in \(took) s\(full ? ", everything the band keeps" : ""): " + me.summary)
             me.onChange?()
             if me.unstored > 0 {
                 // A night's sleep detail couldn't be stored and stays on the band: not everything was kept.
