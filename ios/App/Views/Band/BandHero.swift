@@ -216,7 +216,8 @@ struct BandFoundRow: View {
     }
 }
 
-/// What the band can do right now: sync, ring, set its clock. Shown while it's connected.
+/// What the band can do right now: sync and ring. Shown while it's connected. There's no clock button:
+/// Tether sets the band's clock on every connection and whenever the iPhone's time or time zone changes.
 struct BandActionsRow: View {
     @EnvironmentObject private var band: BandManager
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -237,9 +238,6 @@ struct BandActionsRow: View {
                 BandActionTile(title: band.findingBand ? "Stop ringing" : "Find band",
                                systemName: "dot.radiowaves.left.and.right", active: band.findingBand) {
                     find()
-                }
-                BandActionTile(title: "Set band clock", systemName: "clock") {
-                    band.notice = band.syncBandClock() ? "The band's time is set." : "Connect the band first."
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

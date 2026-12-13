@@ -1,10 +1,11 @@
-// The four reading cards on Today, two by two: heart rate, sleep, blood oxygen and stress. Each opens its
-// own screen.
+// The reading cards on Today, two by two: heart rate and sleep, then blood oxygen and stress, each of those
+// two only when the band measured it in the last 7 days. Each card opens its own screen.
 import Charts
 import SwiftUI
 
 /// The reading cards in two rows. Both cards in a row take the taller one's height; at the largest text
-/// sizes they stack one above the other.
+/// sizes they stack one above the other. Blood oxygen and stress wait for a reading from the last 7 days;
+/// with only one of them, it takes the whole row.
 struct TodayVitalsGrid: View {
     let snapshot: TodaySnapshot
     let zoom: Namespace.ID
@@ -26,17 +27,23 @@ struct TodayVitalsGrid: View {
                 .appearReveal(2)
             }
             .fixedSize(horizontal: false, vertical: true)
-            row {
-                HealthCardLink(.oxygen, zoom: zoom) {
-                    OxygenVitalCard(latest: snapshot.oxygen)
+            if snapshot.oxygenIsRecent || snapshot.stressIsRecent {
+                row {
+                    if snapshot.oxygenIsRecent {
+                        HealthCardLink(.oxygen, zoom: zoom) {
+                            OxygenVitalCard(latest: snapshot.oxygen)
+                        }
+                        .appearReveal(3)
+                    }
+                    if snapshot.stressIsRecent {
+                        HealthCardLink(.stress, zoom: zoom) {
+                            StressVitalCard(latest: snapshot.stress)
+                        }
+                        .appearReveal(4)
+                    }
                 }
-                .appearReveal(3)
-                HealthCardLink(.stress, zoom: zoom) {
-                    StressVitalCard(latest: snapshot.stress)
-                }
-                .appearReveal(4)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

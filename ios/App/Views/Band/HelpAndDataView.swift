@@ -1,0 +1,83 @@
+// Help and data, opened from the Band tab: what to try when the band won't connect, the log of what Tether
+// and the band said, the permissions once all of them are allowed (while one isn't, the Band tab shows them
+// itself), deleting the health data kept on this iPhone, and forgetting the band.
+import SwiftUI
+
+struct HelpAndDataView: View {
+    @EnvironmentObject private var band: BandManager
+    @ObservedObject private var permissions = Permissions.shared
+    @Environment(\.dismiss) private var dismiss
+    /// The Band tab's namespace: the screens these rows open grow out of them.
+    let namespace: Namespace.ID
+    @State private var confirmDelete = false
+    @State private var confirmForget = false
+
+    var body: some View {
+        let summary = PermissionsSummary(permissions)
+        ScrollView {
+            VStack(spacing: Spacing.cards) {
+                BandRouteRow(route: .connectHelp, title: "If it won't connect", systemName: "questionmark.circle",
+                             tint: Color.gray, namespace: namespace)
+                    .appearReveal(0)
+                BandRouteRow(route: .log, title: "Log", systemName: "doc.text", tint: Color.gray,
+                             subtitle: "What Tether and your band said to each other.", namespace: namespace)
+                    .appearReveal(1)
+                if !summary.needsAttention {
+                    BandRouteRow(route: .permissions, title: "Permissions", systemName: "hand.raised",
+                                 tint: summary.tint, subtitle: summary.subtitle, namespace: namespace)
+                        .appearReveal(2)
+                }
+                deleteButton
+                    .appearReveal(3)
+                if band.hasBand {
+                    forgetButton
+                        .appearReveal(4)
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+            .padding(.bottom, 24)
+        }
+        .screenBackground()
+        .navigationTitle("Help and data")
+        .task {
+            await permissions.refresh()
+        }
+    }
+
+    private var deleteButton: some View {
+        Button {
+            confirmDelete = true
+        } label: {
+            BandRowLabel(title: "Delete health data", systemName: "trash", tint: Color.red,
+                         subtitle: "Steps, heart rate, sleep, blood oxygen and stress stay on this iPhone. Nothing is uploaded.",
+                         destructive: true)
+        }
+        .buttonStyle(.pressable)
+        .confirmationDialog("Delete health data?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete health data", role: .destructive) {
+                band.deleteData()
+                band.notice = "Health data deleted."
+            }
+        } message: {
+            Text("This removes the steps, heart rate, sleep, blood oxygen and stress kept on this iPhone. It can't be undone.")
+        }
+    }
+
+    /// Forgetting the band goes back to the Band tab, where the search for a band now waits.
+    private var forgetButton: some View {
+        Button {
+            confirmForget = true
+        } label: {
+            BandRowLabel(title: "Forget band", systemName: "xmark.circle", tint: Color.red, destructive: true)
+        }
+        .buttonStyle(.pressable)
+        .confirmationDialog("Forget this band?", isPresented: $confirmForget, titleVisibility: .visible) {
+            Button("Forget band", role: .destructive) {
+                band.forgetBand()
+                dismiss()
+            }
+        } message: {
+            Text("Tether disconnects from the band and stops syncing it. Your health data stays on this iPhone.")
+        }
+    }
+}

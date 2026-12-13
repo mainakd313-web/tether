@@ -1,5 +1,6 @@
-// The Today tab: today's activity, the latest readings and the week. Each card presses down when touched and
-// grows into its own screen. UI-N's root shows this in the Today tab; the status capsule opens the Band tab.
+// The Today tab: today's activity and the latest readings, nothing older; the week is the Health tab's weekly
+// report. Each card presses down when touched and grows into its own screen. UI-N's root shows this in the
+// Today tab; the status capsule opens the Band tab.
 import Combine
 import Fit3Kit
 import SwiftUI
@@ -7,8 +8,6 @@ import SwiftUI
 /// The health screens the Today cards open.
 enum HealthMetric: Hashable {
     case steps, heart, sleep, oxygen, stress
-    /// Steps, opened on the week, from the week card.
-    case stepsWeek
 }
 
 struct TodayView: View {
@@ -64,10 +63,6 @@ private struct TodayScreen: View {
                     .appearReveal(0)
                 if snapshot.hasAnyData {
                     TodayVitalsGrid(snapshot: snapshot, zoom: zoom)
-                    HealthCardLink(.stepsWeek, zoom: zoom) {
-                        WeekStepsCard(week: snapshot.week)
-                    }
-                    .appearReveal(5)
                     TodayFooter(lastSync: snapshot.lastSync, onOpenBand: onOpenBand)
                 }
             }

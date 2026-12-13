@@ -11,7 +11,6 @@ struct HealthDetailScreen: View {
     var body: some View {
         switch metric {
         case .steps: StepsDetailView(model: model, range: .day)
-        case .stepsWeek: StepsDetailView(model: model, range: .week)
         case .heart: HeartDetailView(model: model)
         case .sleep: SleepDetailView(model: model)
         case .oxygen: OxygenDetailView(model: model)

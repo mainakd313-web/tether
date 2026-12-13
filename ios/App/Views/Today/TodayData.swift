@@ -336,6 +336,9 @@ struct TodaySnapshot: Equatable {
     var stress: VitalLatest?
     var stressWeek = VitalSeries.empty
     var stressMonth = VitalSeries.empty
+    /// Today shows the blood oxygen and stress cards only with a reading from the last 7 days.
+    var oxygenIsRecent = false
+    var stressIsRecent = false
     var lastSync: Date?
 
     var lastNight: SleepNightDetail? { nights.last }
@@ -392,8 +395,19 @@ enum HealthReader {
         s.stress = store.stress.map { latest($0) }
         s.stressWeek = series(store.stressReadings(now: now, days: 7), now: now, days: 7)
         s.stressMonth = series(store.stressReadings(now: now, days: historyDays), now: now, days: historyDays)
+        s.oxygenIsRecent = isRecent(s.oxygen, now: now)
+        s.stressIsRecent = isRecent(s.stress, now: now)
         s.lastSync = store.lastSync
         return s
+    }
+
+    /// How recent a blood oxygen or stress reading must be for Today to show its card.
+    static let recentDays = 7
+
+    /// A reading taken in the last `recentDays` days.
+    static func isRecent(_ reading: VitalLatest?, now: Date) -> Bool {
+        guard let reading else { return false }
+        return now.timeIntervalSince(reading.at) < Double(recentDays) * 86_400
     }
 
     /// One day's steps, hour by hour.

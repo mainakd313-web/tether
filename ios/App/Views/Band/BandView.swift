@@ -1,11 +1,12 @@
-// The Band tab: the band itself, what it can do right now, and everything about the link: notifications,
-// permissions, keeping Tether running, help, the log, deleting health data and forgetting the band.
-// New sections go between the rows below.
+// The Band tab: the band itself, what it can do right now, and what the link uses day to day: notifications,
+// weather, music and keeping Tether running, with Permissions while one isn't allowed. Help and data holds
+// what's needed rarely: connection help, the log, the permissions once all are allowed, deleting health data
+// and forgetting the band. Version stays here. New sections go between the rows below.
 import SwiftUI
 
 /// The screens the Band tab opens.
 enum BandRoute: Hashable {
-    case notifications, permissions, connectHelp, log
+    case notifications, permissions, connectHelp, log, helpAndData
 }
 
 struct BandView: View {
@@ -13,8 +14,6 @@ struct BandView: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var updates = UpdateCheck.shared
     @Namespace private var namespace
-    @State private var confirmDelete = false
-    @State private var confirmForget = false
     @State private var showVersion = false
 
     var body: some View {
@@ -29,28 +28,21 @@ struct BandView: View {
                     }
                     notificationsLink
                         .appearReveal(2)
-                    permissionsLink
-                        .appearReveal(3)
+                    if permissionsSummary.needsAttention {
+                        permissionsLink
+                            .appearReveal(3)
+                    }
                     WeatherRow()
                         .scrollReveal()
                     MusicRow()
                         .scrollReveal()
                     NotificationKeepAliveCard()
                         .scrollReveal()
-                    link(to: .connectHelp, title: "If it won't connect", systemName: "questionmark.circle",
-                         tint: Color.gray)
-                        .scrollReveal()
-                    link(to: .log, title: "Log", systemName: "doc.text", tint: Color.gray,
-                         subtitle: "What Tether and your band said to each other.")
+                    BandRouteRow(route: .helpAndData, title: "Help and data", systemName: "lifepreserver",
+                                 tint: Color.gray, subtitle: helpSubtitle, namespace: namespace)
                         .scrollReveal()
                     versionButton
                         .scrollReveal()
-                    deleteButton
-                        .scrollReveal()
-                    if band.hasBand {
-                        forgetButton
-                            .scrollReveal()
-                    }
                     BandFooter()
                 }
                 .padding(.horizontal, Spacing.page)
@@ -62,7 +54,7 @@ struct BandView: View {
                 await BandView.refresh()
             }
             .navigationDestination(for: BandRoute.self) { route in
-                BandRouteScreen(route: route)
+                BandRouteScreen(route: route, namespace: namespace)
                     .zoomDestination(route, in: namespace)
             }
             // On the stack, not the row: a row of a lazy stack can be let go while its pop-up is open.
@@ -77,27 +69,22 @@ struct BandView: View {
 
     private var notificationsLink: some View {
         let summary = NotificationSetupSummary(test: band.relayTest, relay: band.relay)
-        return link(to: .notifications, title: "Notifications", systemName: "bell.badge",
-                    tint: summary.isWorking ? Palette.accent : Color.orange, subtitle: summary.short)
+        return BandRouteRow(route: .notifications, title: "Notifications", systemName: "bell.badge",
+                            tint: summary.isWorking ? Palette.accent : Color.orange, subtitle: summary.short,
+                            namespace: namespace)
     }
 
+    private var permissionsSummary: PermissionsSummary { PermissionsSummary(permissions) }
+
     private var permissionsLink: some View {
-        let states: [(name: String, state: Permissions.State)] = [
-            ("Bluetooth", permissions.bluetooth),
-            ("Notifications", permissions.notifications),
-            ("Location", permissions.location),
-        ]
-        let refused = states.filter { $0.state == .denied }.map { $0.name }
-        let subtitle: String
-        if !refused.isEmpty {
-            subtitle = refused.formatted(.list(type: .and)) + " not allowed"
-        } else if states.contains(where: { $0.state == .notAsked }) {
-            subtitle = "Some still need an answer"
-        } else {
-            subtitle = "All allowed"
-        }
-        return link(to: .permissions, title: "Permissions", systemName: "hand.raised",
-                    tint: refused.isEmpty ? Palette.accent : Color.orange, subtitle: subtitle)
+        let summary = permissionsSummary
+        return BandRouteRow(route: .permissions, title: "Permissions", systemName: "hand.raised",
+                            tint: summary.tint, subtitle: summary.subtitle, namespace: namespace)
+    }
+
+    private var helpSubtitle: String {
+        band.hasBand ? "Connection help, the log, deleting health data and forgetting the band."
+            : "Connection help, the log and deleting health data."
     }
 
     /// Opens the Version pop-up: this build, a newer one when GitHub has it, and the button that installs it.
@@ -115,51 +102,6 @@ struct BandView: View {
         .buttonStyle(.pressable)
     }
 
-    private var deleteButton: some View {
-        Button {
-            confirmDelete = true
-        } label: {
-            BandRowLabel(title: "Delete health data", systemName: "trash", tint: Color.red,
-                         subtitle: "Steps, heart rate, sleep, blood oxygen and stress stay on this iPhone. Nothing is uploaded.",
-                         destructive: true)
-        }
-        .buttonStyle(.pressable)
-        .confirmationDialog("Delete health data?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete health data", role: .destructive) {
-                band.deleteData()
-                band.notice = "Health data deleted."
-            }
-        } message: {
-            Text("This removes the steps, heart rate, sleep, blood oxygen and stress kept on this iPhone. It can't be undone.")
-        }
-    }
-
-    private var forgetButton: some View {
-        Button {
-            confirmForget = true
-        } label: {
-            BandRowLabel(title: "Forget band", systemName: "xmark.circle", tint: Color.red, destructive: true)
-        }
-        .buttonStyle(.pressable)
-        .confirmationDialog("Forget this band?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Forget band", role: .destructive) {
-                band.forgetBand()
-            }
-        } message: {
-            Text("Tether disconnects from the band and stops syncing it. Your health data stays on this iPhone.")
-        }
-    }
-
-    /// A row that opens one of the Band tab's screens, which grows out of the row.
-    private func link(to route: BandRoute, title: String, systemName: String, tint: Color,
-                      subtitle: String? = nil) -> some View {
-        NavigationLink(value: route) {
-            BandRowLabel(title: title, systemName: systemName, tint: tint, subtitle: subtitle, opens: true)
-        }
-        .buttonStyle(.pressable)
-        .zoomSource(route, in: namespace)
-    }
-
     /// Pull to refresh: sync and wait for the band, when there is one.
     private static func refresh() async {
         let manager = BandManager.shared
@@ -168,9 +110,11 @@ struct BandView: View {
     }
 }
 
-/// The screen for each place the Band tab opens.
+/// The screen for each place the Band tab opens. Help and data opens screens of its own, which grow out of
+/// its rows, so it gets the tab's namespace.
 struct BandRouteScreen: View {
     let route: BandRoute
+    let namespace: Namespace.ID
 
     var body: some View {
         switch route {
@@ -182,8 +126,58 @@ struct BandRouteScreen: View {
             ConnectHelpView()
         case .log:
             LogView()
+        case .helpAndData:
+            HelpAndDataView(namespace: namespace)
         }
     }
+}
+
+/// A row that opens one of the Band tab's screens, which grows out of the row.
+struct BandRouteRow: View {
+    let route: BandRoute
+    let title: String
+    let systemName: String
+    let tint: Color
+    var subtitle: String? = nil
+    let namespace: Namespace.ID
+
+    var body: some View {
+        NavigationLink(value: route) {
+            BandRowLabel(title: title, systemName: systemName, tint: tint, subtitle: subtitle, opens: true)
+        }
+        .buttonStyle(.pressable)
+        .zoomSource(route, in: namespace)
+    }
+}
+
+/// What the Permissions row says. While one of them isn't allowed, or iOS hasn't asked yet, the row is on the
+/// Band tab itself; once all are allowed, it moves into Help and data.
+struct PermissionsSummary {
+    /// The permissions turned down, by name.
+    let refused: [String]
+    /// A permission iOS hasn't asked about yet.
+    let unanswered: Bool
+
+    @MainActor
+    init(_ permissions: Permissions) {
+        let states: [(name: String, state: Permissions.State)] = [
+            ("Bluetooth", permissions.bluetooth),
+            ("Notifications", permissions.notifications),
+            ("Location", permissions.location),
+        ]
+        refused = states.filter { $0.state == .denied }.map { $0.name }
+        unanswered = states.contains { $0.state == .notAsked }
+    }
+
+    var needsAttention: Bool { !refused.isEmpty || unanswered }
+
+    var subtitle: String {
+        if !refused.isEmpty { return refused.formatted(.list(type: .and)) + " not allowed" }
+        if unanswered { return "Some still need an answer" }
+        return "All allowed"
+    }
+
+    var tint: Color { refused.isEmpty ? Palette.accent : Color.orange }
 }
 
 /// A row of the Band tab: an icon, a name, a line under it if there's more to say and, when it opens a
