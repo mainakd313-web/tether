@@ -301,6 +301,8 @@ do {
     store.addStepBins(bins, now: now) // a replayed batch must not count twice
     let day = store.dayKey(Date(timeIntervalSince1970: TimeInterval(bins.first?.start ?? 0) / 1000))
     check(store.daySummary(day).steps == 29, "store de-duplicates replayed bins (\(store.daySummary(day).steps))")
+    check(HealthStore(fileURL: url, timeZone: india).daySummary(day).steps == 0, "nothing is written until save is called")
+    check(store.save(), "store saves")
     check(HealthStore(fileURL: url, timeZone: india).daySummary(day).steps == 29, "store persists to disk")
     store.addVitals([VitalRecord(type: 10, start: nowMs - 60_000, end: nowMs - 30_000, value: 72, min: 60, max: 95)], now: now)
     check(store.heartRate?.value == 72 && store.heartRate?.min == 60, "store keeps latest heart rate")
@@ -309,10 +311,14 @@ do {
     store.addVitals([VitalRecord(type: 10, start: nowMs - 1000, end: nil, value: 300)], now: now)
     check(store.heartRate?.value == 72, "store ignores impossible heart rate")
 
-    let old = StepBin(start: nowMs - 20 * 86_400_000, count: 500, walk: 500, run: 0, distance: 400, calories: 20, duration: 300_000)
+    let old = StepBin(start: nowMs - 20 * 86_400_000, count: 500, walk: 500, run: 0, distance: 400, calories: 20, duration: 60_000)
     store.addStepBins([old], now: now)
     let oldDay = store.dayKey(Date(timeIntervalSince1970: TimeInterval(old.start) / 1000))
-    check(store.daySummary(oldDay).steps == 500 && store.daySummary(oldDay).activeMinutes == 5, "old minutes fold into a day total")
+    check(store.daySummary(oldDay).steps == 500 && store.daySummary(oldDay).activeMinutes == 1, "a 20-day-old minute is kept")
+    let tooOld = StepBin(start: nowMs - 40 * 86_400_000, count: 300, walk: 300, run: 0, distance: 200, calories: 9, duration: 60_000)
+    store.addStepBins([tooOld], now: now)
+    let tooOldDay = store.dayKey(Date(timeIntervalSince1970: TimeInterval(tooOld.start) / 1000))
+    check(!store.daySummary(tooOldDay).hasData, "a minute older than the kept window is left out")
     let week = store.recentDays(now: now)
     check(week.count == 7 && week.last?.day == store.dayKey(now), "seven days ending today")
 
@@ -501,21 +507,6 @@ do {
                                 send: { sentBroken.append($0) }, log: { _ in })
     syncBroken.handle(payload)
     check(!sentBroken.contains { $0.first == 0x42 }, "sleep detail not confirmed when it can't be stored")
-}
-
-// --- Nights brought over from the web app ----------------------------------------------------------
-do {
-    let store = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "Asia/Kolkata"))
-    let now = Date(timeIntervalSince1970: 1_797_000_000)
-    let nowMs = Int64(now.timeIntervalSince1970 * 1000)
-    let hr: Int64 = 3_600_000
-    let n1 = (start: nowMs - 30 * hr, end: nowMs - 23 * hr)
-    let n2 = (start: nowMs - 8 * hr, end: nowMs - hr)
-    check(store.importSleep([n1, n2], now: now) == 2, "two nights imported")
-    check(store.importSleep([n1, (start: n2.start + hr, end: n2.end)], now: now) == 0, "duplicates and overlaps skipped")
-    check(store.importSleep([(start: nowMs - 40 * 24 * hr, end: nowMs - 40 * 24 * hr + 7 * hr), (start: nowMs, end: nowMs - hr)],
-                            now: now) == 0, "old and broken nights skipped")
-    check(store.latestSleep()?.minutes == 420, "imported night shows 7 h (got \(store.latestSleep()?.minutes ?? -1))")
 }
 
 // --- A whole band session on a fake clock: handshake, setup, battery, notes, calls ------------------

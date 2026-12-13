@@ -37,8 +37,11 @@ public enum HealthCodec {
         public static let spo2 = 112
         /// A night's minute-by-minute sleep sensor data, sent once after the night's type 16 record.
         public static let sleepDetail = 139
+        /// Floors climbed. A real Fit3 sends one param per climb, over a hundred in one message.
+        public static let floors = 141
 
-        /// The kinds Tether stores. A batch of one of these that can't be read stays on the band.
+        /// The kinds whose batches stay on the band when they can't be read. Floors aren't among them:
+        /// the band's floors batches were always confirmed, and that stays as it was.
         public static func name(_ type: Int) -> String? {
             switch type {
             case steps: return "steps"
@@ -51,6 +54,11 @@ public enum HealthCodec {
             default: return nil
             }
         }
+
+        /// A name for the log, for any type.
+        public static func label(_ type: Int) -> String {
+            name(type) ?? (type == floors ? "floors" : "type \(type)")
+        }
     }
 
     public enum SleepStageKind {
@@ -62,6 +70,8 @@ public enum HealthCodec {
 
     static let seqParam: UInt8 = 0xe0
     static let protoParam: UInt8 = 0xe1
+    /// The DeviceInfo param that closes a SYNC_DATA message: 05 <length> <bytes>.
+    static let deviceInfoParam = 5
     static let largeDataChunk = 63
     static let largeDataAck: UInt8 = 62
     static let shealthVersion: UInt32 = 7_006_011  // Samsung Health 7.0.6.011, as emulated by Fit3-App
@@ -299,12 +309,17 @@ public enum HealthCodec {
     /// Type 7: one-minute step intervals, a "more" byte then 12 fixed fields each.
     public static func parseStepBins(_ m: [UInt8]) -> [StepBin]? {
         guard m.count >= 8, isSync(m, DataType.steps) else { return nil }
+        return stepRecords(m, from: 6)?.records
+    }
+
+    /// The step records of one type 7 param that starts at `offset`, and where the param ends.
+    static func stepRecords(_ m: [UInt8], from offset: Int) -> (records: [StepBin], end: Int)? {
         let order: [UInt8] = [5, 1, 2, 3, 16, 17, 18, 19, 20, 21, 22, 23]
         var at = [Int](repeating: 0, count: 24)  // field id -> offset of its value
         var out: [StepBin] = []
-        var i = 6
+        var i = offset
         for _ in 0..<maxRecords {
-            if i >= m.count { return out.isEmpty ? nil : out }
+            if i >= m.count { return out.isEmpty ? nil : (out, i) }
             let more = m[i]
             i += 1
             guard more == 0 || more == 1 else { return nil }
@@ -327,7 +342,7 @@ public enum HealthCodec {
                   duration >= 0, duration <= 86_400_000 else { return nil }
             out.append(StepBin(start: start, count: count, walk: walk, run: run,
                                distance: Double(distance), calories: Double(calories), duration: duration))
-            if more == 0 { return out }
+            if more == 0 { return (out, i) }
         }
         return nil
     }
@@ -385,12 +400,19 @@ public enum HealthCodec {
         }
     }
 
+    static let vitalTypes: Set<Int> = [DataType.heartRate, DataType.sleep, DataType.stress, DataType.spo2]
+
     /// Types 10 (heart rate), 16 (sleep), 19 (stress), 112 (SpO2): length-prefixed records.
     public static func parseVitals(_ m: [UInt8]) -> [VitalRecord]? {
         guard m.count >= 12, m[0] == 0x82, m[2] == seqParam else { return nil }
         let type = Int(m[5])
-        guard [DataType.heartRate, DataType.sleep, DataType.stress, DataType.spo2].contains(type) else { return nil }
-        var off = 6
+        guard vitalTypes.contains(type) else { return nil }
+        return vitalRecords(m, type: type, from: 6)?.records
+    }
+
+    /// The records of one vital param that starts at `offset`, and where the param ends.
+    static func vitalRecords(_ m: [UInt8], type: Int, from offset: Int) -> (records: [VitalRecord], end: Int)? {
+        var off = offset
         var out: [VitalRecord] = []
         for _ in 0..<maxRecords {
             guard off + 5 <= m.count else { return nil }
@@ -401,6 +423,7 @@ public enum HealthCodec {
             off += 4
             guard length > 0, length <= 65_536, off + length <= m.count else { return nil }
             var fields: [UInt8: [UInt8]] = [:]
+            var minuteBlob: Range<Int>?
             var p = off
             let end = off + length
             while p < end {
@@ -413,6 +436,7 @@ public enum HealthCodec {
                     let blob = i32(m, p)
                     p += 4
                     guard blob >= 0, blob <= 65_536, p + blob <= end else { return nil }
+                    if type == DataType.heartRate && fid == 36 { minuteBlob = p..<(p + blob) }
                     p += blob
                 } else {
                     guard p + width <= end else { return nil }
@@ -425,24 +449,76 @@ public enum HealthCodec {
                 guard let fid, let value = fields[fid]?.first else { return nil }
                 return Int(value)
             }
+            let start = fields[1].map { bandTime($0) }
+            let stop = fields[2].map { bandTime($0) }
+            var minutes: [HeartMinute] = []
+            if let minuteBlob, let start { minutes = heartMinutes(m, minuteBlob, start: start, end: stop) }
             out.append(VitalRecord(
                 type: type,
-                start: fields[1].map { bandTime($0) },
-                end: fields[2].map { bandTime($0) },
+                start: start,
+                end: stop,
                 value: byte(ids?.0), min: byte(ids?.1), max: byte(ids?.2),
                 score: type == DataType.sleep ? byte(83) : nil,
-                uuid: fields[117].map { $0.hex }))
+                uuid: fields[117].map { $0.hex },
+                minutes: minutes))
             off = end
-            if more == 0 { return out }
+            if more == 0 { return (out, off) }
         }
         return nil
+    }
+
+    /// Field 36 of an hourly heart-rate record: 4-byte entries of minute (0-59, counted from the record's
+    /// start), average, lowest and highest bpm. Checked on a real Fit3 (firmware AZE2) against every
+    /// hourly record in two captures: the minutes never go back, lowest <= average <= highest, all within
+    /// 25-250, and the record's own lowest, highest and value match its entries. The band sometimes sends
+    /// two entries for one minute; they become one. Anything unexpected and the minutes are left out (the
+    /// record itself still counts, as before).
+    static func heartMinutes(_ m: [UInt8], _ range: Range<Int>, start: Int64, end: Int64?) -> [HeartMinute] {
+        guard !range.isEmpty, range.count % 4 == 0, range.lowerBound >= 0, range.upperBound <= m.count else {
+            return []
+        }
+        var minutes: [Int] = []
+        var sums: [Int] = []
+        var counts: [Int] = []
+        var lows: [Int] = []
+        var highs: [Int] = []
+        var i = range.lowerBound
+        while i + 4 <= range.upperBound {
+            let minute = Int(m[i]), average = Int(m[i + 1]), low = Int(m[i + 2]), high = Int(m[i + 3])
+            guard minute <= 59, minute >= (minutes.last ?? 0), low >= 25, high <= 250, low <= average,
+                  average <= high else { return [] }
+            if minute == minutes.last, let last = minutes.indices.last {
+                sums[last] += average
+                counts[last] += 1
+                lows[last] = Swift.min(lows[last], low)
+                highs[last] = Swift.max(highs[last], high)
+            } else {
+                minutes.append(minute)
+                sums.append(average)
+                counts.append(1)
+                lows.append(low)
+                highs.append(high)
+            }
+            i += 4
+        }
+        if let end, let last = minutes.last, start + Int64(last) * 60_000 > end { return [] }
+        return minutes.indices.map { k in
+            HeartMinute(at: start + Int64(minutes[k]) * 60_000,
+                        average: Int((Double(sums[k]) / Double(counts[k])).rounded()),
+                        min: lows[k], max: highs[k])
+        }
     }
 
     /// Type 17: sleep stages, eight fixed fields each, no length prefix.
     public static func parseSleepStages(_ m: [UInt8]) -> [SleepStageRecord]? {
         guard m.count >= 6, isSync(m, DataType.sleepStage) else { return nil }
+        return stageRecords(m, from: 6)?.records
+    }
+
+    /// The records of one type 17 param that starts at `offset`, and where the param ends.
+    static func stageRecords(_ m: [UInt8], from offset: Int) -> (records: [SleepStageRecord], end: Int)? {
         let widths: [UInt8: Int] = [1: 4, 2: 4, 3: 4, 5: 4, 82: 4, 151: 4, 153: 4, 85: 16]
-        var off = 6
+        var off = offset
         var out: [SleepStageRecord] = []
         for _ in 0..<10_000 {
             guard off < m.count else { return nil }
@@ -463,7 +539,7 @@ public enum HealthCodec {
             }
             out.append(SleepStageRecord(sleepId: id.hex, start: bandTime(start), end: bandTime(end),
                                         kind: i32(kind, 0)))
-            if more == 0 { return out }
+            if more == 0 { return (out, off) }
         }
         return nil
     }
@@ -476,7 +552,12 @@ public enum HealthCodec {
     /// nil when the layout differs.
     public static func parseSleepDetail(_ m: [UInt8]) -> [SleepDetailInfo]? {
         guard m.count >= 12, isSync(m, DataType.sleepDetail) else { return nil }
-        var off = 6
+        return detailRecords(m, from: 6)?.records
+    }
+
+    /// The records of one type 139 param that starts at `offset`, and where the param ends.
+    static func detailRecords(_ m: [UInt8], from offset: Int) -> (records: [SleepDetailInfo], end: Int)? {
+        var off = offset
         var out: [SleepDetailInfo] = []
         for _ in 0..<64 {
             guard off + 5 <= m.count else { return nil }
@@ -516,9 +597,108 @@ public enum HealthCodec {
             }
             out.append(SleepDetailInfo(uuid: uuid, sleepId: sleepId, at: at, bytes: length))
             off = end
-            if more == 0 { return out }
+            if more == 0 { return (out, off) }
         }
         return nil
+    }
+
+    /// Type 141: floors climbed. No length prefix; each record has seven fixed fields in this order:
+    /// 117 uuid (16 bytes), 1 time, 5 time, 2 time, 3 UTC offset (ms), 16 floors (float), 17 a blob
+    /// (4-byte length) that repeats the floors and the time as one float + u32 pair. Checked against all
+    /// 818 floors records in two captures from a real Fit3 (firmware AZE2): the same order every time,
+    /// the three times equal, whole floors, and an 8-byte blob equal to fields 16 and 1.
+    public static func parseFloors(_ m: [UInt8]) -> [FloorRecord]? {
+        guard m.count >= 6, isSync(m, DataType.floors) else { return nil }
+        return floorRecords(m, from: 6)?.records
+    }
+
+    /// The records of one type 141 param that starts at `offset`, and where the param ends.
+    static func floorRecords(_ m: [UInt8], from offset: Int) -> (records: [FloorRecord], end: Int)? {
+        var off = offset
+        var out: [FloorRecord] = []
+        for _ in 0..<10_000 {
+            guard off < m.count else { return nil }
+            let more = m[off]
+            off += 1
+            guard more == 0 || more == 1 else { return nil }
+            guard off + 17 <= m.count, m[off] == 117 else { return nil }
+            off += 17
+            var at: Int64 = 0
+            for fid: UInt8 in [1, 5, 2, 3, 16] {
+                guard off + 5 <= m.count, m[off] == fid else { return nil }
+                if fid == 1 { at = bandTime(m, off + 1) }
+                off += 5
+            }
+            let floors = f32(m, off - 4)
+            guard off + 5 <= m.count, m[off] == 17 else { return nil }
+            let blob = i32(m, off + 1)
+            off += 5
+            guard blob >= 0, blob <= 65_536, off + blob <= m.count else { return nil }
+            off += blob
+            guard floors.isFinite, floors >= 0, floors <= 500 else { return nil }
+            out.append(FloorRecord(at: at, floors: Double(floors)))
+            if more == 0 { return (out, off) }
+        }
+        return nil
+    }
+
+    /// Everything Tether reads from one SYNC_DATA message. A message can carry several data params
+    /// (floors come as one param per record), so every param is read, not only the first. Params carry
+    /// no length, so the walk stops at the first one it can't read; what came before it still counts.
+    public struct SyncData {
+        public struct Param: Equatable {
+            public let type: Int
+            public let read: Bool
+        }
+        /// The data params in the order they came, without DeviceInfo, up to the first unreadable one.
+        public var params: [Param] = []
+        public var steps: [StepBin] = []
+        public var vitals: [VitalRecord] = []
+        public var stages: [SleepStageRecord] = []
+        public var floors: [FloorRecord] = []
+        public var sleepDetails: [SleepDetailInfo] = []
+        /// True when the message had a type 139 param, read or not: the whole message is kept as it came.
+        public var hasSleepDetail = false
+
+        public init() {}
+    }
+
+    public static func parseSyncData(_ m: [UInt8]) -> SyncData {
+        var out = SyncData()
+        guard m.count >= 5, m[0] == 0x82, m[2] == seqParam else { return out }
+        let declared = Int(m[1]) - 1  // the count includes the E0 sequence
+        var off = 5
+        var seen = 0
+        while seen < declared, off < m.count {
+            seen += 1
+            let type = Int(m[off])
+            off += 1
+            if type == deviceInfoParam {
+                guard off < m.count else { break }
+                off += 1 + Int(m[off])
+                continue
+            }
+            var end: Int?
+            switch type {
+            case DataType.steps:
+                if let r = stepRecords(m, from: off) { out.steps += r.records; end = r.end }
+            case DataType.heartRate, DataType.sleep, DataType.stress, DataType.spo2:
+                if let r = vitalRecords(m, type: type, from: off) { out.vitals += r.records; end = r.end }
+            case DataType.sleepStage:
+                if let r = stageRecords(m, from: off) { out.stages += r.records; end = r.end }
+            case DataType.sleepDetail:
+                out.hasSleepDetail = true
+                if let r = detailRecords(m, from: off) { out.sleepDetails += r.records; end = r.end }
+            case DataType.floors:
+                if let r = floorRecords(m, from: off) { out.floors += r.records; end = r.end }
+            default:
+                break
+            }
+            out.params.append(SyncData.Param(type: type, read: end != nil))
+            guard let end else { break }
+            off = end
+        }
+        return out
     }
 }
 
@@ -570,12 +750,14 @@ public struct VitalRecord: Equatable {
     public let max: Int?
     public let score: Int?
     public let uuid: String?
+    /// The minute-by-minute heart rate inside an hourly heart-rate record, oldest first; empty otherwise.
+    public let minutes: [HeartMinute]
 
     /// When it was measured: the end of the interval, or its start.
     public var at: Int64? { end ?? start }
 
     public init(type: Int, start: Int64?, end: Int64?, value: Int?, min: Int? = nil, max: Int? = nil,
-                score: Int? = nil, uuid: String? = nil) {
+                score: Int? = nil, uuid: String? = nil, minutes: [HeartMinute] = []) {
         self.type = type
         self.start = start
         self.end = end
@@ -584,6 +766,35 @@ public struct VitalRecord: Equatable {
         self.max = max
         self.score = score
         self.uuid = uuid
+        self.minutes = minutes
+    }
+}
+
+/// One minute of heart rate from an hourly record: its average, lowest and highest bpm.
+public struct HeartMinute: Equatable {
+    /// Unix ms of the minute's start.
+    public let at: Int64
+    public let average: Int
+    public let min: Int
+    public let max: Int
+
+    public init(at: Int64, average: Int, min: Int, max: Int) {
+        self.at = at
+        self.average = average
+        self.min = min
+        self.max = max
+    }
+}
+
+/// Floors climbed at one moment (type 141).
+public struct FloorRecord: Equatable {
+    /// Unix ms.
+    public let at: Int64
+    public let floors: Double
+
+    public init(at: Int64, floors: Double) {
+        self.at = at
+        self.floors = floors
     }
 }
 
