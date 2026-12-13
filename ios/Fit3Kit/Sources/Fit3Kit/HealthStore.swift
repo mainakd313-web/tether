@@ -282,7 +282,7 @@ public final class HealthStore {
                 data = Snapshot()
                 lastError = "the health file is from a newer version of Tether; it was kept as \(kept ?? "is")"
             } else {
-                if snapshot.version < Snapshot.currentVersion { Self.migrate(&snapshot) }
+                if snapshot.version < Snapshot.currentVersion { Self.migrate(&snapshot, makeCalendar()) }
                 data = snapshot
                 lastError = nil
             }
@@ -361,10 +361,22 @@ public final class HealthStore {
         return "\(ns.domain) \(ns.code)"
     }
 
-    /// Version 1 kept raw minutes for 14 days and folded older ones into day totals. The band resends
-    /// up to 28 days, so a folded day can come back as minutes; `daySummaries` then counts the larger
-    /// of the two instead of adding them.
-    static func migrate(_ snapshot: inout Snapshot) {
+    /// Version 1 folded minutes older than exactly 14 days, so the day at that edge is split: part of it
+    /// is a folded total, the rest still minutes. Fold the rest too, so the day counts both parts once,
+    /// as version 1 showed. Minutes the band resends for a day that has a total are left out
+    /// (`addStepBins`), so a total is never added to a copy of itself when the day folds.
+    static func migrate(_ snapshot: inout Snapshot, _ cal: Calendar) {
+        var keys = DayKeys(cal)
+        for (start, bin) in snapshot.bins {
+            let key = keys.key(Int64(start))
+            guard var total = snapshot.days[key] else { continue }
+            total.steps += bin.c
+            total.distance += bin.d
+            total.calories += bin.k
+            total.active += bin.t
+            snapshot.days[key] = total
+            snapshot.bins.removeValue(forKey: start)
+        }
         snapshot.version = Snapshot.currentVersion
     }
 
@@ -488,7 +500,10 @@ public final class HealthStore {
         var changed = false
         for b in bins {
             guard b.start > 946_684_800_000, b.start <= nowMs + 5 * Self.minute,
-                  b.count >= 0, b.count <= 1_000, keys.key(b.start) >= cutoff else { continue }
+                  b.count >= 0, b.count <= 1_000 else { continue }
+            // A day past the window, or one version 1 folded, is a total now: its minutes are in it.
+            let day = keys.key(b.start)
+            guard day >= cutoff, data.days[day] == nil else { continue }
             let key = Int(b.start)
             let bin = Bin(c: b.count, w: b.walk, r: b.run,
                           d: (b.distance * 100).rounded() / 100, k: (b.calories * 100).rounded() / 100,
@@ -880,12 +895,21 @@ public final class HealthStore {
         return hour >= 10 && hour < 20
     }
 
+    /// The local day a sleep counts for: the day it ended, or the next day when it ended in the evening
+    /// (from 20:00), because then it is the first part of the night that ends the next morning.
+    func nightDay(_ e: Episode, _ cal: Calendar) -> String {
+        let end = Date(timeIntervalSince1970: TimeInterval(e.end) / 1000)
+        if cal.component(.hour, from: end) >= 20, let next = cal.date(byAdding: .day, value: 1, to: end) {
+            return Self.dayKey(next, cal)
+        }
+        return Self.dayKey(end, cal)
+    }
+
     /// The nights of sleep, newest last, one per local day it ended on. Naps are left out.
     public func sleepNights() -> [SleepNight] {
         let cal = makeCalendar()
-        var keys = DayKeys(cal)
         var byDay: [String: [Episode]] = [:]
-        for e in data.episodes where !isNap(e, cal) { byDay[keys.key(e.end), default: []].append(e) }
+        for e in data.episodes where !isNap(e, cal) { byDay[nightDay(e, cal), default: []].append(e) }
         return byDay.keys.sorted().compactMap { day in night(day, byDay[day] ?? []) }
     }
 
@@ -921,13 +945,27 @@ public final class HealthStore {
                                   rem: Int(rem.rounded()), awake: Int(awake.rounded()))
         }
         blocks.sort { $0.start < $1.start }
-        // A wake-up is an awake stretch with sleep both before and after it, or the gap between two
-        // parts of one night.
+        // A wake-up is awake time, or a gap between two parts of the night, with sleep before and after
+        // it. Awake stretches and gaps that touch are one wake-up.
+        let timeline: [(start: Int64, end: Int64, awake: Bool)] = stages == nil
+            ? night.sorted { $0.start < $1.start }.map { ($0.start, $0.end, false) }
+            : blocks.map { ($0.start, $0.end, $0.kind == HealthCodec.SleepStageKind.awake) }
         var awakenings = 0
-        for (i, b) in blocks.enumerated() where b.kind == HealthCodec.SleepStageKind.awake {
-            if i > 0 && i < blocks.count - 1 { awakenings += 1 }
+        var sleptBefore = false
+        var wokeUp = false
+        var reached = Int64.min
+        for part in timeline {
+            // A gap of over 2 minutes is time awake; shorter ones are only how the band rounds its records.
+            if sleptBefore && part.start > reached + 2 * 60_000 { wokeUp = true }
+            if part.awake {
+                wokeUp = wokeUp || sleptBefore
+            } else {
+                if wokeUp { awakenings += 1 }
+                wokeUp = false
+                sleptBefore = true
+            }
+            reached = max(reached, part.end)
         }
-        awakenings += max(0, night.count - 1)
         let start = night.map(\.start).min() ?? first.start
         let end = night.map(\.end).max() ?? first.end
         return SleepNight(day: day, minutes: minutes, score: night.last(where: { $0.score != nil })?.score,

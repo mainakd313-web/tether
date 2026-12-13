@@ -54,6 +54,8 @@ public final class HealthSync {
     private var lastActivity = Date.distantPast
     private var requested = false
     private var unread = 0
+    /// Nights of sleep detail this sync couldn't store: they stay on the band, so the sync didn't keep everything.
+    private var unstored = 0
     /// A batch couldn't be saved on this link: later ones stay on the band without starting a sync each,
     /// until a save works again, `sync()` is asked for or the link starts over.
     private var storeBroken = false
@@ -146,6 +148,9 @@ public final class HealthSync {
             if let reply = chunk.reply {
                 log("HEALTH transfer refused: \(Array(msg.prefix(6)).hex)")
                 send(reply)
+                // None of it was stored, so no done timer may call the sync complete: the band sends the
+                // transfer again, or the quiet timeout ends the sync as gone quiet.
+                doneToken += 1
                 return
             }
             // Part of a long transfer: show progress and keep the sync open until it ends.
@@ -239,6 +244,7 @@ public final class HealthSync {
         if confirm && batch.hasSleepDetail && !detailKept {
             // The band sends a night's sleep detail once and drops it when confirmed: no file, no confirmation.
             unread += 1
+            unstored += 1
             confirm = false
             log("could not store a night's sleep detail (\(store.lastError ?? "no detail")); not confirmed, so the band keeps it")
         }
@@ -284,6 +290,7 @@ public final class HealthSync {
             syncing = true
             saved = Saved()
             unread = 0
+            unstored = 0
         }
         onStatus?(text, true)
         activity()
@@ -370,6 +377,11 @@ public final class HealthSync {
             }
             me.log("health sync done: " + me.summary)
             me.onChange?()
+            if me.unstored > 0 {
+                // A night's sleep detail couldn't be stored and stays on the band: not everything was kept.
+                me.finish(.storeFailed, Self.storeFailedText(me.store))
+                return
+            }
             let text: String
             if me.unread > 0 {
                 text = "Some data couldn't be read. It stays on the band."
