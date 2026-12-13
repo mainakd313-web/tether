@@ -48,6 +48,7 @@ targets:
           - UIInterfaceOrientationPortrait
         NSBluetoothAlwaysUsageDescription: "Tether connects to your Galaxy Fit3 to sync your health data and to show your messages and calls on it."
         NSLocationWhenInUseUsageDescription: "Tether uses your location to show the local weather on your Galaxy Fit3."
+        NSAppleMusicUsageDescription: "Tether lets your Galaxy Fit3's music screen play, pause and skip songs in the Music app."
         # bluetooth-central: iOS wakes Tether when the band talks, so it stays connected in the background.
         # fetch: lets iOS run Tether now and then to sync (BackgroundRefresh.swift).
         # audio: used only while "Keep Tether running" is on (KeepAlive.swift). Silence at volume zero keeps

@@ -33,6 +33,8 @@ struct BandView: View {
                         .appearReveal(3)
                     WeatherRow()
                         .scrollReveal()
+                    MusicRow()
+                        .scrollReveal()
                     NotificationKeepAliveCard()
                         .scrollReveal()
                     link(to: .connectHelp, title: "If it won't connect", systemName: "questionmark.circle",

@@ -216,6 +216,9 @@ final class BandManager: NSObject, ObservableObject {
         session.onWeatherRequest = { request in
             Task { @MainActor in WeatherService.shared.bandAsked(request) }
         }
+        session.onMediaRequest = { request in
+            Task { @MainActor in MusicService.shared.handle(request) }
+        }
         session.iconProvider = { app, size in NotificationIcons.icon(for: app, size: size) }
         session.health.onStatus = { [weak self] text, busy in self?.healthStatus(text, busy: busy) }
         session.health.onChange = { [weak self] in self?.revision += 1 }
@@ -519,7 +522,15 @@ final class BandManager: NSObject, ObservableObject {
             // Before the session's first sync, which starts a moment after this.
             flushOutbox()
             Task { @MainActor in WeatherService.shared.bandConnected() }
+            Task { @MainActor in MusicService.shared.bandConnected() }
         }
+    }
+
+    /// Answers the band's music screen. False when the band isn't connected.
+    @discardableResult
+    func sendMedia(_ message: [UInt8]) -> Bool {
+        guard session.phase == .ready else { return false }
+        return session.sendMedia(message)
     }
 
     /// Shows a forecast on the band's weather screen. False when the band isn't connected.

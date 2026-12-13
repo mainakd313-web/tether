@@ -75,6 +75,8 @@ public final class BandSession {
     /// The band asked for the weather: it opened its weather screen, added its current location or
     /// refreshed. Answer with `sendWeather`; the band defines no other reply.
     public var onWeatherRequest: ((WeatherCodec.Request) -> Void)?
+    /// The band's music screen asked for something or a button on it was used. Answer with `sendMedia`.
+    public var onMediaRequest: ((MediaCodec.Request) -> Void)?
     /// Draws an app's icon at the size the band asks for (52 or 112 px on the Fit3). Called when the band
     /// requests an icon. While it is nil, notifications don't offer one.
     public var iconProvider: ((_ app: ForwardedApp, _ size: Int) -> NotificationIcon?)?
@@ -217,6 +219,10 @@ public final class BandSession {
                 log("weather: the band asked for it (\(request == .current ? "opened" : "refresh"))")
                 onWeatherRequest?(request)
             }
+        case SapService.media:
+            if let request = MediaCodec.parse(message) {
+                onMediaRequest?(request)
+            }
         default:
             break
         }
@@ -342,6 +348,13 @@ public final class BandSession {
     public func sendWeather(_ report: WeatherReport) -> Bool {
         guard phase == .ready else { return false }
         return send(service: SapService.weather, message: WeatherCodec.packet(report))
+    }
+
+    /// Answers the band's music screen: one of MediaCodec's replies. False when the band isn't ready.
+    @discardableResult
+    public func sendMedia(_ message: [UInt8]) -> Bool {
+        guard phase == .ready else { return false }
+        return send(service: SapService.media, message: message)
     }
 
     /// Sets the band's clock, time zone and language from the phone.
@@ -535,11 +548,11 @@ public final class BandSession {
         }
     }
 
-    /// A message's bytes for the log. Notifications and calls carry message text, names and numbers, and
-    /// the forecast names the place, so only their first bytes and size are logged; their short
-    /// acknowledgements, states and requests in full.
+    /// A message's bytes for the log. Notifications and calls carry message text, names and numbers, the
+    /// forecast names the place and the music screen gets the song, so only their first bytes and size are
+    /// logged; their short acknowledgements, states and requests in full.
     static func preview(_ service: Int, _ m: [UInt8]) -> String {
-        let personal = [SapService.notifications, SapService.call, SapService.weather]
+        let personal = [SapService.notifications, SapService.call, SapService.weather, SapService.media]
         if personal.contains(service) && m.count > 12 {
             return Array(m.prefix(2)).hex + "… (\(m.count) bytes)"
         }
@@ -547,7 +560,12 @@ public final class BandSession {
     }
 
     static func label(_ service: Int, _ m: [UInt8]) -> String {
-        guard service == SapService.health, let text = HealthCodec.describe(m) else { return "" }
-        return "  [\(text)]"
+        let text: String?
+        switch service {
+        case SapService.health: text = HealthCodec.describe(m)
+        case SapService.media: text = MediaCodec.describe(m)
+        default: text = nil
+        }
+        return text.map { "  [\($0)]" } ?? ""
     }
 }

@@ -11,6 +11,7 @@ func runFeatureChecks() {
     faceChecks()
     weatherChecks()
     goalChecks()
+    mediaChecks()
 }
 
 // MARK: - Band settings (service 11)
@@ -525,4 +526,73 @@ private func goalChecks() {
     otherType[5] = 7
     check(GoalCodec.observations(badField).isEmpty && GoalCodec.observations(otherType).isEmpty,
           "malformed or other health data is not read as goals")
+}
+
+// MARK: - Music controller (service 9)
+
+private func mediaChecks() {
+    // Wire vectors from Fit3MediaCodecTest (yuriyurin/Fit3-App): Samsung's fixed replies carry a count.
+    check(MediaCodec.capability(maxVolume: 160, warningVolume: 106) == [0x54, 2, 1, 0xA0, 0, 0, 0, 2, 0x6A, 0, 0, 0] &&
+          MediaCodec.capability(maxVolume: 15, warningVolume: 10) == [0x54, 2, 1, 15, 0, 0, 0, 2, 10, 0, 0, 0],
+          "music: volume scale matches the stock reply")
+    check(MediaCodec.volumeInfo(80, headphones: true) == [0x55, 2, 1, 80, 0, 0, 0, 2, 2] &&
+          MediaCodec.volumeInfo(0, headphones: false) == [0x55, 2, 1, 0, 0, 0, 0, 2, 1], "music: volume reply")
+    check((0...2).allSatisfy { MediaCodec.screenEcho($0) == [0x57, 1, 1, UInt8($0)] }, "music: screen state echoed")
+    check(MediaCodec.player(appId: "") == [0xD8, 2, 1, 0, 2, 0], "music: no player")
+    let present = MediaCodec.player(appId: "com.spotify.music")
+    check(Array(present.prefix(6)) == [0xD8, 2, 1, 1, 2, 17] && present.count == 23, "music: a player is announced")
+
+    let now = MediaCodec.NowPlaying(appId: "com.apple.Music", title: "Song", artist: "Singer", durationMs: 90_000,
+                                    positionMs: 1_500, playback: .playing)
+    let meta = MediaCodec.metadata(now)
+    check(Array(meta.prefix(11)) == [0xD1, 5, 1, 0x90, 0x5F, 0x01, 0, 0, 0, 0, 0] &&
+          Array(meta[11..<17]) == [2, 4] + Array("Song".utf8) && Array(meta[17..<25]) == [3, 6] + Array("Singer".utf8) &&
+          Array(meta[25..<27]) == [4, 0] && Array(meta[27...]) == [5, 15] + Array("com.apple.Music".utf8),
+          "music: track metadata, with no artwork")
+    let state = MediaCodec.playbackState(now)
+    check(Array(state.prefix(4)) == [0xD2, 4, 1, 3] && Array(state[4..<13]) == [2, 0xDC, 0x05, 0, 0, 0, 0, 0, 0] &&
+          Array(state[13..<22]) == [4] + [UInt8](repeating: 0xFF, count: 8) && state[22] == 3 && state[23] == 15,
+          "music: playback state, position and no queue item")
+    check(MediaCodec.playbackState(.nothing)[3] == 1, "music: nothing playing reads as stopped")
+    let info = MediaCodec.appInfo(appId: "com.apple.Music", title: "Music")
+    check(Array(info.prefix(4)) == [0xD6, 3, 1, 15] && Array(info.suffix(9)) == [2, 5] + Array("Music".utf8) + [3, 0],
+          "music: player name, with no icon")
+    let queue = MediaCodec.emptyQueue(appId: "a.b", title: "Q")
+    check(queue == [0xD9, 4, 1, 3] + Array("a.b".utf8) + [2, 1] + Array("Q".utf8) + [3, 0, 0, 0, 0, 4, 0], "music: empty queue")
+
+    // Long text is cut at a whole character, never inside one.
+    let long = MediaCodec.NowPlaying(appId: "x", title: String(repeating: "é", count: 80), artist: "", durationMs: 0,
+                                     positionMs: 0, playback: .paused)
+    let cut = MediaCodec.metadata(long)
+    check(cut[11] == 2 && cut[12] == 100 && String(decoding: cut[13..<113], as: UTF8.self) == String(repeating: "é", count: 50),
+          "music: a long title is cut to 100 bytes at a whole character")
+
+    // The band's requests.
+    check(MediaCodec.parse([1, 1, 2]) == .screen(2) && MediaCodec.parse([1, 1, 0]) == .screen(0) &&
+          MediaCodec.parse([1]) == .screen(1), "music: screen states, and a bare request reads as open")
+    check(MediaCodec.parse([2]) == .metadata && MediaCodec.parse([3]) == .playbackState &&
+          MediaCodec.parse([5]) == .capability && MediaCodec.parse([6]) == .volumeInfo && MediaCodec.parse([16]) == .skipToItem,
+          "music: plain requests")
+    check(MediaCodec.parse([4, 1, 2, 2, 2]) == .remote(.playPause, pressed: true) &&
+          MediaCodec.parse([4, 1, 4, 2, 1]) == .remote(.next, pressed: false) &&
+          MediaCodec.parse([4, 1, 3]) == .remote(.previous, pressed: true) &&
+          MediaCodec.parse([0x84, 2, 1, 1, 2, 2]) == .remote(.stop, pressed: true),
+          "music: buttons, pressed and released, fixed and variable format")
+    check(MediaCodec.parse([4, 2, 2]) == nil && MediaCodec.parse([4, 1, 9, 2, 2]) == nil, "music: a button with no known action is ignored")
+    check(MediaCodec.parse([7, 1, 1, 2, 7]) == .volume(.set, value: 7) && MediaCodec.parse([7, 1, 2]) == .volume(.up, value: nil) &&
+          MediaCodec.parse([7, 1, 2, 2, 1, 0, 0, 0]) == .volume(.up, value: 1) &&
+          MediaCodec.parse([7, 1, 1, 2, 80, 0, 0, 0]) == .volume(.set, value: 80) &&
+          MediaCodec.parse([7, 1, 3]) == .volume(.down, value: nil), "music: volume commands (Fit3-App's vectors)")
+    check(MediaCodec.parse([7, 1, 9]) == nil && MediaCodec.parse([7, 2, 1]) == nil && MediaCodec.parse([7]) == nil,
+          "music: a malformed volume command is ignored")
+    let app = Array("org.example.player".utf8)
+    check(MediaCodec.parse([9, 1, UInt8(app.count)] + app) == .queue(appId: "org.example.player") &&
+          MediaCodec.parse([0x89, 1, 1, UInt8(app.count)] + app) == .queue(appId: "org.example.player") &&
+          MediaCodec.parse([0x89, 1, 1, 50]) == .queue(appId: "") &&
+          MediaCodec.parse([8, 1, 3] + Array("a.b".utf8)) == .appInfo(appId: "a.b"), "music: queue and player-name requests")
+    check(MediaCodec.parse([0x57, 1, 1, 1]) == nil && MediaCodec.parse([0x11]) == nil && MediaCodec.parse([]) == nil &&
+          MediaCodec.parse([30]) == nil, "music: replies and unknown ids aren't requests")
+    check(MediaCodec.describe([4, 1, 2, 2, 2]) == "playPause pressed" && MediaCodec.describe(meta) == "track" &&
+          MediaCodec.describe(present) == "player" && MediaCodec.describe(MediaCodec.player(appId: "")) == "no player",
+          "music: log labels")
 }

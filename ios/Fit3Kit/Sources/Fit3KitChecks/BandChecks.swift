@@ -737,4 +737,32 @@ func runBandChecks() {
               "the forecast goes out on the weather service as one message")
         check(!wire.logs.contains { $0.contains(Array("Testville".utf8).hex) }, "the place's name isn't written to the log")
     }
+
+    // MARK: Session: music (service 9)
+
+    do {
+        let (session, clock, wire) = makeSession()
+        var requests: [MediaCodec.Request] = []
+        session.onMediaRequest = { requests.append($0) }
+        let now = MediaCodec.NowPlaying(appId: "com.apple.Music", title: "Secret Song Name", artist: "Someone",
+                                        durationMs: 200_000, positionMs: 0, playback: .playing)
+        check(!session.sendMedia(MediaCodec.metadata(now)), "no music replies before the band is ready")
+        bringUp(session, clock)
+        clock.advance(3)
+        fromBand(session, SapService.media, [1, 1, 1])
+        fromBand(session, SapService.media, [4, 1, 2, 2, 2])
+        fromBand(session, SapService.media, [4, 1, 2, 2, 1])
+        fromBand(session, SapService.media, [7, 1, 2])
+        fromBand(session, SapService.media, [0x57, 1, 1, 1])
+        check(requests == [.screen(1), .remote(.playPause, pressed: true), .remote(.playPause, pressed: false),
+                           .volume(.up, value: nil)], "the band's music requests reach the app, replies don't")
+        let start = wire.frames.count
+        check(session.sendMedia(MediaCodec.metadata(now)), "music replies go out once the band is ready")
+        let out = sent(wire, from: start)
+        check(out.count == 1 && out.first?.service == SapService.media && out.first?.message == MediaCodec.metadata(now),
+              "the track goes out on the music service as one message")
+        check(!wire.logs.contains { $0.contains(Array("Secret".utf8).hex) }, "the song's title isn't written to the log")
+        check(wire.logs.contains { $0.contains("[playPause pressed]") } && wire.logs.contains { $0.contains("[track]") },
+              "music messages are labelled in the log")
+    }
 }
