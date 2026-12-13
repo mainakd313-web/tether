@@ -40,35 +40,45 @@ enum ShortcutGuide {
         }
     }
 
-    // The trigger comes first: until a shortcut has its Notifications or Message trigger, Shortcuts doesn't know
-    // what Shortcut Input holds, so tapping it offers no Body, Title, Content or Sender (an owner hit this).
+    // Matches what iOS 27 showed on the owner's iPhone (2026-12-13): the trigger comes first, or Shortcut Input
+    // has no parts; its panel opens on Type: Text, which has to become Notification before Body and Title show;
+    // the trigger takes more apps with +; an empty filter switches the automation off. Text in ** shows bold.
     var steps: [ShortcutStep] {
         switch self {
         case .notifications:
             return [
-                ShortcutStep(number: 1, text: "Tap Open Shortcuts. A new, empty shortcut opens.", extra: .openShortcuts),
-                ShortcutStep(number: 2, text: "Tap its name at the top, choose Rename and type Band notifications.",
+                ShortcutStep(number: 1, text: "Tap **Open Shortcuts** below. Shortcuts opens with a new, empty shortcut.",
+                             extra: .openShortcuts),
+                ShortcutStep(number: 2, text: "Name it: tap **New Shortcut** at the top of the screen, choose **Rename**, type **Band notifications** and tap **Done** on the keyboard. **Copy name** below copies the name, so you can paste it instead.",
                              extra: .copyName),
-                ShortcutStep(number: 3, text: "First say what starts it: tap Edit, then Automation, and choose Notifications (it may say When I receive a notification). Tap App, choose WhatsApp, then tap Done. Without this, Shortcut Input has no Body to choose in step 5."),
-                ShortcutStep(number: 4, text: "Tap the search bar at the bottom, type Galaxy Fit3 and tap Send to Galaxy Fit3. It reads Show Message from From on Galaxy Fit3."),
-                ShortcutStep(number: 5, text: "Tap the light-blue word Message. In the strip above the keyboard, tap Shortcut Input (swipe the strip if it's hidden, or tap Select Variable, then Shortcut Input). Then tap the blue Shortcut Input bubble and choose Body. If the list has no Body, choose Message."),
-                ShortcutStep(number: 6, text: "Tap From and add Shortcut Input the same way, but choose Title: the person's or group's name. Then tap the small arrow at the right of the action, tap the word next to App and choose Any app."),
-                ShortcutStep(number: 7, text: "Tap Edit, then the Info button. Tap Privacy and turn on Allow Running When Locked, so it runs by itself without asking."),
-                ShortcutStep(number: 8, text: "Add the other apps: for each one, tap Edit, then Automation, choose Notifications and pick the app. Add Tether too: the test uses it.",
+                ShortcutStep(number: 3, text: "Add the trigger before anything else, so Shortcuts knows the shortcut runs on notifications. Tap the **Search** bar at the bottom, type **notification** and tap **When I receive a notification**. A box with that sentence appears at the top. Not in the list? Tap **Edit**, then **Automation**, and choose **Notifications**."),
+                ShortcutStep(number: 4, text: "Pick the apps: in that box, tap the light-blue word **App** and choose **WhatsApp**. Tap the **+** after it to add the next app, and repeat for each app you want. WhatsApp Business is called **WA Business** in that list. Add **Tether** too: **Send a test** uses it.",
                              extra: .apps),
-                ShortcutStep(number: 9, text: "Tap Done, come back here and tap Send a test. If iOS asks whether the shortcut may use Tether, tap Always Allow."),
+                ShortcutStep(number: 5, text: "Leave **Add Filter** alone. An empty filter switches the shortcut off: the box gets a dashed outline and says **Configure \"Title\" to enable this automation**. If you see that, tap the **⊖** at the right end of the filter row to remove it."),
+                ShortcutStep(number: 6, text: "Tap the round arrow **›** at the end of the **When I receive a notification** line. If **Confirm Before Run** is on, turn it off, so the shortcut runs by itself instead of asking each time."),
+                ShortcutStep(number: 7, text: "Add Tether's action: tap the **Search** bar at the bottom, type **Galaxy Fit3** and tap **Send to Galaxy Fit3**. A box appears under the trigger that reads **Show Message from From on Galaxy Fit3**."),
+                ShortcutStep(number: 8, text: "Tap the light-blue word **Message** in that box. A strip of buttons appears above the keyboard: tap **Shortcut Input** in it (swipe the strip left if you can't see it). A blue **Shortcut Input** bubble now stands where Message was. Shortcuts also adds a box at the top, **Receive … from Nowhere**: leave it as it is."),
+                ShortcutStep(number: 9, text: "Tap the blue **Shortcut Input** bubble. A panel opens that says **Type: Text**. Tap **Type** and choose **Notification**. The list under **Get** changes: tap **Body**, then swipe the panel down. The box now reads **Show Body from From**."),
+                ShortcutStep(number: 10, text: "Tap the light-blue word **From**, then **Shortcut Input** in the strip above the keyboard. Tap the new bubble, set **Type** to **Notification** and tap **Title**: for WhatsApp, that's the person's or group's name. The box now reads **Show Body from Title on Galaxy Fit3**."),
+                ShortcutStep(number: 11, text: "Tap the round arrow **›** at the end of the **Show Body from Title on Galaxy Fit3** box. Tap the word next to **App** (it says Messages) and choose **Any app**."),
+                ShortcutStep(number: 12, text: "Tap **ⓘ** in the bar at the bottom of the screen, then **Privacy**, and turn on **Allow Running When Locked**. Tap **Done**. This lets the shortcut run while the iPhone is locked."),
+                ShortcutStep(number: 13, text: "Check it: the **When I receive a notification** box lists your apps and has no dashed outline, and the last box reads **Show Body from Title on Galaxy Fit3**. Then tap the back arrow at the top left to save the shortcut."),
+                ShortcutStep(number: 14, text: "Come back here and tap **Send a test**. If iOS asks whether Band notifications may use Tether, tap **Always Allow**. The test appears on your band within a few seconds."),
             ]
         case .texts:
             return [
-                ShortcutStep(number: 1, text: "Tap Open Shortcuts. A new, empty shortcut opens.", extra: .openShortcuts),
-                ShortcutStep(number: 2, text: "Tap its name at the top, choose Rename and type Band texts.",
+                ShortcutStep(number: 1, text: "Tap **Open Shortcuts** below. Shortcuts opens with a new, empty shortcut.",
+                             extra: .openShortcuts),
+                ShortcutStep(number: 2, text: "Name it: tap **New Shortcut** at the top of the screen, choose **Rename**, type **Band texts** and tap **Done** on the keyboard. **Copy name** below copies the name, so you can paste it instead.",
                              extra: .copyName),
-                ShortcutStep(number: 3, text: "First say what starts it: tap Edit, then Automation, and choose Message. Leave Sender empty, so messages from anyone count. If Shortcuts needs something filled in, set Message Contains to a single space. Texts of one word are then skipped."),
-                ShortcutStep(number: 4, text: "Tap the search bar at the bottom, type Galaxy Fit3 and tap Send to Galaxy Fit3. It reads Show Message from From on Galaxy Fit3."),
-                ShortcutStep(number: 5, text: "Tap the light-blue word Message. In the strip above the keyboard, tap Shortcut Input (swipe the strip if it's hidden, or tap Select Variable, then Shortcut Input). Then tap the blue Shortcut Input bubble and choose Content."),
-                ShortcutStep(number: 6, text: "Tap From and add Shortcut Input the same way, but choose Sender. Leave App on Messages."),
-                ShortcutStep(number: 7, text: "Tap Edit, then the Info button. Tap Privacy and turn on Allow Running When Locked, so it runs by itself without asking."),
-                ShortcutStep(number: 8, text: "Tap Done. Send yourself a text to try it. If iOS asks whether the shortcut may use Tether, tap Always Allow."),
+                ShortcutStep(number: 3, text: "Add the trigger before anything else. Tap the **Search** bar at the bottom, type **message** and tap the **Message** trigger (**When I get a message**). Not in the list? Tap **Edit**, then **Automation**, and choose **Message**."),
+                ShortcutStep(number: 4, text: "Leave the sender empty, so texts from anyone count, and leave **Add Filter** alone. If Shortcuts insists on something, set **Message Contains** to a single space: texts of one word are then skipped."),
+                ShortcutStep(number: 5, text: "Tap the round arrow **›** at the end of the trigger's line. If **Confirm Before Run** is on, turn it off, so the shortcut runs by itself instead of asking each time."),
+                ShortcutStep(number: 6, text: "Add Tether's action: tap the **Search** bar at the bottom, type **Galaxy Fit3** and tap **Send to Galaxy Fit3**. A box appears that reads **Show Message from From on Galaxy Fit3**."),
+                ShortcutStep(number: 7, text: "Tap the light-blue word **Message**, then **Shortcut Input** in the strip above the keyboard (swipe the strip left if you can't see it). Tap the blue bubble, set **Type** to **Message** and tap **Content**, the text of the message. Shortcuts also adds a **Receive … from Nowhere** box at the top: leave it as it is."),
+                ShortcutStep(number: 8, text: "Tap the light-blue word **From**, then **Shortcut Input**. Tap the new bubble, set **Type** to **Message** and tap **Sender**. Leave **App** on Messages."),
+                ShortcutStep(number: 9, text: "Tap **ⓘ** in the bar at the bottom of the screen, then **Privacy**, and turn on **Allow Running When Locked**. Tap **Done**."),
+                ShortcutStep(number: 10, text: "Tap the back arrow at the top left to save it, then send yourself a text to try it. If iOS asks whether Band texts may use Tether, tap **Always Allow**."),
             ]
         }
     }
@@ -173,7 +183,7 @@ struct ShortcutStepCard<Extra: View>: View {
     }
 
     var body: some View {
-        let spoken = "Step \(number). \(text)"
+        let spoken = "Step \(number). \(text.replacingOccurrences(of: "**", with: ""))"
         HStack(alignment: .top, spacing: 14) {
             Text("\(number)")
                 .font(.subheadline.weight(.bold))
@@ -183,7 +193,7 @@ struct ShortcutStepCard<Extra: View>: View {
                 .background(Palette.accent.opacity(0.22), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
-                Text(text)
+                Text(Self.styled(text))
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(spoken)
@@ -194,6 +204,14 @@ struct ShortcutStepCard<Extra: View>: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { CardBackground(tint: nil) }
+    }
+}
+
+extension ShortcutStepCard {
+    /// The step's words with **bold** for the names of buttons, read as inline Markdown only.
+    static func styled(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }
 
@@ -292,7 +310,7 @@ struct NotificationAppName: Identifiable {
 struct NotificationAppChips: View {
     private static let apps = [
         NotificationAppName(name: "WhatsApp", color: Palette.steps),
-        NotificationAppName(name: "WhatsApp Business", color: Palette.active),
+        NotificationAppName(name: "WA Business", color: Palette.active),
         NotificationAppName(name: "Instagram", color: Palette.heart),
         NotificationAppName(name: "Gmail", color: Palette.calories),
         NotificationAppName(name: "Mail", color: Palette.oxygen),

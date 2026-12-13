@@ -347,7 +347,8 @@ public enum HealthCodec {
         return nil
     }
 
-    /// Field widths: > 0 fixed, -1 a blob with a 4-byte length, 0 unknown (reject the record).
+    /// Field widths: > 0 fixed, -1 a blob with a 4-byte length, 0 unknown (the record's later fields
+    /// can't be found).
     static func fieldWidth(_ type: Int, _ fid: UInt8) -> Int {
         switch fid {
         case 1, 2, 3, 5, 151, 153: return 4
@@ -410,10 +411,16 @@ public enum HealthCodec {
         return vitalRecords(m, type: type, from: 6)?.records
     }
 
-    /// The records of one vital param that starts at `offset`, and where the param ends.
-    static func vitalRecords(_ m: [UInt8], type: Int, from offset: Int) -> (records: [VitalRecord], end: Int)? {
+    /// The records of one vital param that starts at `offset`, where the param ends, and the fields that
+    /// cut a record short. Every record carries its length, so a field Tether doesn't know (or one that
+    /// runs past its record) only ends that record: the fields before it are kept and the next record is
+    /// read as usual. One such field used to make the whole batch unreadable; it then stayed on the band,
+    /// which sent it again and again and held back everything after it, a new night's sleep included.
+    static func vitalRecords(_ m: [UInt8], type: Int, from offset: Int)
+        -> (records: [VitalRecord], end: Int, unknown: [UInt8])? {
         var off = offset
         var out: [VitalRecord] = []
+        var unknown: [UInt8] = []
         for _ in 0..<maxRecords {
             guard off + 5 <= m.count else { return nil }
             let more = m[off]
@@ -426,20 +433,24 @@ public enum HealthCodec {
             var minuteBlob: Range<Int>?
             var p = off
             let end = off + length
-            while p < end {
+            fieldLoop: while p < end {
                 let fid = m[p]
                 p += 1
                 let width = fieldWidth(type, fid)
-                if width == 0 { return nil }
                 if width < 0 {
-                    guard p + 4 <= end else { return nil }
-                    let blob = i32(m, p)
+                    let blob = p + 4 <= end ? i32(m, p) : -1
+                    guard blob >= 0, blob <= 65_536, p + 4 + blob <= end else {
+                        unknown.append(fid)
+                        break fieldLoop
+                    }
                     p += 4
-                    guard blob >= 0, blob <= 65_536, p + blob <= end else { return nil }
                     if type == DataType.heartRate && fid == 36 { minuteBlob = p..<(p + blob) }
                     p += blob
                 } else {
-                    guard p + width <= end else { return nil }
+                    guard width > 0, p + width <= end else {
+                        unknown.append(fid)
+                        break fieldLoop
+                    }
                     fields[fid] = Array(m[p..<(p + width)])
                     p += width
                 }
@@ -462,7 +473,7 @@ public enum HealthCodec {
                 uuid: fields[117].map { $0.hex },
                 minutes: minutes))
             off = end
-            if more == 0 { return (out, off) }
+            if more == 0 { return (out, off, unknown) }
         }
         return nil
     }
@@ -659,6 +670,13 @@ public enum HealthCodec {
         public var sleepDetails: [SleepDetailInfo] = []
         /// True when the message had a type 139 param, read or not: the whole message is kept as it came.
         public var hasSleepDetail = false
+        /// Fields that cut a heart rate, sleep, stress or blood oxygen record short, for the log.
+        public var unknownFields: [UnknownField] = []
+
+        public struct UnknownField: Equatable {
+            public let type: Int
+            public let field: Int
+        }
 
         public init() {}
     }
@@ -683,7 +701,11 @@ public enum HealthCodec {
             case DataType.steps:
                 if let r = stepRecords(m, from: off) { out.steps += r.records; end = r.end }
             case DataType.heartRate, DataType.sleep, DataType.stress, DataType.spo2:
-                if let r = vitalRecords(m, type: type, from: off) { out.vitals += r.records; end = r.end }
+                if let r = vitalRecords(m, type: type, from: off) {
+                    out.vitals += r.records
+                    out.unknownFields += r.unknown.map { SyncData.UnknownField(type: type, field: Int($0)) }
+                    end = r.end
+                }
             case DataType.sleepStage:
                 if let r = stageRecords(m, from: off) { out.stages += r.records; end = r.end }
             case DataType.sleepDetail:

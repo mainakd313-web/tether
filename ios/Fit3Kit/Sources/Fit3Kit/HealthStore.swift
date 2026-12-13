@@ -205,10 +205,21 @@ public final class HealthStore {
     static let keepDetailNights = 30      // raw sleep sensor data, about 20 KB a night
     /// A night shorter than this that ends in the daytime counts as a nap.
     static let napMaxMs: Int64 = 3 * 3_600_000
+    /// Batches Tether couldn't read, kept as they came: the newest this many, in this many bytes of
+    /// base64 (the newest one is always kept).
+    static let keepUnreadBatches = 20
+    static let keepUnreadBytes = 4 * 1024 * 1024
 
     /// A night's raw sleep sensor data (type 139), base64, kept in its own file.
     struct DetailEntry: Codable, Equatable {
         var sleepId: String?
+        var at: Int64
+        var data: String
+    }
+
+    /// A batch Tether couldn't read, base64, kept in its own file so a later Tether can read it.
+    struct UnreadEntry: Codable, Equatable {
+        var type: Int
         var at: Int64
         var data: String
     }
@@ -229,9 +240,15 @@ public final class HealthStore {
     private var dirty = false
     /// Sleep detail when there is no file (previews and checks).
     private var memoryDetails: [String: DetailEntry] = [:]
+    /// Unread batches when there is no file (previews and checks).
+    private var memoryUnread: [UnreadEntry] = []
+    /// The kept unread batches were read again this launch.
+    private var rereadDone = false
     private var summaryCache: (changes: Int, zone: String, value: [String: DaySummary])?
     /// Where sleep detail goes: next to the main file.
     var detailURL: URL? { fileURL?.deletingLastPathComponent().appendingPathComponent("sleepdetail.json") }
+    /// Where unread batches go: next to the main file.
+    var unreadURL: URL? { fileURL?.deletingLastPathComponent().appendingPathComponent("unread.json") }
 
     public init(fileURL: URL?, timeZone: TimeZone? = nil) {
         self.fileURL = fileURL
@@ -867,6 +884,110 @@ public final class HealthStore {
     /// One kept night's raw data, by the uuid of its record, for the checks and for export.
     public func sleepDetail(_ uuid: String) -> [UInt8]? {
         sleepDetailEntries()[uuid].flatMap { Data(base64Encoded: $0.data) }.map { [UInt8]($0) }
+    }
+
+    // MARK: Batches Tether couldn't read
+
+    /// Keeps a batch Tether couldn't read exactly as the band sent it, in its own file. Then it can be
+    /// confirmed, so the band moves on to newer data, without being lost: `rereadUnread` tries each one
+    /// again. False if it couldn't be stored, in which case the batch must not be confirmed.
+    @discardableResult
+    public func addUnreadBatch(_ payload: [UInt8], type: Int, now: Date) -> Bool {
+        guard !loadFailed, var all = loadUnread() else { return false }
+        let encoded = Data(payload).base64EncodedString()
+        if all.contains(where: { $0.data == encoded }) { return true }
+        all.append(UnreadEntry(type: type, at: Self.ms(now), data: encoded))
+        return storeUnread(all)
+    }
+
+    /// How many batches Tether couldn't read are kept.
+    public var unreadBatchCount: Int {
+        guard let url = unreadURL else { return memoryUnread.count }
+        if case .loaded(let entries) = Self.read([UnreadEntry].self, at: url) { return entries.count }
+        return 0
+    }
+
+    /// Reads the kept batches again and adds the ones this version of Tether can read; those leave the
+    /// file once the health data is saved. Returns how many were read. Once per launch is enough: only a
+    /// newer Tether reads more, and it starts afresh.
+    @discardableResult
+    public func rereadUnread(now: Date) -> Int {
+        guard !rereadDone, !loadFailed, let all = loadUnread() else { return 0 }
+        guard !all.isEmpty else {
+            rereadDone = true
+            return 0
+        }
+        var left: [UnreadEntry] = []
+        var read = 0
+        for entry in all {
+            guard let raw = Data(base64Encoded: entry.data).map({ [UInt8]($0) }) else { continue }
+            let batch = HealthCodec.parseSyncData(raw)
+            guard let first = batch.params.first, first.read else {
+                left.append(entry)
+                continue
+            }
+            if !batch.steps.isEmpty { addStepBins(batch.steps, now: now) }
+            if !batch.floors.isEmpty { addFloors(batch.floors, now: now) }
+            if !batch.vitals.isEmpty { addVitals(batch.vitals, now: now) }
+            if !batch.stages.isEmpty { addSleepStages(batch.stages, now: now) }
+            if batch.hasSleepDetail && !addSleepDetail(raw, info: batch.sleepDetails.first, now: now) {
+                left.append(entry)
+                continue
+            }
+            read += 1
+        }
+        guard left.count != all.count else {
+            rereadDone = true
+            return 0
+        }
+        // The data first, then drop the copies: a failed save keeps them for next time.
+        guard save(), storeUnread(left) else { return 0 }
+        rereadDone = true
+        return read
+    }
+
+    /// The kept unread batches, oldest first, or nil when their file exists but can't be read (it is
+    /// never overwritten then).
+    private func loadUnread() -> [UnreadEntry]? {
+        guard let url = unreadURL else { return memoryUnread }
+        switch Self.read([UnreadEntry].self, at: url) {
+        case .loaded(let entries): return entries
+        case .missing: return []
+        case .unreadable(let why):
+            lastError = why
+            return nil
+        case .corrupt:
+            Self.moveAside(url)
+            return []
+        }
+    }
+
+    /// Writes the newest entries that fit the limits; the newest one is always kept.
+    private func storeUnread(_ entries: [UnreadEntry]) -> Bool {
+        var kept: [UnreadEntry] = []
+        var bytes = 0
+        for entry in entries.reversed() {
+            let size = entry.data.utf8.count
+            if !kept.isEmpty && (kept.count >= Self.keepUnreadBatches || bytes + size > Self.keepUnreadBytes) { break }
+            kept.append(entry)
+            bytes += size
+        }
+        kept.reverse()
+        guard let url = unreadURL else {
+            memoryUnread = kept
+            return true
+        }
+        do {
+            if kept.isEmpty {
+                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            } else {
+                try Self.write(try JSONEncoder().encode(kept), to: url)
+            }
+            return true
+        } catch {
+            lastError = Self.describe(error)
+            return false
+        }
     }
 
     @discardableResult

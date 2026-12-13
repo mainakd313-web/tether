@@ -53,7 +53,10 @@ public final class HealthSync {
     private var pendingAt = Date.distantPast
     private var lastActivity = Date.distantPast
     private var requested = false
+    /// Batches this sync couldn't read or keep a copy of: they stay on the band.
     private var unread = 0
+    /// Batches this sync couldn't read, kept as they came and confirmed.
+    private var keptUnread = 0
     /// Nights of sleep detail this sync couldn't store: they stay on the band, so the sync didn't keep everything.
     private var unstored = 0
     /// A batch couldn't be saved on this link: later ones stay on the band without starting a sync each,
@@ -124,6 +127,11 @@ public final class HealthSync {
             later(0) { me in me.finish(.storeFailed, Self.storeFailedText(me.store)) }
             return
         }
+        let reread = store.rereadUnread(now: clock())
+        if reread > 0 {
+            log("read \(reread) kept batch(es) that an earlier Tether couldn't read")
+            onChange?()
+        }
         begin("Asking the band for your data…")
         requested = false
         if capable {
@@ -137,6 +145,7 @@ public final class HealthSync {
     var summary: String {
         "saved \(saved.steps) step minutes, \(saved.readings) readings, \(saved.floors) floor records, " +
             "\(saved.stages) sleep stages, \(saved.details) nights of sleep detail" +
+            (keptUnread > 0 ? "; \(keptUnread) batch(es) Tether couldn't read kept as they came" : "") +
             (unread > 0 ? "; \(unread) batch(es) left on the band unread" : "")
     }
 
@@ -197,8 +206,9 @@ public final class HealthSync {
     // MARK: Internals
 
     /// Stores one SYNC_DATA batch and saves it. True when the batch may be confirmed to the band;
-    /// false leaves it there: the batch couldn't be saved, or (as before) its first kind of data is
-    /// one Tether keeps but couldn't read.
+    /// false leaves it there because it couldn't be saved. A batch Tether couldn't read is kept as it
+    /// came and confirmed: left on the band, it would come again and again and hold back everything
+    /// after it, a new night's sleep included.
     private func keep(_ payload: [UInt8]) -> Bool {
         let now = clock()
         let batch = HealthCodec.parseSyncData(payload)
@@ -234,12 +244,27 @@ public final class HealthSync {
         logBatch(batch, payload: payload, detailKept: detailKept)
 
         var confirm = true
-        if let first = batch.params.first, let name = HealthCodec.DataType.name(first.type),
-           !first.read && !(first.type == HealthCodec.DataType.sleepDetail && detailKept) {
-            // A kind of data we store but could not read: leave it on the band instead of losing it.
-            unread += 1
-            confirm = false
-            log("could not read a \(name) batch (\(payload.count) bytes); not confirmed, so the band keeps it")
+        // A kind of data Tether keeps, in a part it couldn't read: keep a copy of the whole batch as it came,
+        // for a later Tether to read (`rereadUnread`), so confirming it loses nothing.
+        let missed = batch.params.first { param in
+            !param.read && HealthCodec.DataType.name(param.type) != nil &&
+                !(param.type == HealthCodec.DataType.sleepDetail && detailKept)
+        }
+        if let missed, let name = HealthCodec.DataType.name(missed.type) {
+            let firstPart = missed == batch.params.first
+            if store.addUnreadBatch(payload, type: missed.type, now: now) {
+                keptUnread += 1
+                log("could not read a \(name) " + (firstPart ? "batch" : "part of a batch") +
+                    " (\(payload.count) bytes); kept a copy as it came" + (firstPart ? " and confirmed it, so the band moves on" : ""))
+            } else if firstPart {
+                // No copy and nothing read: confirmed, it would be gone. The band keeps it until a copy can be kept.
+                unread += 1
+                confirm = false
+                log("could not read a \(name) batch (\(payload.count) bytes) or keep a copy (\(store.lastError ?? "no detail")); " +
+                    "not confirmed, so the band keeps it")
+            } else {
+                log("could not read a \(name) part of a batch or keep a copy (\(store.lastError ?? "no detail")); the rest of it was skipped")
+            }
         }
         if confirm && batch.hasSleepDetail && !detailKept {
             // The band sends a night's sleep detail once and drops it when confirmed: no file, no confirmation.
@@ -276,7 +301,16 @@ public final class HealthSync {
             let night = batch.sleepDetails.first?.sleepId.map { ", night " + String($0.prefix(12)) } ?? ""
             log("kept a night's sleep detail (\(payload.count) bytes\(night))")
         }
-        for param in batch.params.dropFirst() where !param.read {
+        var cut: [Int: [Int]] = [:]
+        for u in batch.unknownFields { cut[u.type, default: []].append(u.field) }
+        for type in cut.keys.sorted() {
+            let fields = cut[type] ?? []
+            let ids = Set(fields).sorted().map(String.init).joined(separator: ", ")
+            log("\(fields.count) \(HealthCodec.DataType.label(type)) record(s) had a field Tether can't read " +
+                "(field \(ids)); kept what came before it")
+        }
+        // Kinds Tether keeps are logged with their copy in `keep`; the walk stops at the first unread part.
+        for param in batch.params.dropFirst() where !param.read && HealthCodec.DataType.name(param.type) == nil {
             log("could not read a \(HealthCodec.DataType.label(param.type)) part of a batch; the rest of it was skipped")
         }
         if let first = batch.params.first, !first.read, HealthCodec.DataType.name(first.type) == nil {
@@ -290,6 +324,7 @@ public final class HealthSync {
             syncing = true
             saved = Saved()
             unread = 0
+            keptUnread = 0
             unstored = 0
         }
         onStatus?(text, true)
@@ -385,6 +420,8 @@ public final class HealthSync {
             let text: String
             if me.unread > 0 {
                 text = "Some data couldn't be read. It stays on the band."
+            } else if me.keptUnread > 0 {
+                text = "Up to date. Tether kept some data it can't show yet."
             } else if me.saved.total > 0 {
                 text = "Up to date."
             } else {

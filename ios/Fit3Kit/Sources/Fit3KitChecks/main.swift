@@ -271,7 +271,36 @@ do { // vitals
     var badPkt = vital(112, [[1] + bandSeconds(now), [169, 98]])
     badPkt[7] = 0x7f
     check(HealthCodec.parseVitals(badPkt) == nil, "malformed length rejected")
-    check(HealthCodec.parseVitals(vital(10, [[1] + bandSeconds(now), [99, 1]])) == nil, "unknown field rejected")
+    // A field Tether doesn't know ends its record: the fields before it count, and so do the next records.
+    let cutHeart = HealthCodec.parseVitals(vital(10, [[1] + bandSeconds(now - 60_000), [32, 75], [99, 1], [33, 60]]))
+    check(cutHeart?.count == 1 && cutHeart?.first?.value == 75 && cutHeart?.first?.min == nil,
+          "unknown field ends its record; the fields before it are kept")
+    func vitals(_ type: UInt8, _ records: [[[UInt8]]]) -> [UInt8] {
+        var out: [UInt8] = [0x82, 3, 0xe0, 1, 0, type]
+        for (i, fields) in records.enumerated() {
+            let rec = fields.flatMap { $0 }
+            out.append(i == records.count - 1 ? 0 : 1)
+            out += le4(rec.count)
+            out += rec
+        }
+        return out + [5, 0]
+    }
+    let nightEnd = now - 3_600_000
+    let nightUuid = [UInt8](repeating: 0x31, count: 16)
+    let twoNights = vitals(16, [
+        [[117] + nightUuid, [1] + bandSeconds(nightEnd - 7 * 3_600_000), [2] + bandSeconds(nightEnd), [84, 9, 9, 9], [80] + le4(1)],
+        [[1] + bandSeconds(nightEnd - 30 * 3_600_000), [2] + bandSeconds(nightEnd - 24 * 3_600_000), [83, 77]],
+    ])
+    let nights = HealthCodec.parseVitals(twoNights) ?? []
+    check(nights.count == 2 && nights.first?.end == nightEnd && nights.first?.uuid == nightUuid.hex && nights.last?.score == 77,
+          "a sleep record with an unknown field keeps its times, and the next record is read")
+    let cutSync = HealthCodec.parseSyncData(twoNights)
+    check(cutSync.params.count == 1 && cutSync.params.first?.type == 16 && cutSync.params.first?.read == true &&
+          cutSync.unknownFields.map { "\($0.type):\($0.field)" } == ["16:84"],
+          "the batch counts as read and the unknown field is reported")
+    let overrun = vitals(19, [[[1] + bandSeconds(now), [96, 42], [98] + le4(500), [102, 20]]])
+    check(HealthCodec.parseVitals(overrun)?.first?.value == 42 && HealthCodec.parseSyncData(overrun).unknownFields.count == 1,
+          "a blob that runs past its record ends the record too")
     let s0 = ms("2026-10-02T23:00:00Z"), s1 = ms("2026-10-03T07:00:00Z")
     var stagePkt: [UInt8] = [0x82, 3, 0xe0, 1, 0, 17, 0]
     stagePkt += [1]; stagePkt += bandSeconds(s0)
@@ -421,12 +450,44 @@ do { // a band that pushes a long backlog, like the real one: 3F chunks, a pause
     check(!sync.syncing && status == "Up to date.", "sync finishes: \(status)")
     check(store.lastSync != nil, "last sync time saved")
 
-    // A batch of a kind Tether stores but can't read stays on the band; other kinds are confirmed.
+    // A batch of a kind Tether keeps but can't read is kept as it came and confirmed: left on the band, it
+    // would come again and again and hold back everything after it. Unknown kinds are confirmed too.
     sent.removeAll()
-    sync.handle([0x82, 3, 0xe0, 0x05, 0x00, 10, 0, 0xff, 0xff, 0xff, 0x7f, 1, 2])
-    check(!sent.contains { $0.first == 0x42 }, "unreadable heart-rate batch is not confirmed")
+    let unreadable: [UInt8] = [0x82, 3, 0xe0, 0x05, 0x00, 10, 0, 0xff, 0xff, 0xff, 0x7f, 1, 2]
+    sync.handle(unreadable)
+    check(sent.contains([0x42, 2, 0xe0, 0x05, 0x00, 4, 2, 1, 1]) && store.unreadBatchCount == 1,
+          "an unreadable heart-rate batch is kept as it came and confirmed, so the band moves on")
+    sync.handle(unreadable)
+    check(store.unreadBatchCount == 1, "the same batch again isn't kept twice")
     sync.handle([0x82, 3, 0xe0, 0x06, 0x00, 149, 0, 1, 2, 3, 4, 5, 6])
     check(sent.contains([0x42, 2, 0xe0, 0x06, 0x00, 4, 2, 1, 1]), "unknown kinds are confirmed so the band moves on")
+    clock.advance(5)
+    check(!sync.syncing && status == "Up to date. Tether kept some data it can't show yet.", "status says data was kept: \(status)")
+}
+do { // kept batches are read again once Tether can read them
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tether-unread-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let india = TimeZone(identifier: "Asia/Kolkata")
+    let store = HealthStore(fileURL: dir.appendingPathComponent("health.json"), timeZone: india)
+    let now = Date(timeIntervalSince1970: 1_797_000_000)
+    let end = Int64(now.timeIntervalSince1970 * 1000) - 3_600_000
+    let fields: [UInt8] = [1] + bandSeconds(end - 7 * 3_600_000) + [2] + bandSeconds(end)
+    let night: [UInt8] = [0x82, 3, 0xe0, 0x08, 0x00, 16, 0] + le4(fields.count) + fields + [5, 0]
+    check(store.addUnreadBatch(night, type: 16, now: now) && store.addUnreadBatch([0x82, 3, 0xe0, 9, 0, 16, 7], type: 16, now: now),
+          "unread batches kept")
+    check(FileManager.default.fileExists(atPath: dir.appendingPathComponent("unread.json").path) && store.unreadBatchCount == 2,
+          "unread batches go in their own file")
+    check(store.rereadUnread(now: now) == 1 && store.unreadBatchCount == 1 && store.latestSleep() != nil,
+          "a kept batch Tether can read now is added and leaves the file; the other stays")
+    check(HealthStore(fileURL: dir.appendingPathComponent("health.json"), timeZone: india).latestSleep() != nil,
+          "the night read from the copy was saved")
+    check(store.rereadUnread(now: now) == 0 && store.unreadBatchCount == 1, "nothing new to read leaves the file alone")
+    for i in 0..<30 { store.addUnreadBatch([0x82, 3, 0xe0, UInt8(i), 1, 16, 7], type: 16, now: now) }
+    check(store.unreadBatchCount == 20, "unread copies capped at the newest 20")
+    let big = [UInt8](repeating: 7, count: 5 * 1024 * 1024)
+    check(store.addUnreadBatch([0x82, 3, 0xe0, 0x0a, 0, 10] + big, type: 10, now: now) && store.unreadBatchCount == 1,
+          "the newest copy is kept even past the size cap; older ones make room")
 }
 do { // a band that never answers
     let clock = FakeClock(Date(timeIntervalSince1970: 1_797_000_000))
@@ -507,6 +568,10 @@ do {
                                 send: { sentBroken.append($0) }, log: { _ in })
     syncBroken.handle(payload)
     check(!sentBroken.contains { $0.first == 0x42 }, "sleep detail not confirmed when it can't be stored")
+    sentBroken.removeAll()
+    syncBroken.handle([0x82, 3, 0xe0, 0x11, 0x00, 16, 0, 0xff, 0xff, 0xff, 0x7f, 1, 2])
+    check(!sentBroken.contains { $0.first == 0x42 } && broken.unreadBatchCount == 0,
+          "an unreadable sleep batch that can't be copied isn't confirmed, so the band keeps it")
 }
 
 // --- A whole band session on a fake clock: handshake, setup, battery, notes, calls ------------------
