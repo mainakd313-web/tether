@@ -27,16 +27,25 @@ public enum SapService {
     public static let apps = 24
     public static let otaTransfer = 30
 
+    /// A short name for the log. Tether doesn't answer location, calendar, tiles, quick replies, quick
+    /// panel, apps or update messages yet; they're named so the log reads plainly.
     public static func name(_ id: Int) -> String {
         switch id {
         case oobe: return "OOBE"
         case call: return "CALL"
+        case location: return "LOCATION"
         case weather: return "WEATHER"
         case watchface: return "FACE"
         case notifications: return "NOTI"
+        case calendar: return "CALENDAR"
         case media: return "MEDIA"
         case health: return "HEALTH"
         case settings: return "SETTINGS"
+        case widgets: return "TILES"
+        case quickMessages: return "QUICK_REPLIES"
+        case quickPanel: return "QUICK_PANEL"
+        case apps: return "APPS"
+        case otaTransfer: return "UPDATE"
         default: return "SVC\(id)"
         }
     }
