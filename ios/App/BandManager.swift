@@ -558,14 +558,7 @@ final class BandManager: NSObject, ObservableObject {
             log("log relay \(LogRelay.shared.isOn ? "on" : "off"): Tether \(Self.appVersion), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
             return
         }
-        guard let nights = SleepImport.nights(in: url) else {
-            log("link not understood")
-            return
-        }
-        let added = store.importSleep(nights, now: Date())
-        revision += 1
-        notice = added > 0 ? "Added \(added) \(added == 1 ? "night" : "nights") of sleep." : "Those nights are already here."
-        log("sleep import: \(added) of \(nights.count) nights added")
+        log("link not understood")
     }
 
     /// Deletes the health data kept on this iPhone. The band keeps its own copy until it's synced again.
@@ -750,27 +743,5 @@ extension BandManager: CBPeripheralDelegate {
     func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) {
         guard p == peripheral else { return }
         pump()
-    }
-}
-
-// MARK: - Sleep links
-
-/// Reads `sleep=<base64url>` from a link's query or fragment: byte 1, then each night's start and end as
-/// u32 little-endian Unix seconds. The same format as the web app's import links.
-enum SleepImport {
-    static func nights(in url: URL) -> [(start: Int64, end: Int64)]? {
-        let parts = [url.query, url.fragment].compactMap { $0 }.flatMap { $0.split(separator: "&") }
-        guard let item = parts.first(where: { $0.hasPrefix("sleep=") }) else { return nil }
-        var text = String(item.dropFirst(6)).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while text.count % 4 != 0 { text += "=" }
-        guard let data = Data(base64Encoded: text) else { return nil }
-        let b = [UInt8](data)
-        guard b.first == 1, b.count >= 9, (b.count - 1) % 8 == 0 else { return nil }
-        func u32(_ o: Int) -> Int64 {
-            var value: Int64 = 0
-            for i in 0..<4 { value |= Int64(b[o + i]) << (8 * i) }
-            return value
-        }
-        return stride(from: 1, to: b.count, by: 8).map { (start: u32($0) * 1000, end: u32($0 + 4) * 1000) }
     }
 }

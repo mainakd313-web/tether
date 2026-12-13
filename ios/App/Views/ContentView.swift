@@ -11,6 +11,7 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    UpdateCard()
                     BandCard()
                     if band.hasBand {
                         TodayCard()
@@ -22,7 +23,7 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 28)
             }
-            .background(Color(.systemGroupedBackground))
+            .screenBackground()
             .navigationTitle("Tether")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

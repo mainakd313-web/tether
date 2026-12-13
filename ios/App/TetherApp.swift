@@ -16,7 +16,9 @@ struct TetherApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: BandManager.shared.appBecameActive()
+            case .active:
+                BandManager.shared.appBecameActive()
+                UpdateCheck.shared.checkIfDue()
             case .background: BackgroundRefresh.schedule()
             default: break
             }
