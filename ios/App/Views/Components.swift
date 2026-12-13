@@ -102,7 +102,7 @@ struct RollingNumber: View {
     let value: Int
     var font: Font? = .heroNumber
     var tint: Color? = nil
-    @State private var shown: Int?
+    @State private var shown: Int? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
