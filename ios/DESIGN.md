@@ -7,8 +7,9 @@ How the iPhone app looks and moves. The code is in `App/Views/Style.swift` (colo
 ## The idea: band glow
 
 The Galaxy Fit3's screen shows vivid colour on true black, and the app takes its look from that. Dark mode
-is true black (`Palette.background`) with near-black cards. Light mode is cool paper with white cards. Colour
-is light coming off the band, so it is used only for data and actions, never for decoration:
+is true black (`Palette.background`), light mode is cool paper, and every card is a pane of Liquid Glass. Colour
+is light coming off the band. It's used for data and actions, and in one other place: the page's glow
+field, which gives the glass light to bend (see Glass below):
 
 - Each metric owns one colour everywhere: its icon, ring, chart, card glow and detail-screen backdrop.
   Steps `Palette.steps`, heart `heart`, sleep `sleep`, blood oxygen `oxygen`, stress `stress`, calories
@@ -30,10 +31,10 @@ is light coming off the band, so it is used only for data and actions, never for
 ## Layout
 
 - A screen is a `ScrollView` with a `LazyVStack(spacing: Spacing.cards)`, padded by `Spacing.page` at the
-  sides, on `.screenBackground()`. Forms and lists use `.screenBackground()` and
-  `.listRowBackground(Palette.surface)`.
-- Content sits in `Card(tint:)`. A tint gives the card a faint glow of that colour from its top corner;
-  give it the card's metric colour. Cards have no shadows.
+  sides, on `.screenBackground()`. Build screens from cards rather than Forms and Lists: a list row
+  can't be a glass pane of its own.
+- Content sits in `Card(tint:)`, a glass pane. A tint gives the card a faint glow of that colour from its
+  top corner; give it the card's metric colour. Cards add no shadows of their own; the glass has its own.
 - A card starts with `CardTitle(title:systemName:tint:opens:)`; `opens: true` adds the chevron when the
   card opens a screen.
 - Two-up tiles use `LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())],
@@ -45,9 +46,21 @@ is light coming off the band, so it is used only for data and actions, never for
 
 ## Glass
 
-Liquid Glass is for controls that float over content: `StatusCapsule`, toolbar buttons, and the main
-button of a screen (`.buttonStyle(.glassProminent)` with `.controlSize(.large)`). Secondary buttons use
-`.buttonStyle(.glass)`. Cards are solid surfaces, never glass.
+Every surface is real Liquid Glass (`.glassEffect`), not a blur:
+
+- Cards, rows and tiles that sit on the page use `Card` or `CardBackground`, which are `.regular`
+  glass in the card's shape.
+- Blocks inside a card (a band to connect, a chip, a bar's track) use `Palette.surfaceRaised`, a
+  translucent fill, so the glass shows through. Grid lines use the translucent `Palette.hairline`.
+- Glass doesn't go on glass, except for controls: `StatusCapsule`, toolbar buttons, the main button of a
+  screen (`.buttonStyle(.glassProminent)` with `.controlSize(.large)`) and secondary buttons
+  (`.buttonStyle(.glass)`).
+- Don't wrap cards in a `GlassEffectContainer`: glass inside one container melts together, and a card
+  would swallow the buttons on it.
+- Every screen sits on `.screenBackground()`. It's the page colour with four soft pools of the data
+  colours, fixed in place while the cards scroll over them, so the glass bends light as it moves. A health
+  screen passes its metric's two colours (`.screenBackground([tint, glow])`).
+- Under Reduce Transparency the glass turns solid by itself, and the glow field becomes the plain page.
 
 ## Motion
 

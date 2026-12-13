@@ -1,6 +1,7 @@
 // Tether's design tokens: colours, type, shapes and number formatting. ios/DESIGN.md says how to use them.
 // The look comes from the band itself: vivid colour glowing on a true-black screen. Dark mode is true black,
-// like the Fit3's AMOLED; light mode is cool paper with white cards. Data colours are for data only.
+// like the Fit3's AMOLED; light mode is cool paper. Cards are Liquid Glass over a still glow of the data
+// colours. Otherwise data colours are for data only.
 import SwiftUI
 import UIKit
 
@@ -31,17 +32,23 @@ enum Palette {
     /// Tether's own accent: the steps green.
     static let accent = steps
 
-    // Surfaces.
+    // Surfaces. Cards are Liquid Glass (`CardBackground`) over the page and its glow field.
     static let background = Color(light: 0xF2F3F7, dark: 0x000000)
+    /// Opaque card colour, for a small mark that must hide what's behind it, such as the ring round a range
+    /// bar's dot.
     static let surface = Color(light: 0xFFFFFF, dark: 0x121417)
-    static let surfaceRaised = Color(light: 0xF3F4F8, dark: 0x1C1F24)
-    static let hairline = Color(light: 0xE4E6EC, dark: 0x262A30)
+    /// A block or a track inside a card. It's translucent, so the glass shows through it.
+    static let surfaceRaised = Color(uiColor: .tertiarySystemFill)
+    /// Grid lines and dividers. Translucent, so they take on the glass's colour.
+    static let hairline = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
 }
 
 extension Color {
-    init(light: UInt32, dark: UInt32) {
+    init(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) {
         self.init(UIColor { traits in
-            UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+            traits.userInterfaceStyle == .dark
+                ? UIColor(hex: dark).withAlphaComponent(darkAlpha)
+                : UIColor(hex: light).withAlphaComponent(lightAlpha)
         })
     }
 }
@@ -139,8 +146,8 @@ enum Spacing {
 
 // MARK: - Cards
 
-/// A rounded panel. With a tint, a soft glow of that colour rises from its top corner, like light from the
-/// band's screen. No shadows: cards sit on the page by colour alone.
+/// A rounded pane of Liquid Glass. With a tint, a soft glow of that colour rises from its top corner, like light
+/// from the band's screen. The glass bends the page's glow field behind it (see `screenBackground`).
 struct Card<Content: View>: View {
     private let spacing: CGFloat
     private let padding: CGFloat
@@ -164,7 +171,8 @@ struct Card<Content: View>: View {
     }
 }
 
-/// The card's fill, also usable on its own behind custom layouts.
+/// The card's glass, also usable on its own behind a custom layout that sits straight on the page. Blocks inside
+/// a card use `Palette.surfaceRaised` instead. Only controls, such as glass buttons, go glass on glass.
 struct CardBackground: View {
     var tint: Color?
     var cornerRadius: CGFloat = Radius.card
@@ -172,16 +180,10 @@ struct CardBackground: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        ZStack {
-            shape.fill(Palette.surface)
-            if let tint {
-                shape.fill(RadialGradient(colors: [tint.opacity(scheme == .dark ? 0.24 : 0.13), .clear],
-                                          center: .topLeading, startRadius: 0, endRadius: 280))
-            }
-            if scheme == .dark {
-                shape.strokeBorder(Palette.hairline, lineWidth: 1)
-            }
-        }
+        shape
+            .fill(RadialGradient(colors: [(tint ?? .clear).opacity(scheme == .dark ? 0.24 : 0.13), .clear],
+                                 center: .topLeading, startRadius: 0, endRadius: 280))
+            .glassEffect(.regular, in: shape)
     }
 }
 

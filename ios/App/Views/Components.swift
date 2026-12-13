@@ -3,11 +3,49 @@
 import SwiftUI
 
 extension View {
-    /// The page colour behind a screen: true black in dark mode, cool paper in light mode. Also clears the
-    /// default background of a List or Form, so set `.listRowBackground(Palette.surface)` on its rows.
-    func screenBackground() -> some View {
-        background(Palette.background.ignoresSafeArea())
+    /// The page behind a screen: true black in dark mode, cool paper in light mode, with soft pools of the data
+    /// colours. The pools stay put while the cards scroll over them, so the glass always has light to bend.
+    /// Give a health screen its metric's two colours; other screens use them all.
+    func screenBackground(_ colors: [Color] = GlowField.everyMetric) -> some View {
+        background { GlowField(colors: colors) }
             .scrollContentBackground(.hidden)
+    }
+}
+
+/// The page colour with pools of light in it: see `screenBackground`. Nothing in it moves, so it costs nothing
+/// while scrolling. With Reduce Transparency on it is the plain page colour, as the glass turns solid too.
+struct GlowField: View {
+    static let everyMetric = [Palette.steps, Palette.oxygen, Palette.sleep, Palette.heart]
+
+    /// Where the pools sit, as fractions of the screen, from the top down, alternating sides.
+    private static let spots = [UnitPoint(x: 0, y: 0.06), UnitPoint(x: 1, y: 0.32),
+                                UnitPoint(x: 0, y: 0.62), UnitPoint(x: 1, y: 0.94)]
+
+    private let colors: [Color]
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    init(colors: [Color]) {
+        self.colors = colors.isEmpty ? Self.everyMetric : colors
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let reach = geometry.size.width * 0.95
+            let strength = scheme == .dark ? 0.32 : 0.24
+            ZStack {
+                Palette.background
+                if !reduceTransparency {
+                    ForEach(Self.spots.indices, id: \.self) { index in
+                        RadialGradient(colors: [colors[index % colors.count].opacity(strength), .clear],
+                                       center: Self.spots[index], startRadius: 0, endRadius: reach)
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -331,7 +369,9 @@ struct AmbientBackground: View {
             SIMD2(0, 0.5), SIMD2(0.5 + dx, 0.45 + dy), SIMD2(1, 0.5),
             SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
         ]
-        let page = Palette.background
+        // The bottom row is the page colour made clear, so the wash fades into whatever lies below: the
+        // page's glow field, or the plain page.
+        let page = Palette.background.opacity(0)
         let colors: [Color] = [
             glow.opacity(strong), tint.opacity(strong), glow.opacity(soft),
             tint.opacity(soft), glow.opacity(strong * 0.8), tint.opacity(soft * 0.8),

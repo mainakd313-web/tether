@@ -53,7 +53,7 @@ struct HealthScreen<Header: View, Content: View>: View {
             .padding(.bottom, 32)
         }
         .tracksScrollOffset()
-        .screenBackground()
+        .screenBackground([tint, glow])
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
