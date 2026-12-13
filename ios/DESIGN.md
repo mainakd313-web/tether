@@ -79,9 +79,13 @@ Every surface is real Liquid Glass (`.glassEffect`), not a blur:
   edge is clear the rest of the way round. The glint travels with the scroll along the side facing the lamp
   (`PrismLight.glintPoint`): on the top edge towards the right while the card is low on the screen, then
   leftwards, round the top-left corner and down the left side as the card rises, and back as the page
-  scrolls back. Its place comes from the card's position in the scroll view at each frame (`visualEffect`),
-  so it moves only while the page moves. Nothing is drawn inside the cards.
-- Under Reduce Motion the glint rests in the top-left corner. Under Reduce Transparency the glass turns solid
+  scrolls back. Its place comes from the card's position in the scroll view at each frame (`visualEffect`).
+  Tipping the phone also slides it along that path (`TiltSource`, Core Motion, no permission needed): tip
+  the top towards you and it moves on, as when the card rises; held still at any angle it settles back in
+  about two seconds, so it rests where the scroll puts it. Tilt runs only while a card is on screen and
+  Tether is in front. Nothing is drawn inside the cards.
+- Under Reduce Motion the glint rests in the top-left corner and tilt is off; Low Power Mode turns tilt off
+  too. Under Reduce Transparency the glass turns solid
   by itself, the prism field becomes the plain page, and the glints go.
 
 ## Motion

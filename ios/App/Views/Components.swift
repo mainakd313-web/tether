@@ -56,9 +56,11 @@ enum PrismLight {
     }
 
     /// For `visualEffect`: moves a glint drawn round the card's top-left corner point to its place on the
-    /// edge, worked out afresh at every frame of a scroll.
-    static func glintOffset(_ proxy: GeometryProxy, cornerRadius: CGFloat, reach: CGFloat, still: Bool) -> CGSize {
-        let progress = still ? nil : glintProgress(proxy)
+    /// edge, worked out afresh at every frame of a scroll. `shift` moves it further along its path as the phone
+    /// tips (`TiltSource`).
+    static func glintOffset(_ proxy: GeometryProxy, cornerRadius: CGFloat, reach: CGFloat, still: Bool,
+                            shift: Double = 0) -> CGSize {
+        let progress = still ? nil : glintProgress(proxy).map { min(max($0 + shift, 0), 1) }
         let point = glintPoint(progress: progress, size: proxy.size, cornerRadius: cornerRadius, reach: reach)
         return CGSize(width: point.x, height: point.y)
     }

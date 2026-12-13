@@ -202,10 +202,12 @@ struct CardBackground: View {
 /// glass bevel is, and the edge is clear the rest of the way round. The glint travels with the scroll
 /// (`PrismLight.glintPoint`): on the top edge towards the right while the card is low on the screen, then
 /// leftwards along the top, round the top-left corner and down the left side as the card rises, and back
-/// again when the page scrolls back. It rests in the corner under Reduce Motion and isn't drawn under Reduce
+/// again when the page scrolls back. Tipping the phone moves it along the same path (`TiltSource`), as if the
+/// lamp stayed put in the room. It rests in the corner under Reduce Motion and isn't drawn under Reduce
 /// Transparency.
 struct PrismRim: View {
     var cornerRadius: CGFloat = Radius.card
+    @ObservedObject private var tilt = TiltSource.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -219,6 +221,7 @@ struct PrismRim: View {
             let still = reduceMotion
             let radius = cornerRadius
             let reach = Self.reach
+            let shift = tilt.shift
             Color.clear
                 .overlay(alignment: .topLeading) {
                     // Drawn round the card's top-left corner point, then moved to its place on the edge.
@@ -227,7 +230,8 @@ struct PrismRim: View {
                         .offset(x: -reach, y: -reach)
                 }
                 .visualEffect { effect, proxy in
-                    effect.offset(PrismLight.glintOffset(proxy, cornerRadius: radius, reach: reach, still: still))
+                    effect.offset(PrismLight.glintOffset(proxy, cornerRadius: radius, reach: reach, still: still,
+                                                         shift: shift))
                 }
                 .mask {
                     RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(lineWidth: 1.25)
@@ -236,6 +240,8 @@ struct PrismRim: View {
                 .blendMode(dark ? .plusLighter : .normal)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+                .onAppear { tilt.retain() }
+                .onDisappear { tilt.release() }
         }
     }
 
