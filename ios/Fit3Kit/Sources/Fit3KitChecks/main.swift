@@ -1,7 +1,8 @@
 // Tether for iPhone. Protocol checks: swift run Fit3KitChecks
 // SAP, setup, notification, call and face checks come from Fit3Bridge by Gokul Arumugam (GPL-3.0);
 // their vectors are from the Fit3-App unit tests (captured from a real band / the official plugin).
-// Health checks mirror tests/protocol.test.mjs in the web app, with byte vectors from its verified code.
+// Health checks mirror tests/protocol.test.mjs of Tether's former web app (in the git history), with byte
+// vectors from its verified code.
 import Foundation
 import Fit3Kit
 
@@ -144,7 +145,7 @@ do {
     check(r.reply?.hex == "e206d002d100d23be76a00d3c0295c00e01727e12d01", "GM reply bytes (got \(r.reply?.hex ?? "nil"))")
 }
 do {
-    // Expected bytes produced by the web app's verified health.js for the same request.
+    // Expected bytes produced by the former web app's verified health.js for the same request.
     let expected = hx("""
         e00de03a27a10451a23be76a00c033636f6d2e73616d73756e672e616e64726f69642e6170702e736865616c74682e524553504f4e53455f
         4341504142494c495459c107736865616c7468c2087765617261626c65ae0f7b227065646f6d65746572223a347daf6f7b22776561726162
@@ -163,7 +164,7 @@ do {
         """)
     let r = HealthCodec.replyFor([0xa0, 0x17, 0xe0, 0x3a, 0x27, 0xa0, 0x01, 0xa1, 0x04, 0x33, 0xa3, 0x11])
     check(r.event == .wearableCapability, "wearable capability event")
-    check(r.reply == expected, "wearable capability reply matches the web app (\(r.reply?.count ?? 0) bytes)")
+    check(r.reply == expected, "wearable capability reply matches the former web app's (\(r.reply?.count ?? 0) bytes)")
     let frames = try SapCodec.encodeMessage(service: SapService.health, message: r.reply ?? [0], transportMtu: 500, maxFrame: 180)
     check(frames.count > 1 && frames.count <= 16, "capability reply fits 2...16 fragments (\(frames.count))")
 }

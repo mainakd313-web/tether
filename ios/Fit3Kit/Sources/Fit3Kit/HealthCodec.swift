@@ -1,5 +1,5 @@
-// Tether for iPhone. Health (SAP service 10): a line-by-line port of Tether's
-// js/protocol/health.js, which was checked against a real Galaxy Fit3 (firmware R390XXU0AZE2).
+// Tether for iPhone. Health (SAP service 10): a line-by-line port of the js/protocol/health.js of Tether's
+// former web app (in the git history), which was checked against a real Galaxy Fit3 (firmware R390XXU0AZE2).
 // That code ports yuriyurin/Fit3-App (GPL-3.0-only): Fit3HealthCodec, Fit3VitalCodec, Fit3Sleep
 // and Fit3HealthLargeDataReceiver.
 //

@@ -206,6 +206,7 @@ final class BandManager: NSObject, ObservableObject {
             self.battery = self.session.battery
             self.batteryAt = self.session.batteryAt
             self.firmware = self.session.firmware
+            Reminders.checkBattery(self.session.battery, at: self.session.batteryAt)
         }
         session.onNoteResult = { [weak self] sequence, shown in
             let outcome: NoteOutcome = shown == true ? .shown : (shown == false ? .refused : .unanswered)
@@ -500,7 +501,7 @@ final class BandManager: NSObject, ObservableObject {
                 self.reconnectFresh()
             } else {
                 self.handshakeAttempts = 0
-                self.fail("The band didn't answer. Wake its screen and tap Try again. If the Tether page is open in Bluefy, close it: the band talks to one app at a time.")
+                self.fail("The band didn't answer. Wake its screen and tap Try again. If another app is connected to the band, close it: the band talks to one app at a time.")
             }
         }
         handshakeTimer = work
@@ -584,7 +585,7 @@ final class BandManager: NSObject, ObservableObject {
         writing = true
         p.writeValue(Data(frame), for: ch, type: writeType)
         if writeType == .withoutResponse {
-            // The band only allows writes without response: pace them like the web app does.
+            // The band only allows writes without response: pace them, as Tether's web app did.
             let generation = linkGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
                 guard let self, generation == self.linkGeneration else { return }
@@ -608,7 +609,7 @@ final class BandManager: NSObject, ObservableObject {
 
     /// The band only sends its data when asked, so ask whenever Tether is running and the last sync is old.
     private func syncIfDue(after minutes: Double, reason: String) {
-        // Right after setup the session starts its own sync, as the web app does: leave that alone.
+        // Right after setup the session starts its own sync, as Tether's web app did: leave that alone.
         guard session.phase == .ready, !syncing, Date().timeIntervalSince(readyAt) > 5,
               Date().timeIntervalSince(lastSyncAttempt) > 120 else { return }
         guard Date().timeIntervalSince(store.lastSync ?? .distantPast) > minutes * 60 else { return }

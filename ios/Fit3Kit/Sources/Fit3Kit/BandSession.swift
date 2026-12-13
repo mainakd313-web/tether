@@ -30,7 +30,7 @@ public final class BandSession {
         }
     }
 
-    /// Without an answer to a setup step the session carries on after this long, like the web app.
+    /// Without an answer to a setup step the session carries on after this long, as Tether's web app did.
     public static let setupStallTimeout: TimeInterval = 9
     /// A notification the band hasn't confirmed by then counts as unanswered.
     public static let noteTimeout: TimeInterval = 6

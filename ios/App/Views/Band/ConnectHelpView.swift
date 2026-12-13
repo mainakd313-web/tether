@@ -7,7 +7,7 @@ struct ConnectHelpView: View {
     private static let tips = [
         "Wake the band's screen and keep it next to your iPhone, then tap Try again.",
         "If that doesn't help, open Settings on your iPhone, then Bluetooth. If Galaxy Fit3 is listed, tap the info button next to it and choose Forget This Device. Then search for the band again in Tether. An old pairing saved on the iPhone is the usual cause.",
-        "The band talks to one app at a time. If the Tether page is open in Bluefy, close it.",
+        "The band talks to one app at a time. If another app or a web page is connected to it, close that first.",
         "Resetting the band (on the band: Settings, then Reset) is the last resort, because it erases data the band hasn't synced yet.",
     ]
 

@@ -69,6 +69,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
   help, the log, the permissions once all are allowed, deleting health data, forgetting the band) is in Help
   and data. There's no clock button: Tether sets the band's clock on every connection and whenever the
   iPhone's time, time zone or region changes.
+- Reminders are few, and each says what to do: a day before this install stops opening (moved to 19:00
+  when that falls before 9:00 or after 21:00), and once an evening (18:00 to 23:00) when the band's battery
+  is at 20% or less and it isn't charging. Charging takes the battery reminder back.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.

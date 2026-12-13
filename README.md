@@ -12,6 +12,8 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band, keeps 
 
 Sleep syncs through the day: last night shows in the morning, and a nap or an evening sleep shows soon after it ends.
 
+Tether sends two reminders of its own: a day before this install stops opening, and in the evening when the band's battery is at 20% or less, so it can charge before bed and track the night.
+
 ## Install it
 
 It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot. It also opens only while Developer Mode is on, so leave Developer Mode on.
@@ -26,7 +28,7 @@ The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether](https:
 6. Open Tether. A short guide asks for Bluetooth, notifications and location, then finds your band.
 7. In the **Band** tab, open **Notifications** and follow the steps. They create the Shortcuts automations that pass texts and other apps' notifications to the band, and a test checks they work.
 
-Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. **Band** tab › **Version** shows the day this install stops opening.
+Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. Tether reminds you a day before this install stops opening, and **Band** tab › **Version** shows the day.
 
 To update Tether, turn on Loopback in WireGuard, open **Band** tab › **Version** (Today also shows a card when a newer build is out) and tap **Install build …**. Tether copies the link and opens a-Shell mini, which starts siboot by itself. In siboot, tap **Install**, then the app's name, choose **Custom .ipa**, paste the link, tap **Get**, then **Install**. If siboot is already open, quit it first (Settings › Quit siboot). Your data stays.
 

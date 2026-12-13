@@ -22,6 +22,7 @@ struct TetherApp: App {
                 MusicService.shared.appBecameActive()
                 KeepAlive.shared.reconcile()
                 UpdateCheck.shared.checkIfDue()
+                Reminders.refreshInstall()
                 Task { await Permissions.shared.refresh() }
             case .background:
                 BackgroundRefresh.schedule()
@@ -45,6 +46,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         CallMonitor.shared.start()
         KeepAlive.shared.reconcile()
         BackgroundRefresh.schedule()
+        Reminders.refreshInstall()
         return true
     }
 }

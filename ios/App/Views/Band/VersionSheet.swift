@@ -93,7 +93,7 @@ struct VersionSheet: View {
         let when = until.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
         return Label {
             Text(until > Date()
-                 ? "This install opens until \(when). Installing again, even the same build, renews it."
+                 ? "This install opens until \(when). Tether reminds you a day before. Installing again, even the same build, renews it."
                  : "This install's signing ran out on \(when). Install again to renew it.")
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {

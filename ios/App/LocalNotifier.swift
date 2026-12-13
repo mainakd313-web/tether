@@ -1,5 +1,5 @@
 // Tether for iPhone. Tether's own notifications on the iPhone: the permission, the self-test's notification,
-// and showing Tether's banners while the app is open. It remembers what it posted in the last 10 minutes:
+// the reminders (Reminders.swift), and showing Tether's banners while the app is open. It remembers what it posted in the last 10 minutes:
 // the "Band notifications" shortcut also brings Tether's own notifications back, and only the self-test's
 // code may go through. The rest are dropped, so nothing goes round in a loop.
 import Foundation
@@ -47,6 +47,30 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
             Logbook.shared.add("notifications: couldn't schedule one (\(error.localizedDescription))")
             return false
         }
+    }
+
+    /// Schedules a notification for a moment ahead, such as a reminder. Nothing is remembered: it comes long
+    /// after the 10 minutes. False when iOS refused it or the moment has passed.
+    func schedule(id: String, title: String, body: String, at moment: Date) async -> Bool {
+        let seconds = moment.timeIntervalSinceNow
+        guard seconds >= 1 else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        do {
+            try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+            return true
+        } catch {
+            Logbook.shared.add("notifications: couldn't schedule a reminder (\(error.localizedDescription))")
+            return false
+        }
+    }
+
+    /// Takes back a notification that hasn't been shown yet.
+    func cancelPending(id: String) {
+        center.removePendingNotificationRequests(withIdentifiers: [id])
     }
 
     /// Takes back a notification, whether it's still waiting or already shown.

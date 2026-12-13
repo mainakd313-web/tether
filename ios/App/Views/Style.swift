@@ -6,7 +6,7 @@ import SwiftUI
 import UIKit
 
 enum Palette {
-    // Data colours. The web app uses the same ones.
+    // Data colours. Tether's web page uses the same steps green.
     static let steps = Color(light: 0x1B9A69, dark: 0x2FBF86)
     static let heart = Color(light: 0xDF3F58, dark: 0xF0607A)
     static let sleep = Color(light: 0x6553E0, dark: 0x8B7CF5)
