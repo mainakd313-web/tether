@@ -25,6 +25,12 @@ enum UpdateInstaller {
 
     /// Copies the link, then opens a-Shell mini (or a-Shell) with the line. False when neither is installed.
     static func start() async -> Bool {
+        await open(command: command)
+    }
+
+    /// Copies Tether's link, then opens a-Shell mini (or a-Shell), which runs `command` as if it were typed.
+    /// False when neither is installed. Turn on Apple Health uses it too (AppleHealthSetup).
+    static func open(command: String) async -> Bool {
         UIPasteboard.general.string = UpdateCheck.installLink
         for scheme in schemes {
             guard let url = link(scheme: scheme, command: command) else { continue }

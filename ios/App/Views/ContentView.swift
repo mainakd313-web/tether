@@ -1,11 +1,13 @@
 // Tether's root. The first time Tether opens (and once after the update that added it) it shows the guide:
 // welcome, permissions, the band, notifications. After that, three tabs: Today, Health and Band. One notice at
-// a time floats down from the top, for the whole app.
+// a time floats down from the top, for the whole app. Apple Health's page comes up over everything when the
+// siboot helper opens Tether (tether-fit3://apple-health) or Tether is waiting to ask for Apple Health.
 import SwiftUI
 import UIKit
 
 struct ContentView: View {
     @AppStorage("onboarding.done") private var onboardingDone = false
+    @ObservedObject private var appleHealth = AppleHealth.shared
 
     var body: some View {
         ZStack {
@@ -21,6 +23,12 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) { NoticeToast() }
         .tint(Palette.accent)
+        .sheet(isPresented: $appleHealth.showSheet) {
+            AppleHealthSheet()
+        }
+        .onOpenURL { url in
+            AppleHealth.shared.opened(url)
+        }
     }
 }
 

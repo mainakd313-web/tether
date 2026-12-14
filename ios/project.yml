@@ -51,6 +51,12 @@ targets:
         NSAppleMusicUsageDescription: "Tether shows the song the Music app is playing on your Galaxy Fit3's music screen."
         NSHealthUpdateUsageDescription: "Tether copies the steps, distance, active calories, heart rate, blood oxygen, sleep and workouts from your Galaxy Fit3 into Apple Health."
         NSHealthShareUsageDescription: "Tether only adds your band's data to Apple Health. It doesn't read anything from it."
+        # tether-fit3://apple-health: the siboot helper behind Turn on Apple Health (tools/siboot) opens Tether
+        # there once siboot has installed it with Apple Health's permission, or with ?stopped=<why>.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.tether.fit3
+            CFBundleURLSchemes:
+              - tether-fit3
         # bluetooth-central: iOS wakes Tether when the band talks, so it stays connected in the background.
         # fetch: lets iOS run Tether now and then to sync (BackgroundRefresh.swift).
         # audio: used only while "Keep Tether running" is on (KeepAlive.swift). Silence at volume zero keeps
