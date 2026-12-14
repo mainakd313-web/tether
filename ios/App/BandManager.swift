@@ -78,6 +78,15 @@ final class BandManager: NSObject, ObservableObject {
     @Published private(set) var queuedMessages = 0
     @Published private(set) var relay = RelayStatus()
     @Published private(set) var relayTest: RelayTest = .idle
+    /// The band's watch faces from its last list, kept between launches so the Today card shows the face
+    /// before the band answers. Nil until a band has sent one.
+    @Published private(set) var faces: WatchFaceCodec.FacesInfo?
+    /// The face Tether asked the band to show, until the band answers.
+    @Published private(set) var switchingFace: WatchFaceCodec.Face?
+    /// Why the last face change didn't happen; nil after one that did.
+    @Published private(set) var faceProblem: String?
+    /// The band's screen settings as it last reported them on this launch; nil until it has.
+    @Published private(set) var bandSettings: BandSettings?
     @Published var notice: String?                    // a short note for the screen
 
     let store: HealthStore
@@ -139,6 +148,11 @@ final class BandManager: NSObject, ObservableObject {
     private static let bandNameKey = "band.name"
     private static let relayKey = "relay.status"
     private static let testKey = "relay.test"
+    private static let facesKey = "band.faces"
+    /// The face list is asked for again after a sync, at most this often, since the face can be changed on
+    /// the band itself; the face screen asks whenever it opens.
+    private static let facesRefresh: TimeInterval = 15 * 60
+    private var facesAskedAt = Date.distantPast
     private static let restoreId = "app.tether.fit3.central"
     private static let testNotificationId = "app.tether.fit3.self-test"
     /// How long the self-test waits for its notification to come back.
@@ -159,6 +173,7 @@ final class BandManager: NSObject, ObservableObject {
         bandName = defaults.string(forKey: Self.bandNameKey)
         if bandName != nil { statusText = "Starting Bluetooth…" }
         relay = Self.loadRelay(from: defaults)
+        faces = Self.loadFaces(from: defaults)
         session = BandSession(
             store: store,
             // A message that waited for the band goes out with the time it reached Tether, so the band
@@ -224,6 +239,9 @@ final class BandManager: NSObject, ObservableObject {
         session.onMediaRequest = { request in
             Task { @MainActor in MusicService.shared.handle(request) }
         }
+        session.onFaces = { [weak self] info in self?.facesArrived(info) }
+        session.onFaceSelected = { [weak self] face, confirmed in self?.faceAnswered(face, confirmed: confirmed) }
+        session.onSettings = { [weak self] settings in self?.bandSettings = settings }
         session.iconProvider = { app, size in NotificationIcons.icon(for: app, size: size) }
         session.health.onStatus = { [weak self] text, busy in self?.healthStatus(text, busy: busy) }
         session.health.onChange = { [weak self] in self?.revision += 1 }
@@ -244,6 +262,7 @@ final class BandManager: NSObject, ObservableObject {
         guard central == nil else { return }
         log("Tether \(Self.appVersion) started\(relaunchedForBluetooth ? " in the background" : ""), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         logStoredHealth()
+        Task { @MainActor in Logbook.shared.add(AppleHealth.launchNote()) }
         central = CBCentralManager(delegate: self, queue: nil, options: [
             CBCentralManagerOptionRestoreIdentifierKey: Self.restoreId,
             CBCentralManagerOptionShowPowerAlertKey: true,
@@ -375,6 +394,12 @@ final class BandManager: NSObject, ObservableObject {
         batteryAt = nil
         firmware = nil
         found = []
+        faces = nil
+        switchingFace = nil
+        faceProblem = nil
+        bandSettings = nil
+        facesAskedAt = .distantPast
+        defaults.removeObject(forKey: Self.facesKey)
         setLink(.noBand, "Choose your band to connect it.")
         log("band forgotten")
         KeepAlive.shared.reconcile()
@@ -578,6 +603,101 @@ final class BandManager: NSObject, ObservableObject {
         return session.sendWeather(report)
     }
 
+    // MARK: Watch faces and screen settings
+
+    /// Asks the band for its faces. Nothing happens while it isn't connected; the last list stays.
+    func refreshFaces() {
+        guard session.phase == .ready, session.requestFaces() else { return }
+        facesAskedAt = Date()
+    }
+
+    /// Asks the band for its screen settings, when it's connected.
+    func refreshSettings() {
+        guard session.phase == .ready else { return }
+        session.requestSettings()
+    }
+
+    /// Asks the band to show `face`. False, with `faceProblem` saying why, when it can't go now.
+    @discardableResult
+    func selectFace(_ face: WatchFaceCodec.Face) -> Bool {
+        guard switchingFace == nil else { return false }
+        guard session.phase == .ready else {
+            faceProblem = "Connect your band to change its face."
+            return false
+        }
+        guard face.selectable else {
+            faceProblem = "Tether can't switch to \(face.label). Choose it on the band: touch and hold the face."
+            return false
+        }
+        guard session.selectFace(face) else {
+            faceProblem = "Tether is still reading your band's faces. Try again in a moment."
+            refreshFaces()
+            return false
+        }
+        faceProblem = nil
+        switchingFace = face
+        log("faces: asked the band for face \(face.id) style \(face.sampler)")
+        return true
+    }
+
+    /// Writes one screen setting. The screen shows it at once; the band's read-back corrects it.
+    @discardableResult
+    func changeSetting(_ change: BandSettingChange) -> Bool {
+        guard session.phase == .ready, session.changeSetting(change) else { return false }
+        bandSettings = (bandSettings ?? BandSettings()).applying(change)
+        log("settings: wrote \(change)")
+        return true
+    }
+
+    /// After a sync, so the list never lands in the middle of the band's health data.
+    private func refreshFacesIfStale() {
+        guard Date().timeIntervalSince(facesAskedAt) > Self.facesRefresh else { return }
+        let generation = linkGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, generation == self.linkGeneration else { return }
+            self.refreshFaces()
+        }
+    }
+
+    private func facesArrived(_ info: WatchFaceCodec.FacesInfo) {
+        faces = info
+        Self.saveFaces(info, to: defaults)
+    }
+
+    private func faceAnswered(_ face: WatchFaceCodec.Face, confirmed: Bool) {
+        switchingFace = nil
+        faceProblem = confirmed ? nil : "Your band didn't switch to \(face.label). Wake its screen and try again."
+    }
+
+    /// The face list as it's kept between launches.
+    private struct SavedFaces: Codable {
+        struct Face: Codable {
+            let id: Int
+            let wireId: Int
+            let sampler: Int
+            let name: String?
+            let current: Bool
+        }
+        let currentId: Int
+        let maximum: Int?
+        let faces: [Face]
+    }
+
+    private static func saveFaces(_ info: WatchFaceCodec.FacesInfo, to defaults: UserDefaults) {
+        let saved = SavedFaces(currentId: info.currentId, maximum: info.maximum, faces: info.faces.map {
+            SavedFaces.Face(id: $0.id, wireId: $0.wireId, sampler: $0.sampler, name: $0.name, current: $0.current)
+        })
+        if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: facesKey) }
+    }
+
+    private static func loadFaces(from defaults: UserDefaults) -> WatchFaceCodec.FacesInfo? {
+        guard let data = defaults.data(forKey: facesKey),
+              let saved = try? JSONDecoder().decode(SavedFaces.self, from: data) else { return nil }
+        return WatchFaceCodec.FacesInfo(currentId: saved.currentId, maximum: saved.maximum, faces: saved.faces.map {
+            WatchFaceCodec.Face(id: $0.id, wireId: $0.wireId, sampler: $0.sampler, name: $0.name, current: $0.current)
+        })
+    }
+
     // MARK: Writing
 
     private func enqueue(_ frame: [UInt8]) {
@@ -671,6 +791,7 @@ final class BandManager: NSObject, ObservableObject {
         if outcome == .completed {
             refreshBatteryIfStale()
             sendGoalsIfNeeded()
+            refreshFacesIfStale()
             Task { @MainActor in AppleHealth.shared.exportIfOn() }
             Task { @MainActor in BackupManager.shared.runIfDue() }
         }

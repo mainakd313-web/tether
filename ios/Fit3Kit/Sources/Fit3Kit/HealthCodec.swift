@@ -1065,11 +1065,19 @@ public final class LargeDataReceiver {
         public let reply: [UInt8]?
         public let chunks: Int
         public let bytes: Int
+        /// A chunk of a transfer that broke, let go without an answer (see `broken`).
+        public var ignored = false
     }
 
     private var data: [UInt8] = []
     /// Number of the next chunk expected; 0 when no transfer is running.
     public private(set) var next = 0
+    /// A transfer broke (a chunk went missing or came out of place) and was refused once: the rest of it is
+    /// let go without answers until the band ends it or starts a new one. Refusing every chunk that followed
+    /// (more than a hundred, once) left the band silent until the link dropped.
+    public private(set) var broken = false
+    /// Chunks let go since the transfer broke.
+    public private(set) var letGo = 0
 
     public init() {}
 
@@ -1091,10 +1099,21 @@ public final class LargeDataReceiver {
         }
         let flag = Int(m[1] & 0x03)
         let number = Int(HealthCodec.u32(m, 2))
-        if flag == 0 && number == 0 { reset() }
+        if flag == 0 && number == 0 {
+            reset()
+            broken = false
+        }
+        if broken {
+            letGo += 1
+            if flag == 2 { broken = false }
+            return Result(payload: nil, reply: nil, chunks: 0, bytes: 0, ignored: true)
+        }
         if flag > 2 || (flag == 0) != (number == 0) || number != next ||
             next >= Self.maxChunks || data.count + m.count - 6 > Self.maxBytes {
             reset()
+            // A last chunk out of place ends the transfer anyway; anything else leaves more of it to come.
+            broken = flag != 2
+            letGo = 0
             return Result(payload: nil, reply: Self.ack(count: number, accepted: false), chunks: 0, bytes: 0)
         }
         data.append(contentsOf: m[6...])

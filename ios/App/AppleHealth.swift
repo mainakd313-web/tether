@@ -38,6 +38,11 @@ final class AppleHealth: ObservableObject {
     @Published var showSheet = false
     /// Why the siboot helper stopped, in its words, until the next try.
     @Published private(set) var setupStopped: String?
+    /// When Turn on Apple Health last handed the setup to siboot, until siboot's answer opens Tether or it's
+    /// too old to wait for: siboot is still at it, so the page says so rather than offering another start.
+    @Published private(set) var handoff: Date?
+    /// The hand-off whose early return to Tether is in the log already.
+    private var returnNoted: Date?
 
     private let defaults = UserDefaults.standard
     private lazy var health = HKHealthStore()
@@ -51,6 +56,13 @@ final class AppleHealth: ObservableObject {
     private static let sleepKey = "appleHealth.sleep"
     /// Turn on Apple Health was tapped: Tether asks for permission by itself once an install may use it.
     private static let wantedKey = "appleHealth.wanted"
+    /// When the setup was last handed to siboot (`handoff`).
+    private static let handoffKey = "appleHealth.handoff"
+    /// How long a hand-off is waited for. The helper skips a tap older than this (tools/siboot).
+    static let handoffWait: TimeInterval = 15 * 60
+    /// How soon the page offers to start again: siboot needs about a minute, and a second tap only queues
+    /// another run behind the first in a-Shell.
+    static let startAgainAfter: TimeInterval = 3 * 60
     private static let day: Int64 = 86_400_000
     /// How far back a copy reaches.
     private static let window: Int64 = 30 * day
@@ -73,6 +85,21 @@ final class AppleHealth: ObservableObject {
         let defaults = UserDefaults.standard
         lastExport = defaults.object(forKey: Self.lastKey) as? Date
         status = Self.currentStatus(on: defaults.bool(forKey: Self.onKey))
+        if let at = defaults.object(forKey: Self.handoffKey) as? Date, status == .needsSiboot,
+           Date().timeIntervalSince(at) < Self.handoffWait {
+            handoff = at
+        } else {
+            defaults.removeObject(forKey: Self.handoffKey)
+        }
+    }
+
+    /// One line for the log at launch: whether this install may use Apple Health. After siboot installs
+    /// Tether again, the next launch says whether HealthKit came with it.
+    static func launchNote() -> String {
+        guard HKHealthStore.isHealthDataAvailable() else { return "apple health: not on this device" }
+        guard entitled else { return "apple health: this install has no HealthKit permission" }
+        return "apple health: this install has HealthKit, copying "
+            + (UserDefaults.standard.bool(forKey: onKey) ? "is on" : "is off")
     }
 
     private static func currentStatus(on: Bool) -> Status {
@@ -130,13 +157,22 @@ final class AppleHealth: ObservableObject {
     func setupStarted() {
         defaults.set(true, forKey: Self.wantedKey)
         setupStopped = nil
+        let now = Date()
+        handoff = now
+        defaults.set(now, forKey: Self.handoffKey)
         Logbook.shared.add("apple health: handed to siboot")
+    }
+
+    private func endHandoff() {
+        handoff = nil
+        defaults.removeObject(forKey: Self.handoffKey)
     }
 
     /// tether-fit3://apple-health, opened by the siboot helper: `?done=1` once siboot installed Tether again,
     /// `?stopped=<why>` when it stopped. Shows the Apple Health page, which asks for permission when it can.
     func opened(_ url: URL) {
         guard url.scheme?.lowercased() == "tether-fit3", url.host?.lowercased() == "apple-health" else { return }
+        endHandoff()
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let stopped = items.first(where: { $0.name == "stopped" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -146,7 +182,7 @@ final class AppleHealth: ObservableObject {
             Logbook.shared.add("apple health: siboot stopped: \(Self.withoutEmail(why))")
         } else if items.contains(where: { $0.name == "done" }) {
             if status == .needsSiboot {
-                setupStopped = "siboot installed Tether again, but this install still has no Apple Health permission."
+                setupStopped = "siboot installed Tether again, but this install still has no Apple Health permission. Try once more, or do it by hand below."
             }
             Logbook.shared.add("apple health: siboot installed Tether again, "
                 + (status == .needsSiboot ? "still without HealthKit" : "with HealthKit"))
@@ -157,6 +193,19 @@ final class AppleHealth: ObservableObject {
     /// Tether came to the front: while Turn on Apple Health is waiting, an install that may use Apple Health
     /// opens the page that asks (in case the siboot helper couldn't open Tether itself).
     func resumeIfWanted() {
+        if let handoff {
+            let waited = Date().timeIntervalSince(handoff)
+            if status != .needsSiboot {
+                endHandoff()
+            } else if waited >= Self.handoffWait {
+                endHandoff()
+                Logbook.shared.add("apple health: no word from siboot within \(Int(Self.handoffWait / 60)) minutes")
+            } else if returnNoted != handoff {
+                // Back before siboot answered: a-Shell stops while Tether is in front, so the setup waits.
+                returnNoted = handoff
+                Logbook.shared.add("apple health: back in Tether \(Int(waited)) s after the hand-off, no word from siboot yet")
+            }
+        }
         if status == .off, defaults.bool(forKey: Self.wantedKey), !showSheet {
             showSheet = true
         }

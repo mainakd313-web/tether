@@ -1,12 +1,14 @@
 // The Band tab: the band itself, what it can do right now, and what the link uses day to day: notifications,
-// weather, music and keeping Tether running, with Permissions while one isn't allowed. Help and data holds
-// what's needed rarely: connection help, the log, the permissions once all are allowed, deleting health data
-// and forgetting the band. Version stays here. New sections go between the rows below.
+// the watch face and screen, weather, music and keeping Tether running, with Permissions while one isn't
+// allowed. Help and data holds what's needed rarely: connection help, the log, the permissions once all are
+// allowed, deleting health data and forgetting the band. Version stays here. New sections go between the rows
+// below.
+import Fit3Kit
 import SwiftUI
 
 /// The screens the Band tab opens.
 enum BandRoute: Hashable {
-    case notifications, permissions, connectHelp, log, helpAndData, backup, appleHealth
+    case notifications, permissions, connectHelp, log, helpAndData, backup, appleHealth, watchFace
 }
 
 struct BandView: View {
@@ -32,6 +34,9 @@ struct BandView: View {
                         permissionsLink
                             .appearReveal(3)
                     }
+                    BandRouteRow(route: .watchFace, title: "Watch face", systemName: "applewatch.watchface",
+                                 tint: Palette.accent, subtitle: watchFaceSubtitle, namespace: namespace)
+                        .scrollReveal()
                     WeatherRow()
                         .scrollReveal()
                     MusicRow()
@@ -80,6 +85,13 @@ struct BandView: View {
         let summary = permissionsSummary
         return BandRouteRow(route: .permissions, title: "Permissions", systemName: "hand.raised",
                             tint: summary.tint, subtitle: summary.subtitle, namespace: namespace)
+    }
+
+    private var watchFaceSubtitle: String {
+        if let current = band.faces?.current {
+            return "\(current.label) now. Switch faces and change the band's screen."
+        }
+        return "Switch faces and change the band's screen."
     }
 
     private var helpSubtitle: String {
@@ -132,6 +144,8 @@ struct BandRouteScreen: View {
             BackupView()
         case .appleHealth:
             AppleHealthView()
+        case .watchFace:
+            WatchFaceScreen()
         }
     }
 }

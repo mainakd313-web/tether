@@ -1,6 +1,7 @@
 // The Today tab: today's activity and the latest readings, nothing older; the week is the Health tab's weekly
 // report. Each card presses down when touched and grows into its own screen. UI-N's root shows this in the
-// Today tab; the status capsule opens the Band tab.
+// Today tab; the status capsule opens the Band tab. The Watch face card opens the band's faces and screen
+// settings.
 import Combine
 import Fit3Kit
 import SwiftUI
@@ -27,6 +28,10 @@ struct TodayView: View {
                 .navigationDestination(for: HealthMetric.self) { metric in
                     HealthDetailScreen(metric: metric, model: model)
                         .zoomDestination(metric, in: zoom)
+                }
+                .navigationDestination(for: TodayRoute.self) { route in
+                    WatchFaceScreen()
+                        .zoomDestination(route, in: zoom)
                 }
         }
         .onAppear { model.attach(band.store, revision: band.revision) }
@@ -63,6 +68,11 @@ private struct TodayScreen: View {
                     .appearReveal(0)
                 if snapshot.hasAnyData {
                     TodayVitalsGrid(snapshot: snapshot, zoom: zoom)
+                }
+                if band.hasBand || band.faces != nil {
+                    watchFaceLink
+                }
+                if snapshot.hasAnyData {
                     TodayFooter(lastSync: snapshot.lastSync, onOpenBand: onOpenBand)
                 }
             }
@@ -82,6 +92,17 @@ private struct TodayScreen: View {
         .refreshable {
             if band.hasBand { _ = await band.syncAndWait(timeout: 40) }
         }
+    }
+
+    /// The band's face, with a peek at the others on it. Opens the Watch face screen.
+    private var watchFaceLink: some View {
+        NavigationLink(value: TodayRoute.watchFace) {
+            WatchFaceCard()
+                .foregroundStyle(.primary)
+        }
+        .buttonStyle(.pressable)
+        .zoomSource(TodayRoute.watchFace, in: zoom)
+        .scrollReveal()
     }
 
     /// The first card: the day's activity, or what to do before there is any. A forgotten band leaves its

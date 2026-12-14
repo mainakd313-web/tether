@@ -91,25 +91,21 @@ struct AppleHealthView: View {
         VStack(alignment: .leading, spacing: 12) {
             paragraph("Tether can copy your band's data into Apple Health, but this install doesn't have Apple Health's permission yet. One tap asks siboot to give it:")
             VStack(alignment: .leading, spacing: 8) {
-                step(1, "Turn on Loopback in WireGuard.")
-                step(2, "Tap Turn on Apple Health. a-Shell mini opens siboot, which turns on HealthKit for Tether and installs Tether again by itself. Your data stays.")
-                step(3, "Tether opens again when it's done. Tap Allow when Apple Health asks.")
+                step(1, "If siboot is open in a-Shell mini, quit it first: Settings › Quit siboot. The setup can't start while it's open.")
+                step(2, "Turn on Loopback in WireGuard.")
+                step(3, "Tap Turn on Apple Health. a-Shell mini opens and starts siboot, which turns on HealthKit for Tether and installs Tether again by itself. Leave it alone until it's done. Your data stays.")
+                step(4, "Tether opens again when it's done. Tap Allow when Apple Health asks.")
             }
             if let stopped = health.setupStopped {
-                Label("siboot stopped: \(stopped)", systemImage: "exclamationmark.triangle.fill")
+                Label("The last try stopped: \(stopped)", systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
                     .foregroundStyle(Palette.statusFair)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button {
-                Task { await startSetup() }
-            } label: {
-                Label(health.setupStopped == nil ? "Turn on Apple Health" : "Try again", systemImage: "heart.text.square")
-                    .frame(maxWidth: .infinity)
+            // Refreshed every few seconds, so Start again comes back by itself while the page is open.
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                setupButton(now: context.date)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .disabled(opening)
             if notOpened {
                 Text("a-Shell mini didn't open. Install it from the App Store, or do it by hand below.")
                     .font(.footnote)
@@ -117,15 +113,15 @@ struct AppleHealthView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
-            Text("siboot already open in a-Shell mini? Quit it first (Settings › Quit siboot), then tap the button again. If siboot makes a new app ID for Tether later, this page asks again.")
+            Text("Nothing happening in a-Shell mini? siboot was probably still open: quit it, then tap the button again. If siboot makes a new app ID for Tether later, this page asks again.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup("Do it by hand") {
                 VStack(alignment: .leading, spacing: 8) {
                     step(1, "Turn on Loopback in WireGuard and start siboot in a-Shell mini.")
-                    step(2, "In siboot, open Tools, then Entitlements. Choose Tether's app ID and turn on HealthKit.")
-                    step(3, "Install Tether again: Install, Tether, Custom .ipa, paste the link, Get, Install. Refresh isn't enough. Your data is kept.")
+                    step(2, "In siboot, tap Tools, then Entitlements, then Load App IDs. Tap Tether, tick HealthKit and tap Enable 1.")
+                    step(3, "Install Tether again: tap Install, choose Custom .ipa, paste the link, tap Get, then Install. Refresh isn't enough. Your data is kept.")
                     step(4, "Open this page again and tap Copy to Apple Health.")
                     Button {
                         UIPasteboard.general.string = Self.installLink
@@ -141,6 +137,43 @@ struct AppleHealthView: View {
             }
             .font(.subheadline.weight(.semibold))
             .tint(Palette.accent)
+        }
+    }
+
+    /// Turn on Apple Health, or, while siboot is still at the last one, what's happening and when it may be
+    /// started again: a second tap only queues another run behind the first in a-Shell.
+    @ViewBuilder
+    private func setupButton(now: Date) -> some View {
+        let waiting = health.handoff.map { now.timeIntervalSince($0) < AppleHealth.handoffWait } ?? false
+        let againAt = health.handoff.map { $0.addingTimeInterval(AppleHealth.startAgainAfter) }
+        let held = waiting && (againAt.map { now < $0 } ?? false)
+        VStack(alignment: .leading, spacing: 10) {
+            if waiting {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("siboot is setting it up in a-Shell mini", systemImage: "hourglass")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Go back to a-Shell mini and leave it on screen until Tether opens by itself. It takes about a minute. If siboot's page is open there and nothing moves, quit siboot (Settings › Quit siboot): the setup starts right after.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Button {
+                Task { await startSetup() }
+            } label: {
+                Label(waiting ? "Start again" : (health.setupStopped == nil ? "Turn on Apple Health" : "Try again"),
+                      systemImage: waiting ? "arrow.clockwise" : "heart.text.square")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .disabled(opening || held)
+            if held, let againAt {
+                Text("You can start again at \(againAt.formatted(date: .omitted, time: .shortened)) if nothing happens.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

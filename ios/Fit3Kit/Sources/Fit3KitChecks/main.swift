@@ -250,6 +250,27 @@ do { // two 3F chunks carrying 118 steps, plus trailing bytes that look like a s
     _ = rx2.accept([0x3f, 0x08, 0, 0, 0, 0, 1, 2])
     check(rx2.accept([0x3f, 0x0a, 2, 0, 0, 0, 3])?.reply == [0x3e, 0x08, 2, 0, 0, 0], "missing chunk refused")
     check(rx2.accept([0x42, 1]) == nil, "non-chunk ignored by receiver")
+    // A chunk missing in the middle: refused once, then the rest of that transfer goes by unanswered until
+    // it ends, and the band's next transfer is taken whole.
+    let rx3 = LargeDataReceiver()
+    _ = rx3.accept([0x3f, 0x08, 0, 0, 0, 0, 1])
+    _ = rx3.accept([0x3f, 0x09, 1, 0, 0, 0, 2])
+    let gap = rx3.accept([0x3f, 0x09, 3, 0, 0, 0, 4])
+    check(gap?.reply == [0x3e, 0x08, 3, 0, 0, 0] && gap?.ignored == false && rx3.broken, "a missing middle chunk is refused once")
+    let after = (4...6).map { rx3.accept([0x3f, 0x09, UInt8($0), 0, 0, 0, 9]) }
+    check(after.allSatisfy { $0?.reply == nil && $0?.ignored == true && $0?.payload == nil } && rx3.letGo == 3,
+          "the chunks after it are let go without answers")
+    let tail = rx3.accept([0x3f, 0x0a, 7, 0, 0, 0, 9])
+    check(tail?.ignored == true && tail?.reply == nil && !rx3.broken && rx3.letGo == 4, "its last chunk ends the broken transfer")
+    _ = rx3.accept([0x3f, 0x08, 0, 0, 0, 0, 5])
+    let whole = rx3.accept([0x3f, 0x0a, 1, 0, 0, 0, 6])
+    check(whole?.payload == [5, 6] && whole?.reply == [0x3e, 0x09, 2, 0, 0, 0], "the next transfer is taken whole")
+    let rx4 = LargeDataReceiver()
+    _ = rx4.accept([0x3f, 0x08, 0, 0, 0, 0, 1])
+    _ = rx4.accept([0x3f, 0x09, 2, 0, 0, 0, 2])
+    let restart = rx4.accept([0x3f, 0x08, 0, 0, 0, 0, 7])
+    check(restart?.ignored == false && restart?.reply == nil && !rx4.broken && rx4.next == 1,
+          "a new transfer starting clears a broken one")
 }
 do { // vitals
     func vital(_ type: UInt8, _ fields: [[UInt8]]) -> [UInt8] {
@@ -502,6 +523,33 @@ do { // a band that never answers
     check(sync.syncing && busy, "sync running while waiting")
     clock.advance(HealthSync.quietTimeout + 1)
     check(!sync.syncing && !busy && status == "The band didn't send its data. Tap Sync to try again.", "quiet band times out: \(status)")
+}
+do { // a chunk goes missing half-way (band log, 2026-12-14): refused once, the rest goes by, no sync done
+    let clock = FakeClock(Date(timeIntervalSince1970: 1_797_000_000))
+    var sent: [[UInt8]] = []
+    var logs: [String] = []
+    var outcomes: [HealthSync.Outcome] = []
+    let sync = HealthSync(store: HealthStore(fileURL: nil), clock: { clock.now }, schedule: { clock.schedule($0, $1) },
+                          send: { sent.append($0) }, log: { logs.append($0) })
+    sync.onFinished = { outcomes.append($0) }
+    sync.sessionDidBecomeReady()
+    clock.advance(2)
+    let before = sent.count
+    sync.handle([0x3f, 0x08, 0, 0, 0, 0, 1])
+    sync.handle([0x3f, 0x09, 1, 0, 0, 0, 2])
+    sync.handle([0x3f, 0x09, 3, 0, 0, 0, 4])   // chunk 2 never came
+    for n in 4...40 {
+        sync.handle([0x3f, 0x09, UInt8(n), 0, 0, 0, 9])
+        clock.advance(0.03)
+    }
+    sync.handle([0x3f, 0x0a, 41, 0, 0, 0, 9])
+    check(sent[before...].filter { $0.first == 0x3e } == [[0x3e, 0x08, 3, 0, 0, 0]],
+          "a missing chunk is refused once, not chunk by chunk")
+    check(logs.contains("HEALTH broken transfer ended; let 38 chunks go"), "the chunks let go are counted in the log")
+    clock.advance(5)
+    check(sync.syncing && outcomes.isEmpty, "a broken transfer doesn't make the sync done")
+    clock.advance(HealthSync.quietTimeout)
+    check(!sync.syncing && outcomes == [.wentQuiet], "it ends as gone quiet, and the band keeps the data")
 }
 
 // --- Readings measured weeks ago (the real band held only hand-measured stress and SpO2) -----

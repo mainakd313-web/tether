@@ -206,9 +206,17 @@ public final class HealthSync {
     public func handle(_ msg: [UInt8]) {
         let chunk = large.accept(msg)
         if chunk != nil { watchTransfer() }
+        if let chunk, chunk.ignored {
+            // More of a transfer that broke, refused once already. Nothing of it is stored, so no done timer
+            // may call the sync complete: the band keeps the data and sends it again.
+            if !large.broken { log("HEALTH broken transfer ended; let \(large.letGo) chunks go") }
+            doneToken += 1
+            return
+        }
         if let chunk, chunk.payload == nil {
             if let reply = chunk.reply {
-                log("HEALTH transfer refused: \(Array(msg.prefix(6)).hex)")
+                log("HEALTH transfer refused: \(Array(msg.prefix(6)).hex)" +
+                    (large.broken ? "; letting the rest of it go until the band starts again" : ""))
                 send(reply)
                 // None of it was stored, so no done timer may call the sync complete: the band sends the
                 // transfer again, or the quiet timeout ends the sync as gone quiet.

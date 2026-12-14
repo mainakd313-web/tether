@@ -1,5 +1,6 @@
 // Tether for iPhone. One band session over the SAP link: the handshake, the four-step setup,
-// battery, health sync, notifications with their app icons, and the call agent. A port of the protocol
+// battery, health sync, notifications with their app icons, the call agent, watch faces and the band's
+// screen settings. A port of the protocol
 // half of Tether's js/band.js, which runs against a real Galaxy Fit3 (firmware R390XXU0AZE2); the icon
 // exchange, the band's notification commands and the capability retries follow Fit3BleClient.kt from
 // yuriyurin/Fit3-App (GPL-3.0-only). The app hands it every notification from the band and writes the
@@ -77,6 +78,23 @@ public final class BandSession {
     public var onWeatherRequest: ((WeatherCodec.Request) -> Void)?
     /// The band's music screen asked for something or a button on it was used. Answer with `sendMedia`.
     public var onMediaRequest: ((MediaCodec.Request) -> Void)?
+    /// The band sent its faces, or named the face it shows now. `faces` has the result.
+    public var onFaces: ((WatchFaceCodec.FacesInfo) -> Void)?
+    /// How a `selectFace` ended: true when the band confirmed that face; false when it named another one,
+    /// didn't answer within `faceTimeout`, or the link went away first. Called once for every true return.
+    public var onFaceSelected: ((_ face: WatchFaceCodec.Face, _ confirmed: Bool) -> Void)?
+    /// The band reported settings: all of them, or the ones a change touched. `bandSettings` has them merged.
+    public var onSettings: ((BandSettings) -> Void)?
+
+    /// The band's faces from its last list, with the current one moved by its later answers; nil until it
+    /// answers `requestFaces`. Kept when the link goes, since it describes the band.
+    public private(set) var faces: WatchFaceCodec.FacesInfo?
+    /// Every setting the band has reported, merged; empty until it answers `requestSettings`.
+    public private(set) var bandSettings = BandSettings()
+    /// The band has this long to confirm a new face, as in Fit3-App.
+    public static let faceTimeout: TimeInterval = 8
+    /// A changed setting is read back this long after it was written, as Fit3-App does.
+    public static let settingReadBack: TimeInterval = 0.6
     /// Draws an app's icon at the size the band asks for (52 or 112 px on the Fit3). Called when the band
     /// requests an icon. While it is nil, notifications don't offer one.
     public var iconProvider: ((_ app: ForwardedApp, _ size: Int) -> NotificationIcon?)?
@@ -100,6 +118,9 @@ public final class BandSession {
     private var iconPump = 0
     /// What each icon transfer is, for its two log lines.
     private var iconLabels: [String: String] = [:]
+    /// The face `selectFace` asked for, until the band answers.
+    private var pendingFace: WatchFaceCodec.Face?
+    private var faceToken = 0
 
     public init(store: HealthStore,
                 clock: @escaping () -> Date = { Date() },
@@ -144,6 +165,11 @@ public final class BandSession {
         iconFormat = 0
         iconSizes = []
         iconsAnnounced.removeAll()
+        faceToken += 1
+        if let asked = pendingFace {
+            pendingFace = nil
+            onFaceSelected?(asked, false)
+        }
     }
 
     // MARK: Receiving
@@ -198,12 +224,22 @@ public final class BandSession {
         case SapService.oobe:
             onSetup(message)
         case SapService.settings:
-            // The reply to our request, or the band's own push while it charges. The push gets no answer.
+            // Battery: the reply to our request, or the band's own push while it charges, which gets no
+            // answer. Settings: the full list, or the band's answer to one change.
             if let reading = BatteryCodec.parse(message) {
                 battery = reading
                 batteryAt = clock()
                 onInfo?()
+            } else if let full = BandSettingsCodec.parseFullSettings(message) {
+                bandSettings = bandSettings.merging(full.raw)
+                log("settings: \(full.raw.count) from the band")
+                onSettings?(bandSettings)
+            } else if let params = BandSettingsCodec.parseChangeReply(message) {
+                bandSettings = bandSettings.merging(params)
+                onSettings?(bandSettings)
             }
+        case SapService.watchface:
+            onFaceMessage(message)
         case SapService.notifications:
             onNotificationMessage(message)
         case SapService.call:
@@ -282,8 +318,16 @@ public final class BandSession {
                 }
                 onBandClearedNotifications?()
             case .delete(let sequence):
-                // The wearer deleted it, so the band had it.
-                if pendingNotes.remove(sequence) != nil { onNoteResult?(sequence, true) }
+                if pendingNotes.remove(sequence) != nil {
+                    // The wearer deleted it, so the band had it.
+                    onNoteResult?(sequence, true)
+                } else if let oldest = pendingNotes.min() {
+                    // About half a second after each new notification the band sends 02 01 with a number of
+                    // its own, one higher each time, across links and launches (band log, 2026-12-14): it
+                    // took the notification. That reply was the only one ever seen, so this is the answer.
+                    pendingNotes.remove(oldest)
+                    onNoteResult?(oldest, true)
+                }
             case .showOnPhone:
                 break
             }
@@ -292,6 +336,34 @@ public final class BandSession {
         if let ack = NotificationCodec.parseAck(message), pendingNotes.remove(ack.sequence) != nil {
             onNoteResult?(ack.sequence, ack.accepted)
         }
+    }
+
+    /// Service 6 from the band: its list of faces, or the face it shows now (also its answer to a change).
+    private func onFaceMessage(_ message: [UInt8]) {
+        if let info = WatchFaceCodec.parseAllFacesInfo(message) {
+            faces = info
+            log("faces: \(info.faces.count) on the band, \(info.faces.filter(\.selectable).count) can be picked")
+            onFaces?(info)
+            return
+        }
+        guard let reply = WatchFaceCodec.parseSelection(message) else { return }
+        let known = faces?.faces ?? []
+        let now = WatchFaceCodec.resolveCurrent(wireId: reply.id, sampler: reply.sampler, in: known)
+        if let now, let info = faces, known.contains(where: { $0.id == now.id && $0.sampler == now.sampler }) {
+            let moved = known.map {
+                WatchFaceCodec.Face(id: $0.id, wireId: $0.wireId, sampler: $0.sampler, name: $0.name,
+                                    current: $0.id == now.id && $0.sampler == now.sampler)
+            }
+            let updated = WatchFaceCodec.FacesInfo(currentId: now.id, maximum: info.maximum, faces: moved)
+            faces = updated
+            onFaces?(updated)
+        }
+        guard reply.changed, let asked = pendingFace else { return }
+        pendingFace = nil
+        faceToken += 1
+        let confirmed = now.map { $0.id == asked.id && $0.sampler == asked.sampler } ?? false
+        log(confirmed ? "faces: the band changed its face" : "faces: the band kept another face")
+        onFaceSelected?(asked, confirmed)
     }
 
     private func becomeReady() {
@@ -341,6 +413,56 @@ public final class BandSession {
 
     public func requestBattery() {
         send(service: SapService.settings, message: BatteryCodec.request)
+    }
+
+    /// Asks the band for its faces. False before the band is ready. The list comes through `onFaces`.
+    @discardableResult
+    public func requestFaces() -> Bool {
+        guard phase == .ready else { return false }
+        return send(service: SapService.watchface, message: WatchFaceCodec.allFacesInfoRequest)
+    }
+
+    /// Makes `face` current on the band. Only a face from the band's own list, in a style it has, that can
+    /// be picked remotely is sent, one change at a time; false otherwise, or before the band is ready. The
+    /// band's answer comes through `onFaceSelected`.
+    @discardableResult
+    public func selectFace(_ face: WatchFaceCodec.Face) -> Bool {
+        guard phase == .ready, pendingFace == nil,
+              faces?.faces.contains(where: { $0.id == face.id && $0.sampler == face.sampler }) == true,
+              let message = WatchFaceCodec.selectRequest(face),
+              send(service: SapService.watchface, message: message) else { return false }
+        pendingFace = face
+        faceToken += 1
+        let token = faceToken
+        later(Self.faceTimeout) { me in
+            guard me.faceToken == token, let asked = me.pendingFace else { return }
+            me.pendingFace = nil
+            me.log("faces: the band didn't confirm the new face")
+            me.onFaceSelected?(asked, false)
+        }
+        return true
+    }
+
+    /// Asks the band for all its settings. False before the band is ready. They come through `onSettings`.
+    @discardableResult
+    public func requestSettings() -> Bool {
+        guard phase == .ready else { return false }
+        return send(service: SapService.settings, message: BandSettingsCodec.fullSettingsRequest)
+    }
+
+    /// Writes one setting, then reads back what the band kept (`onSettings`). False before the band is
+    /// ready, or for a value the band doesn't take.
+    @discardableResult
+    public func changeSetting(_ change: BandSettingChange) -> Bool {
+        guard phase == .ready, let message = BandSettingsCodec.request(for: change),
+              send(service: SapService.settings, message: message) else { return false }
+        if let readBack = BandSettingsCodec.readBack(after: change) {
+            later(Self.settingReadBack) { me in
+                guard me.phase == .ready else { return }
+                me.send(service: SapService.settings, message: readBack)
+            }
+        }
+        return true
     }
 
     /// Shows a forecast on the band's weather screen. False when the band isn't ready.

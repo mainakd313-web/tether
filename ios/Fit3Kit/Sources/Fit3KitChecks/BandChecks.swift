@@ -652,6 +652,29 @@ func runBandChecks() {
               "phone-side clear and delete packets")
     }
 
+    // MARK: Session: the band's answer to a new notification
+
+    do {
+        let (session, clock, wire) = makeSession()
+        bringUp(session, clock)
+        clock.advance(2)
+        let note = session.sendNotification(title: "a", text: "b", app: .messages)
+        clock.advance(0.5)
+        // As captured (2026-12-14): 02 01 and the band's own number, not Tether's sequence.
+        fromBand(session, SapService.notifications, h("0201bc2e0000"))
+        check(note != nil && note != 0x2ebc && wire.results.count == 1 && wire.results.first?.0 == note
+              && wire.results.first?.1 == true, "the band's answer to a new notification confirms it")
+        fromBand(session, SapService.notifications, h("0201bd2e0000"))
+        clock.advance(BandSession.noteTimeout + 1)
+        check(wire.results.count == 1, "with nothing waiting, another one changes nothing, and no timeout follows")
+        let first = session.sendNotification(title: "c", text: "d", app: .messages)
+        let second = session.sendNotification(title: "e", text: "f", app: .messages)
+        fromBand(session, SapService.notifications, h("0201be2e0000"))
+        check(wire.results.count == 2 && wire.results.last?.0 == first, "two waiting: the older one is answered first")
+        fromBand(session, SapService.notifications, h("0201bf2e0000"))
+        check(wire.results.count == 3 && wire.results.last?.0 == second && wire.results.last?.1 == true, "then the newer one")
+    }
+
     // MARK: Session: a second handshake on the same link starts the session over
 
     do {
@@ -736,6 +759,120 @@ func runBandChecks() {
         check(out.count == 1 && out.first?.service == SapService.weather && out.first?.message == WeatherCodec.packet(report),
               "the forecast goes out on the weather service as one message")
         check(!wire.logs.contains { $0.contains(Array("Testville".utf8).hex) }, "the place's name isn't written to the log")
+    }
+
+    // MARK: Session: watch faces (service 6)
+
+    do {
+        let (session, clock, wire) = makeSession()
+        var lists: [WatchFaceCodec.FacesInfo] = []
+        var answers: [(id: Int, sampler: Int, confirmed: Bool)] = []
+        session.onFaces = { lists.append($0) }
+        session.onFaceSelected = { answers.append(($0.id, $0.sampler, $1)) }
+        check(!session.requestFaces(), "no face list asked before the band is ready")
+        bringUp(session, clock)
+        clock.advance(3)
+        var start = wire.frames.count
+        check(session.requestFaces(), "the face list is asked once the band is ready")
+        check(sent(wire, from: start).map { [UInt8($0.service)] + $0.message } == [[6, 0x00]],
+              "the face list request goes out on service 6")
+        // The owner's band: six faces, Photos (254) current.
+        fromBand(session, SapService.watchface, hx("""
+            c000fe010a02060306
+            180a04fe05053130303030060e77665f6e616d652d303032353400080009000a000b010c000d011e04
+            1808041905053130303032060e77665f6e616d652d303030323500080309010a030b000c00
+            1808045905053430303030060e77665f6e616d652d303030383900080209020a020b000c00
+            1808045705053430303030060e77665f6e616d652d303030383700080109030a010b000c00
+            1808041605053430303031060e77665f6e616d652d303030323200080009040a000b000c00
+            1808041c05053130303034060e77665f6e616d652d303030323800080009050a000b000c00
+            """))
+        let faces = session.faces?.faces ?? []
+        check(lists.count == 1 && faces.count == 6 && session.faces?.current?.id == 254, "the band's six faces, Photos current")
+        check(wire.logs.contains("faces: 6 on the band, 6 can be picked"), "the face count is logged")
+
+        start = wire.frames.count
+        check(faces.count == 6 && session.selectFace(faces[1]), "a face from the band's list can be picked")
+        check(sent(wire, from: start).map(\.message) == [h("0304191d03")], "the select message names Animals and its style")
+        check(!session.selectFace(faces[2]), "one face change at a time")
+        fromBand(session, SapService.watchface, h("c304191d03"))
+        check(answers.count == 1 && answers[0].id == 25 && answers[0].sampler == 3 && answers[0].confirmed,
+              "the band's answer confirms the face")
+        check(session.faces?.current?.id == 25 && session.faces?.faces.filter(\.current).count == 1 && lists.count == 2,
+              "the list moves its mark to Animals")
+
+        check(session.selectFace(faces[2]), "the next change once the band has answered")
+        clock.advance(BandSession.faceTimeout + 0.1)
+        check(answers.count == 2 && answers[1].id == 89 && !answers[1].confirmed, "no answer in time: not confirmed")
+        check(wire.logs.contains("faces: the band didn't confirm the new face"), "the missing answer is logged")
+
+        check(session.selectFace(faces[3]), "a change after a missing answer")
+        fromBand(session, SapService.watchface, h("c304161d00"))
+        check(answers.count == 3 && answers[2].id == 87 && !answers[2].confirmed && session.faces?.current?.id == 22,
+              "the band names another face: not confirmed, and the list shows the band's face")
+        fromBand(session, SapService.watchface, h("4204fe1d00"))
+        check(session.faces?.current?.id == 254 && answers.count == 3, "a current-face reply moves the mark without an answer")
+        check(!session.selectFace(WatchFaceCodec.Face(id: 30, wireId: 30, sampler: 0, name: nil, current: false)),
+              "a face the band doesn't have isn't sent")
+        check(!session.selectFace(WatchFaceCodec.Face(id: 25, wireId: 25, sampler: 1, name: nil, current: false)),
+              "a style the band doesn't have isn't sent")
+
+        check(session.selectFace(faces[4]), "a change just before the link goes")
+        session.reset()
+        check(answers.count == 4 && answers[3].id == 22 && !answers[3].confirmed, "the link went away: not confirmed")
+        clock.advance(10)
+        check(answers.count == 4, "and reported only once")
+        check(session.faces?.faces.count == 6 && !session.requestFaces(), "the list stays, but nothing is asked without a link")
+    }
+
+    // MARK: Session: the band's settings (service 11)
+
+    do {
+        let (session, clock, wire) = makeSession()
+        var reports: [BandSettings] = []
+        session.onSettings = { reports.append($0) }
+        check(!session.requestSettings() && !session.changeSetting(.alwaysOnDisplay(true)),
+              "no settings traffic before the band is ready")
+        bringUp(session, clock)
+        clock.advance(3)
+        var start = wire.frames.count
+        check(session.requestSettings(), "the settings are asked once the band is ready")
+        check(sent(wire, from: start).map { [UInt8($0.service)] + $0.message } == [[11, 0x20]],
+              "the full-settings request goes out on service 11")
+        // Fit3SettingsCodecTest's capture from an AZA3 band.
+        fromBand(session, SapService.settings, hx("""
+            60 16 00 00 01 00 02 00 03 01 04 01 05 01 00 06 01 00 07 0A 08 01 09 00 0A 01 0B 00 0C 00 0D 01
+            0E 3C 00 0F 14 00 10 00 00 11 01 00 12 00 00 13 01 14 00 15 01
+            """))
+        check(reports.count == 1 && session.bandSettings.brightness == 10 && session.bandSettings.alwaysOnDisplay == false &&
+              session.bandSettings.screenTimeout == 60, "the full settings reach the app")
+        check(wire.logs.contains("settings: 22 from the band"), "the settings count is logged")
+
+        start = wire.frames.count
+        check(session.changeSetting(.alwaysOnDisplay(true)), "a switch is written")
+        clock.advance(0.3)
+        check(sent(wire, from: start).map(\.message) == [[0x06, 0x09, 0x01]], "on the display message, nothing read back yet")
+        clock.advance(0.4)
+        check(sent(wire, from: start).map(\.message) == [[0x06, 0x09, 0x01], [0x20]], "then the full settings are read back")
+        fromBand(session, SapService.settings, [0x46, 0x09, 0x01])
+        check(reports.count == 2 && session.bandSettings.alwaysOnDisplay == true && session.bandSettings.brightness == 10,
+              "the band's answer merges over what it reported")
+
+        start = wire.frames.count
+        check(session.changeSetting(.screenTimeout(15)), "the screen timeout is written")
+        clock.advance(1)
+        check(sent(wire, from: start).map(\.message) == [[0x07, 0x0e, 0x0f, 0x00], [0x07]], "and read back on its own")
+        start = wire.frames.count
+        check(!session.changeSetting(.screenTimeout(60)) && !session.changeSetting(.brightness(11)) &&
+              wire.frames.count == start, "values the band doesn't take aren't sent")
+
+        fromBand(session, SapService.settings, [0x42, 0x05, 0x24, 0x06, 0x00])
+        check(session.battery?.percent == 36 && reports.count == 2, "battery replies stay battery readings")
+
+        check(session.changeSetting(.raiseToWake(false)), "a change just before the link goes")
+        session.reset()
+        start = wire.frames.count
+        clock.advance(1)
+        check(wire.frames.count == start, "no read-back after the link went")
     }
 
     // MARK: Session: music (service 9)
