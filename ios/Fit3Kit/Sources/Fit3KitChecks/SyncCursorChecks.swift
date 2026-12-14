@@ -120,6 +120,18 @@ func runSyncCursorChecks() {
         check(rig.outcomes.count == 4 && rig.outcomes.last == .completed && rig.store.lastFullSync == rig.requestTimes[3] &&
               rig.store.lastAsked == rig.requestTimes[3], "that counts as a full sync")
         check(rig.requests.count == 4, "and no further request")
+
+        // Opened two minutes later with nothing new (band log, 2026-12-14): no second download of everything.
+        rig.clock.advance(120)
+        rig.sync.sync()
+        rig.answer()
+        rig.clock.advance(HealthSync.firstDataWait + 5)
+        check(rig.requests.count == 5 && syncStart(rig.requests[4]) != 0 && rig.outcomes.count == 5
+              && rig.outcomes.last == .completed && rig.status == "Up to date. No new data on the band.",
+              "nothing new two minutes after a sync is just that: no request for everything")
+        check(rig.logs.contains { $0.hasPrefix("health sync: nothing new since the last sync ") }, "and the log says so")
+        check(rig.store.lastAsked == rig.requestTimes[4] && rig.store.lastFullSync == rig.requestTimes[3],
+              "it moves where the next sync starts, not the last full sync")
     }
 
     do { // a request for everything that brings nothing ends there, without asking again

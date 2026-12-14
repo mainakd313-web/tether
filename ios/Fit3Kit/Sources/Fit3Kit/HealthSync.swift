@@ -40,6 +40,10 @@ public final class HealthSync {
     /// Seconds a sync that asked waits for the first data before it is called done. A real band answers at
     /// once but takes up to about 3 s more to start sending; a sync called done before that ends too early.
     public static let firstDataWait: TimeInterval = 8
+    /// Asking for what's new that brings nothing this soon after the last sync is the band having nothing
+    /// new: it sends only what it hasn't sent this phone yet, whatever time the request starts from (band
+    /// log, 2026-12-14). Only after a longer gap does Tether ask for everything to be sure.
+    public static let recentSync: TimeInterval = 30 * 60
 
     /// Where a sync asks the band to start: nil for everything it keeps (the first sync, once a week, or
     /// when the phone's clock went back).
@@ -551,12 +555,17 @@ public final class HealthSync {
                     return
                 }
                 if !me.fullExchange {
-                    // Asking for what's new brought nothing, not even the hours before the last sync that it
-                    // asks for again. In case the band read the request another way, ask once for everything.
-                    me.log("health sync: nothing came; asking for everything the band keeps, to be sure")
-                    me.requestData(everything: true)
-                    me.scheduleDone()
-                    return
+                    if let last = me.store.lastSync, me.startedAt.timeIntervalSince(last) < Self.recentSync {
+                        // Nothing new since a sync minutes ago: normal, and no reason for the 28 days again.
+                        me.log("health sync: nothing new since the last sync \(Int(me.startedAt.timeIntervalSince(last) / 60)) min ago")
+                    } else {
+                        // Asking for what's new brought nothing after a long gap. In case the band read the
+                        // request another way, ask once for everything.
+                        me.log("health sync: nothing came; asking for everything the band keeps, to be sure")
+                        me.requestData(everything: true)
+                        me.scheduleDone()
+                        return
+                    }
                 }
             }
             // A request the band neither confirmed nor answered with data says nothing about what's here.
