@@ -23,7 +23,8 @@ lines.forEach((line, i) => {
 const script = `#!/bin/sh
 # Tether's Turn on Apple Health button (Band > Help and data > Apple Health) runs this in a-Shell mini through
 # an ashellmini: link, as if this line were typed there:
-#   pbcopy <Tether's link> | curl -fsSL https://raw.githubusercontent.com/mainakd313-web/tether/<commit>/tools/siboot/apple-health.sh | sh
+#   pbcopy <Tether's link> | curl -fsSL https://raw.githubusercontent.com/mainakd313-web/tether/<commit>/tools/siboot/apple-health.sh | sh -s <tap>
+# where <tap> is when the button was tapped (Unix seconds): a run that waited behind siboot too long is skipped.
 # The link names a commit, so what runs is always this exact file. Tether's link is copied first, for siboot's
 # Custom .ipa box in case anything here stops.
 #
@@ -49,7 +50,7 @@ else
   printf '%s\\n' \\
 ${lines.map((line) => `    '${line}' \\`).join("\n")}
     > "$DIR/apple_health.py"
-  python3 "$DIR/apple_health.py"
+  python3 "$DIR/apple_health.py" "$1"
 fi
 `;
 

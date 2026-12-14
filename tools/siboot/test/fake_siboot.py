@@ -72,6 +72,11 @@ def install_run(self, c, custom):
     time.sleep(0.5)
     if SCENARIO == "installfails":
         raise app_mod.Failure("Couldn't reach this iPhone (test). Check Loopback and try again.")
+    if SCENARIO == "newappid":
+        # The question siboot asks before it makes an App ID (app.py, install_run): the helper takes it.
+        if not self.confirm("Use an App ID?", "Tether uses 1 of your 9 App IDs left this week.", "Install"):
+            raise app_mod.Cancelled("Install cancelled.")
+        note("confirmed")
     if not any(a.identifier.startswith("app.tether.fit3.") for a in FakePortal.ids):
         FakePortal.ids.append(portal.AppId("ID-NEW", "app.tether.fit3." + TEAM, "Tether", {}, 0))
     install.remember(install.Installed(bundle_id="app.tether.fit3." + TEAM, original_id="app.tether.fit3",

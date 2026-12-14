@@ -4,6 +4,9 @@
 # and the install in for). Needs dash and Python 3 with `cryptography` (siboot needs it).
 #
 #   SIBOOT_SRC=/path/to/siboot/ashell bash tools/siboot/test/run.sh [scenario ...]
+#
+# The script runs as Tether's link runs it, `sh -s <tap>`, with the tap a moment ago unless the scenario says
+# otherwise.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SH="$HERE/../apple-health.sh"
@@ -21,29 +24,42 @@ expect() {   # scenario, the steps fake_siboot logged, the start of the link Tet
     noappid) echo "serving download app_ids install app_ids app_ids add_capability install quit|$DONE" ;;
     refuse) echo "serving download app_ids app_ids add_capability quit|${STOPPED}Apple%20refused%20HEALTHKIT" ;;
     installfails) echo "$NORMAL|${STOPPED}Couldn%27t%20reach" ;;
-    quitearly) echo "|" ;;
+    newappid) echo "serving download app_ids app_ids add_capability install confirmed quit|$DONE" ;;
+    quitearly) echo "*|${STOPPED}siboot%20was%20closed%20before%20the%20setup%20finished" ;;   # quit while it works
+    stale|later) echo "|" ;;
   esac
 }
 
-for scenario in "${@:-normal noappid refuse busy installfails slowstart quitearly}"; do
+for scenario in "${@:-normal noappid refuse busy installfails slowstart newappid quitearly stale later}"; do
  for s in $scenario; do
   T=$(mktemp -d)
   mkdir -p "$T/home/Documents/bin" "$T/bin"
   cp "$HERE/fake_siboot.py" "$T/home/Documents/bin/siboot"
   printf '#!/bin/sh\necho "$@" >> "$AH_OPENED"\n' > "$T/bin/openurl"
   chmod +x "$T/bin/openurl"
+  tap=$(date +%s)
+  case "$s" in
+    stale) tap=$((tap - 20 * 60)) ;;   # waited behind siboot for 20 minutes
+    later) mkdir -p "$T/home/Documents/.tether"; echo $((tap + 5)) > "$T/home/Documents/.tether/apple-health-done" ;;
+  esac
   ( cd "$T" && export AH_LOG="$T/log" AH_OPENED="$T/opened" AH_SCENARIO="$s" SIBOOT_DEVICE="127.0.0.1:9" &&
-    cat "$SH" | env HOME="$T/home" TERM_PROGRAM=a-Shell PATH="$T/bin:$PATH" timeout 120 dash ) > "$T/out" 2>&1
+    cat "$SH" | env HOME="$T/home" TERM_PROGRAM=a-Shell PATH="$T/bin:$PATH" timeout 120 dash -s "$tap" ) > "$T/out" 2>&1
   steps=$(python3 -c 'import json,sys; print(" ".join(json.loads(l)[0] for l in open(sys.argv[1])))' "$T/log" 2>/dev/null)
   opened=$(cat "$T/opened" 2>/dev/null)
   want=$(expect "$s")
   ok=1
-  if [ "$s" = quitearly ]; then
+  [ "${want%%|*}" = "*" ] || [ "$steps" = "${want%%|*}" ] || ok=0
+  if [ -z "${want#*|}" ]; then
     [ -z "$opened" ] || ok=0
   else
-    [ "$steps" = "${want%%|*}" ] || ok=0
     case "$opened" in "${want#*|}"*) ;; *) ok=0 ;; esac
   fi
+  case "$s" in
+    stale) tr "\n" " " < "$T/out" | grep -q "skipped a Turn on Apple Health" || ok=0 ;;
+    later) tr "\n" " " < "$T/out" | grep -q "nothing left to do" || ok=0 ;;
+    normal) [ -f "$T/home/Documents/.tether/apple-health-done" ] || ok=0
+            grep -q "turning on HealthKit" "$T/home/Documents/tether-apple-health.txt" || ok=0 ;;
+  esac
   cmp -s "$T/home/Documents/.tether/apple_health.py" "$PY" || ok=0
   if [ $ok = 1 ]; then
     echo "ok   $s"
