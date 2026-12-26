@@ -38,7 +38,7 @@ enum WeekWords {
     /// The first letter made a capital: the report's words start lower case to sit inside sentences.
     static func sentence(_ text: String) -> String {
         guard let first = text.first else { return text }
-        return first.uppercased() + String(text.dropFirst())
+        return (first.uppercased() + String(text.dropFirst())).unbroken
     }
 
     /// "6 days in a row", "1 night", "Not right now".
@@ -306,6 +306,7 @@ private struct WeekBarsChart: View {
                 }
             }
         }
+        .chartTextSize()
         .frame(height: 200)
     }
 

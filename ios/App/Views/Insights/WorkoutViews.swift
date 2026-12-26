@@ -368,15 +368,12 @@ private struct WorkoutHeader: View {
 
     var body: some View {
         HealthHero(caption: WorkoutFormat.when(workout), detail: detail) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HealthFigure(unit: "moving") {
                 Text(WorkoutFormat.duration(workout.seconds))
                     .numberFont(size: 56)
                     .monospacedDigit()
                     .foregroundStyle(Palette.active)
                     .accessibilityLabel(WorkoutFormat.spoken(workout.seconds))
-                Text("moving")
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -512,9 +509,9 @@ private struct WorkoutZonesCard: View {
                                        tint: Color.secondary)
                     }
                 }
-                Text(ownMax ? "Zones are shares of the maximum heart rate you set, \(maxHeart) bpm."
-                            : "Zones are shares of your maximum heart rate, \(maxHeart) bpm, estimated from your age. "
-                                + "You can set your own in your profile.")
+                Text((ownMax ? "Zones are shares of the maximum heart rate you set, \(maxHeart) bpm."
+                             : "Zones are shares of your maximum heart rate, \(maxHeart) bpm, estimated from your age. "
+                                 + "You can set your own in your profile.").unbroken)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -578,6 +575,43 @@ private struct WorkoutZoneRow: View {
     }
 }
 
+/// One split: its name, its bar and its time, with the bar under the other two at the largest text sizes.
+private struct WorkoutSplitRow: View {
+    let name: String
+    let time: String
+    let fraction: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                NameAndValue {
+                    figure(name)
+                } value: {
+                    figure(time)
+                }
+                bar
+            }
+        } else {
+            HStack(spacing: 12) {
+                figure(name)
+                    .frame(minWidth: 64, alignment: .leading)
+                bar
+                figure(time)
+                    .frame(minWidth: 52, alignment: .trailing)
+            }
+        }
+    }
+
+    private var bar: some View { ScoreBar(fraction: fraction, tint: Palette.active) }
+
+    private func figure(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+    }
+}
+
 /// The time each kilometre (or mile) took, with a bar that is longest for the fastest.
 private struct WorkoutSplitsCard: View {
     let splits: [Workout.Split]
@@ -589,17 +623,8 @@ private struct WorkoutSplitsCard: View {
             VStack(spacing: 12) {
                 ForEach(splits) { split in
                     let seconds = pace(split)
-                    HStack(spacing: 12) {
-                        Text(label(split))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                            .frame(minWidth: 64, alignment: .leading)
-                        ScoreBar(fraction: seconds > 0 ? Double(fastest) / Double(seconds) : 0, tint: Palette.active)
-                        Text(WorkoutFormat.duration(seconds))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                            .frame(minWidth: 52, alignment: .trailing)
-                    }
+                    WorkoutSplitRow(name: label(split), time: WorkoutFormat.duration(seconds),
+                                    fraction: seconds > 0 ? Double(fastest) / Double(seconds) : 0)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(label(split)), \(WorkoutFormat.spoken(seconds)) a \(WorkoutUnits.splitWord)")
                 }

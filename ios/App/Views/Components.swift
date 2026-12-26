@@ -228,8 +228,8 @@ struct NameAndValue<Name: View, Value: View>: View {
             ViewThatFits(in: .horizontal) {
                 line(limit: 1)
                 VStack(alignment: .leading, spacing: 4) {
-                    name
-                    value
+                    name.fixedSize(horizontal: false, vertical: true)
+                    value.fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

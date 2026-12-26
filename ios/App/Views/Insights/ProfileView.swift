@@ -64,7 +64,6 @@ private struct ProfileHeader: View {
             VStack(spacing: 4) {
                 Text(profile.name.trimmingCharacters(in: .whitespaces).isEmpty ? "Your profile" : profile.name)
                     .font(.title2.weight(.bold))
-                    .multilineTextAlignment(.center)
                 if let line = Self.summary(profile) {
                     Text(line)
                         .font(.subheadline)
@@ -75,17 +74,12 @@ private struct ProfileHeader: View {
                         .font(.subheadline.weight(.semibold))
                 }
             }
-            HStack(spacing: 10) {
-                PhotosPicker(selection: $picked, matching: .images) {
-                    Label(hasPhoto ? "Change photo" : "Add photo", systemImage: "photo")
-                }
-                .buttonStyle(.glass)
-                if profiles.photo != nil {
-                    Button("Remove photo", role: .destructive) {
-                        withMotion(Motion.snappy) { profiles.removePhoto() }
-                    }
-                    .buttonStyle(.glass)
-                }
+            .multilineTextAlignment(.center)
+            // Beside each other, or one above the other when that is too wide.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { photoButtons(hasPhoto) }
+                    .lineLimit(1)
+                VStack(spacing: 10) { photoButtons(hasPhoto) }
             }
             if let problem {
                 Text(problem)
@@ -100,6 +94,20 @@ private struct ProfileHeader: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Task { await load(item) }
+        }
+    }
+
+    @ViewBuilder
+    private func photoButtons(_ hasPhoto: Bool) -> some View {
+        PhotosPicker(selection: $picked, matching: .images) {
+            Label(hasPhoto ? "Change photo" : "Add photo", systemImage: "photo")
+        }
+        .buttonStyle(.glass)
+        if hasPhoto {
+            Button("Remove photo", role: .destructive) {
+                withMotion(Motion.snappy) { profiles.removePhoto() }
+            }
+            .buttonStyle(.glass)
         }
     }
 
@@ -123,7 +131,7 @@ private struct ProfileHeader: View {
         if let age = profile.age(on: Date()) { parts.append("\(age) years") }
         if let height = profile.heightCm { parts.append("\(height) cm") }
         if let weight = profile.weightKg { parts.append("\(ProfileText.kilograms(weight)) kg") }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        return parts.isEmpty ? nil : parts.joined(separator: ", ").unbroken
     }
 }
 
@@ -145,8 +153,12 @@ private struct ProfileAboutCard: View {
                 ProfileDivider()
                 ProfileRow("Birthday") {
                     if profile.birthday() != nil {
+                        // On one line: measured for less room the date wraps, and the card keeps the height of the
+                        // wrapped one around its content. At the largest text sizes one line is wider than the card.
                         DatePicker("Birthday", selection: birthdayBinding, in: Self.birthdays, displayedComponents: .date)
                             .labelsHidden()
+                            .fixedSize()
+                            .titleTextSize()
                     } else {
                         Button("Add") { profiles.profile.setBirthday(Self.firstGuess) }
                     }

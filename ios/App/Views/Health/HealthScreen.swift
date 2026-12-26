@@ -75,7 +75,7 @@ private struct HealthBackdrop: View {
 }
 
 /// The big number at the top of a health screen, with a line above and below it. It moves at a slower
-/// pace than the page, so it seems to sit further back.
+/// pace than the page, so it seems to sit further back (`parallax`).
 struct HealthHero<Number: View>: View {
     let caption: String
     var detail: String? = nil
@@ -94,7 +94,7 @@ struct HealthHero<Number: View>: View {
                 .foregroundStyle(.secondary)
             number
             if let detail {
-                Text(detail)
+                Text(detail.unbroken)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -106,21 +106,38 @@ struct HealthHero<Number: View>: View {
     }
 }
 
-/// A hero number that counts up when it first shows, with its unit beside it, or under it at the largest text
-/// sizes. A number too wide for the page shrinks rather than breaks.
+/// A hero number that counts up when it first shows.
 struct HealthNumber: View {
     let value: Int
     var unit: String? = nil
     let tint: Color
+
+    var body: some View {
+        HealthFigure(unit: unit) {
+            RollingNumber(value: value, font: nil, tint: tint)
+                .numberFont(size: 56)
+        }
+    }
+}
+
+/// A hero number, or a length of time, with its unit beside it, or under it at the largest text sizes. One too wide
+/// for the page shrinks rather than breaks.
+struct HealthFigure<Number: View>: View {
+    private let unit: String?
+    private let number: Number
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(unit: String? = nil, @ViewBuilder number: () -> Number) {
+        self.unit = unit
+        self.number = number()
+    }
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
         layout {
-            RollingNumber(value: value, font: nil, tint: tint)
-                .numberFont(size: 56)
+            number
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             if let unit {
@@ -294,7 +311,7 @@ struct HealthRangeCard: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
-            Text(advice)
+            Text(advice.unbroken)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -321,7 +338,7 @@ struct HealthStatsCard: View {
                 }
             }
             if let note {
-                Text(note)
+                Text(note.unbroken)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -101,7 +101,8 @@ extension View {
     func tracksScrollOffset() -> some View { modifier(TracksScrollOffset()) }
 
     /// Moves at a fraction of the scroll speed (0.3 means 30% slower than the page) so it seems further
-    /// away. Inside a `tracksScrollOffset()` scroll view. Off under Reduce Motion.
+    /// away. Inside a `tracksScrollOffset()` scroll view. Off under Reduce Motion, and at the accessibility text sizes:
+    /// a header is so tall there that the cards would slide over its words.
     func parallax(_ rate: CGFloat = 0.3) -> some View { modifier(Parallax(rate: rate)) }
 
     /// Grows from its bottom edge while the page is pulled down, so a header's backdrop never shows a gap.
@@ -135,9 +136,10 @@ private struct Parallax: ViewModifier {
     let rate: CGFloat
     @Environment(\.scrollOffset) private var offset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
-        content.offset(y: reduceMotion ? 0 : max(0, offset) * rate)
+        content.offset(y: reduceMotion || typeSize.isAccessibilitySize ? 0 : max(0, offset) * rate)
     }
 }
 

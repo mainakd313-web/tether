@@ -264,7 +264,7 @@ private struct SleepNotesCard: View {
                         .fill(Palette.sleep)
                         .frame(width: 8, height: 8)
                         .accessibilityHidden(true)
-                    Text(note)
+                    Text(note.unbroken)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                 }

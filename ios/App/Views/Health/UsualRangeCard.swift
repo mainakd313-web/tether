@@ -86,7 +86,7 @@ private struct UsualRowView: View {
             RangeBar(value: row.byNow ? nil : row.value, scale: scale, normal: row.normal.low...row.normal.high,
                      tint: tint)
                 .accessibilityHidden(true)
-            Text(words)
+            Text(words.unbroken)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

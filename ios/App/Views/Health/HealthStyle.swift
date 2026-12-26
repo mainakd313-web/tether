@@ -81,7 +81,7 @@ enum HealthWords {
     /// "Last night", or the day an older night ended: "Thu 11 Dec". A nap on a day without a night: "Nap today".
     static func nightTitle(_ night: SleepNightDetail, today: String) -> String {
         HealthRules.sleepTitle(day: night.day, isNight: night.isNight, today: today,
-                               date: night.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                               date: Format.day(night.end))
     }
 
     /// "Nap 4:40 PM – 6:10 PM, 1 h 30 min".
