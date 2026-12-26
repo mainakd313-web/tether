@@ -1277,15 +1277,16 @@ public final class HealthStore {
     }
 
     /// Every stress reading of the last `days` days, oldest first.
-    public func stressReadings(now: Date, days: Int) -> [Reading] {
-        let cutoff = Self.ms(now) - Int64(days) * Self.day
-        return data.stressLog.values.filter { $0.at >= cutoff }.sorted { $0.at < $1.at }
-    }
+    public func stressReadings(now: Date, days: Int) -> [Reading] { Self.readings(data.stressLog.values, now: now, days: days) }
 
     /// Every blood oxygen reading of the last `days` days, oldest first.
-    public func spo2Readings(now: Date, days: Int) -> [Reading] {
-        let cutoff = Self.ms(now) - Int64(days) * Self.day
-        return data.spo2Log.values.filter { $0.at >= cutoff }.sorted { $0.at < $1.at }
+    public func spo2Readings(now: Date, days: Int) -> [Reading] { Self.readings(data.spo2Log.values, now: now, days: days) }
+
+    /// One that lies ahead of now was measured while the iPhone's date was set ahead by hand, and the band's with it. It
+    /// waits for its time, or it would be the newest reading until then.
+    private static func readings(_ log: some Sequence<Reading>, now: Date, days: Int) -> [Reading] {
+        let ms = ms(now), kept = ms - Int64(days) * day...ms + 5 * minute
+        return log.filter { kept.contains($0.at) }.sorted { $0.at < $1.at }
     }
 
     /// True when the episode is new or changed. The band may send a sleep again with new times or a
@@ -1677,6 +1678,13 @@ public final class HealthStore {
         sleepDays().map { night($0) }
     }
 
+    /// The sleeps that are over by `now`. One that ends later was recorded while the iPhone's date was set ahead by hand:
+    /// it would be the newest night until that date.
+    public func sleepNights(now: Date) -> [SleepNight] {
+        let limit = Self.ms(now) + 5 * Self.minute
+        return sleepNights().filter { $0.end <= limit }
+    }
+
     /// The parts the band recorded of a night or a nap from `start` to `end` (Unix ms), oldest first, as one where
     /// they touch or overlap: the time between them was time awake.
     public func sleepParts(from start: Int64, to end: Int64) -> [SleepSpan] {
@@ -1728,14 +1736,10 @@ public final class HealthStore {
         if let cache = earlyCache, cache.changes == changes, cache.zone == zone { return cache.value }
         let clock = localTime
         var keys = DayKeys(clock)
-        var midnights: [String: Int64] = [:]
         var averages: [String: [Int]] = [:]
-        for (start, reading) in data.heart {
-            let day = keys.key(Int64(start))
-            guard let midnight = midnights[day] ?? clock.span(ofDay: day)?.start else { continue }
-            midnights[day] = midnight
-            guard (midnight + Self.hour..<midnight + 6 * Self.hour).contains(Int64(start)) else { continue }
-            averages[day, default: []].append(reading.value)
+        // By the clock shown then: a day with a flight in it doesn't begin at its midnight.
+        for (start, reading) in data.heart where (1..<6).contains(Self.clockHour(Int64(start), clock)) {
+            averages[keys.key(Int64(start)), default: []].append(reading.value)
         }
         let out = averages.compactMapValues { $0.count >= 20 ? $0.min() : nil }
         earlyCache = (changes, zone, out)

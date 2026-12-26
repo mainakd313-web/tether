@@ -66,7 +66,9 @@ struct LocalTime {
         for stretch in stretches {
             guard let date = stretch.calendar.date(from: noon) else { continue }
             let first = stretch.calendar.startOfDay(for: date)
-            guard let next = stretch.calendar.date(byAdding: .day, value: 1, to: first) else { continue }
+            guard let tomorrow = stretch.calendar.date(byAdding: .day, value: 1, to: date) else { continue }
+            // Not a day after `first`: where the clocks go forward at midnight, that day begins at 1:00.
+            let next = stretch.calendar.startOfDay(for: tomorrow)
             plain = (HealthStore.ms(first), HealthStore.ms(next))
             let start = max(HealthStore.ms(first), stretch.start), end = min(HealthStore.ms(next), stretch.end)
             guard start < end else { continue }

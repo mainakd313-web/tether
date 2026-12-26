@@ -251,11 +251,13 @@ extension WeekReport {
         // week before it: this evening's workout isn't missing before it's done.
         let known = store.clockDate(ms: HealthStore.ms(min(now, store.lastSync ?? now)))
         let weekEarlier = isCurrent ? cal.date(byAdding: .day, value: -7, to: known) : nil
-        let all = store.workouts
+        // Each workout on the day it began, by the clock then.
+        let clock = store.localTime
+        let all = store.workouts.map { (day: clock.day($0.start), workout: $0) }
         func workouts(_ list: [Day], count: Int) -> [Workout] {
-            guard count > 0, let from = store.span(ofDay: list[0].day)?.start,
-                  let to = store.span(ofDay: list[count - 1].day)?.end else { return [] }
-            return all.filter { $0.start >= from && $0.start < to }
+            guard count > 0 else { return [] }
+            let first = list[0].day, last = list[count - 1].day
+            return all.filter { $0.day >= first && $0.day <= last }.map(\.workout)
         }
         return WeekReport(
             days: days, previousDays: previousDays, workouts: workouts(days, count: 7), isCurrent: isCurrent,

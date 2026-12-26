@@ -18,7 +18,8 @@ public struct UserProfile: Codable, Equatable, Sendable {
     }
 
     public var name = ""
-    /// The birthday as a calendar day, so it never moves with the time zone.
+    /// The birthday as a calendar day, so it never moves with the time zone. Always a day of the Gregorian calendar,
+    /// whichever one the iPhone shows its dates in.
     public var birthYear: Int?
     public var birthMonth: Int?
     public var birthDay: Int?
@@ -69,9 +70,10 @@ public struct UserProfile: Codable, Equatable, Sendable {
 
     // MARK: Birthday and age
 
-    /// The birthday at noon on `calendar`, or nil when it isn't set or isn't a real day (30 February).
+    /// The birthday at noon in `calendar`'s time zone, or nil when it isn't set or isn't a real day (30 February).
     public func birthday(calendar: Calendar = .current) -> Date? {
         guard let year = birthYear, let month = birthMonth, let day = birthDay else { return nil }
+        let calendar = LocalTime.calendar(calendar.timeZone)
         var parts = DateComponents()
         parts.year = year
         parts.month = month
@@ -90,7 +92,7 @@ public struct UserProfile: Codable, Equatable, Sendable {
             birthDay = nil
             return
         }
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let parts = LocalTime.calendar(calendar.timeZone).dateComponents([.year, .month, .day], from: date)
         birthYear = parts.year
         birthMonth = parts.month
         birthDay = parts.day
@@ -100,7 +102,7 @@ public struct UserProfile: Codable, Equatable, Sendable {
     public func age(on date: Date, calendar: Calendar = .current) -> Int? {
         guard birthday(calendar: calendar) != nil, let year = birthYear, let month = birthMonth,
               let day = birthDay else { return nil }
-        let today = calendar.dateComponents([.year, .month, .day], from: date)
+        let today = LocalTime.calendar(calendar.timeZone).dateComponents([.year, .month, .day], from: date)
         guard let thisYear = today.year, let thisMonth = today.month, let thisDay = today.day else { return nil }
         var years = thisYear - year
         if (thisMonth, thisDay) < (month, day) { years -= 1 }

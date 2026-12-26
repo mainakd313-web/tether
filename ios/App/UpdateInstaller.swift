@@ -9,6 +9,7 @@
 // a-Shell runs one command at a time, and iOS stops it while another app is in front. So the line carries the moment
 // of the tap: a second tap waits behind the first run and is skipped once that run went well, and one that waited too
 // long is skipped too. While an install is under way, Tether says to go back to a-Shell mini.
+import Fit3Kit
 import Foundation
 import UIKit
 
@@ -46,7 +47,7 @@ final class UpdateInstaller: ObservableObject {
     private init() {
         // Up to build 41 only Turn on Apple Health was waited for.
         defaults.removeObject(forKey: "appleHealth.handoff")
-        if let at = defaults.object(forKey: Self.handoffKey) as? Date, Date().timeIntervalSince(at) < Self.wait {
+        if let at = defaults.object(forKey: Self.handoffKey) as? Date, Elapsed.seconds(since: at) < Self.wait {
             handoff = at
         }
     }
@@ -86,7 +87,7 @@ final class UpdateInstaller: ObservableObject {
 
     /// An install is under way, as far as Tether knows.
     func isWaiting(at now: Date) -> Bool {
-        handoff.map { now.timeIntervalSince($0) < Self.wait } ?? false
+        Elapsed.seconds(since: handoff, now: now) < Self.wait
     }
 
     // MARK: - Coming back
@@ -101,7 +102,7 @@ final class UpdateInstaller: ObservableObject {
             if waiting || !first { say() }
         }
         guard let handoff else { return }
-        let waited = now.timeIntervalSince(handoff)
+        let waited = Elapsed.seconds(since: handoff, now: now)
         if waited >= Self.wait {
             endHandoff()
             Logbook.shared.add("install: not installed again within \(Int(Self.wait / 60)) minutes")

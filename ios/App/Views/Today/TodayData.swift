@@ -407,7 +407,7 @@ enum HealthReader {
                         floors: Int(point.floors.rounded()), hasData: point.hasData)
         }
         let todaySteps = stepsDay(store, day: today, now: now)
-        let sleeps = store.sleepNights()
+        let sleeps = store.sleepNights(now: now)
         let realNights = sleeps.filter { $0.isNight }
         let nights = sleeps.map { night($0, store: store, nights: realNights) }
         let weekKeys = Array(monthDays.suffix(7)).map { $0.day }
