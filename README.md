@@ -14,7 +14,7 @@ Sleep syncs through the day: last night shows in the morning, and a nap or an ev
 
 Tether sends a few reminders of its own: a day before this install stops opening, when its 7 days are over, every six days after that (siboot can renew Tether without Tether seeing it), and in the evening when the band's battery is at 20% or less, so it can charge before bed and track the night.
 
-**Backup** (**Band** tab › **Help and data** › **Backup**) saves a copy of your health data, profile, goals and picture once a day to a folder you choose in Files, and keeps the newest 7. A folder in iCloud Drive keeps the copy safe if you change or lose your iPhone. **Restore** puts a backup back, on this iPhone or a new one. It checks the whole file first and refuses anything that isn't a backup Tether wrote, and it makes the picture again from its pixels.
+**Backup** (**Band** tab › **Help and data** › **Backup**) saves a copy of your health data, profile, goals and picture to a folder you choose in Files, once a day and again after a night or a workout. It keeps one backup a day, the newest 7. A folder in iCloud Drive keeps the copy safe if you change or lose your iPhone. If the folder already has backups, as after deleting Tether or on a new iPhone, Tether first keeps a copy of the newest one, in a file with "earlier" in its name that it never replaces or removes. **Restore** adds a backup to what's on this iPhone: the nights and workouts here stay, and the profile, goals and picture here are replaced. It checks the whole file first and refuses anything that isn't a backup Tether wrote, and it makes the picture again from its pixels.
 
 ## Install it
 

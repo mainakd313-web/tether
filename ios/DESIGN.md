@@ -94,10 +94,18 @@ field, white light split into its spectrum behind the glass (see Glass below):
   8 days counts. After a Refresh made in siboot itself, Tether starts though its end has passed: Version
   says so, and the reminders every six days leave a day to renew it again.
 - Backups are one JSON file a day ("Tether backup YYYY-MM-DD.json") in a folder the person picks, the newest
-  7 kept; no other file in the folder is touched. Restoring checks the whole file first (size, kind,
-  version, how many entries, and every time, day, number and text) and makes the picture again from its
-  pixels. With daily backups on, what was on the iPhone is saved first as "… before restoring". Restoring adds to
-  what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
+  7 kept. The day's file is written again once a night or a workout has come in, at most once an hour, because
+  the band hands each over only once and the first of the day is made before the night. While there's nothing
+  to back up, nothing is written. Before the first backup in a folder, and the first after the health data here
+  began from nothing, the newest daily one there is copied to "… <date and time> earlier.json"; if that fails,
+  nothing is written. Those files, and any other in the folder, are never replaced or removed. The Restore card
+  names the one that has data this iPhone lacks, until it's restored.
+- Restoring checks the whole file first (size, kind, version, how many entries, every time, day, number and
+  text, and a profile that can be read) and makes the picture again from its pixels. With daily backups on, what
+  was on the iPhone is saved first, in a file of its own: "… <date and time> before restoring.json". Restoring
+  adds to what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
+  The profile, goals and picture are replaced. The question before it counts only what the iPhone still keeps
+  (400 days), and says so when the nights are too old for anything but the weekly reports.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
