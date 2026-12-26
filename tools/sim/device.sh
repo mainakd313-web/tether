@@ -3,18 +3,23 @@
 set -uo pipefail
 part=$1 out=$2
 mkdir -p "$out"
-runtime=$(xcrun simctl list runtimes -j | python3 -c '
+# An iPhone 15 with iOS 27.2 like the owner's, or the nearest there is. Some runtimes are for one kind of iPhone only.
+xcrun simctl list runtimes > "$out/runtimes.txt" 2>&1
+read -r type runtime < <(xcrun simctl list runtimes -j | python3 -c '
 import json, sys
-found = [r for r in json.load(sys.stdin)["runtimes"] if r.get("platform", "iOS") == "iOS" and "iOS" in r["identifier"] and r["isAvailable"]]
-found.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
-wanted = [r for r in found if r["version"].startswith("27.2")] or found
-print(wanted[-1]["identifier"])')
-for type in iPhone-15 iPhone-16 iPhone-17; do
-  udid=$(xcrun simctl create "Tether test" "com.apple.CoreSimulator.SimDeviceType.$type" "$runtime") && break
-done
+found = [r for r in json.load(sys.stdin)["runtimes"] if "SimRuntime.iOS" in r["identifier"] and r["isAvailable"]]
+found.sort(key=lambda r: [int(p) for p in r["version"].split(".")], reverse=True)
+best = None
+for kind in ("iPhone-15", "iPhone-16", "iPhone-17"):
+    for r in found:
+        kinds = [d["identifier"].split(".")[-1] for d in r.get("supportedDeviceTypes") or []]
+        if kind in kinds and (best is None or r["version"].split(".")[:2] > best[1]["version"].split(".")[:2]):
+            best = (kind, r)
+print(best[0], best[1]["identifier"])')
+udid=$(xcrun simctl create "Tether test" "com.apple.CoreSimulator.SimDeviceType.$type" "$runtime") || exit 1
 echo "$udid" > "$RUNNER_TEMP/udid"
 echo "$type, $runtime, $(xcodebuild -version | tr '\n' ' ')" | tee "$out/device.txt"
-xcrun simctl boot "$udid"
+xcrun simctl boot "$udid" || exit 1
 products="$RUNNER_TEMP/products"
 mkdir -p "$products"
 ditto -x -k "$RUNNER_TEMP/built/tether-tests.zip" "$products"
