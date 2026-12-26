@@ -11,7 +11,7 @@ struct NotificationsSetupView: View {
     @EnvironmentObject private var band: BandManager
 
     var body: some View {
-        let summary = NotificationSetupSummary(test: band.relayTest, relay: band.relay)
+        let summary = NotificationSetupSummary(band)
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.cards) {
                 if onboarding {
@@ -52,77 +52,10 @@ struct NotificationsSetupView: View {
     }
 }
 
-/// What Tether can say about notifications reaching the band, from the test and from what the shortcuts
-/// last delivered. The set-up screen and the Band tab both use it.
-struct NotificationSetupSummary {
-    /// Notifications are known to reach the band right now.
-    let isWorking: Bool
-    /// They have reached the band at least once: the test passed, or Band notifications delivered something.
-    let isSetUp: Bool
-    /// "Working" or "Not working", when there's a clear answer.
-    let chip: String?
-    /// The status card's sentence.
-    let line: String
-    /// The short version, under Notifications in the Band tab.
-    let short: String
-
-    init(test: RelayTest, relay: RelayStatus) {
-        let fromShortcut = Self.cameFromNotificationsShortcut(relay)
-        let setUp = relay.verifiedAt != nil || fromShortcut
-        isSetUp = setUp
-        switch test {
-        case .waiting:
-            isWorking = setUp
-            chip = nil
-            line = "Waiting for the test…"
-            short = "Waiting for the test…"
-        case .passed(let date):
-            isWorking = true
-            chip = "Working"
-            line = "The test reached your band \(BandFormat.ago(date))."
-            short = "Working"
-        case .failed(let reason):
-            isWorking = false
-            chip = "Not working"
-            line = reason
-            short = "Not working"
-        case .idle:
-            if let verified = relay.verifiedAt {
-                isWorking = true
-                chip = "Working"
-                line = "Last tested \(BandFormat.ago(verified))."
-                short = "Working. Last tested \(BandFormat.ago(verified))."
-            } else if let last = relay.lastAt {
-                isWorking = fromShortcut
-                chip = nil
-                line = Self.lastSent(last, app: relay.lastApp, today: relay.today)
-                short = "Last sent to your band \(BandFormat.ago(last))."
-            } else {
-                isWorking = false
-                chip = nil
-                line = "Not set up yet."
-                short = "Not set up yet."
-            }
-        }
-    }
-
-    /// Texts come from Band texts as Messages; anything else came through Band notifications.
-    private static func cameFromNotificationsShortcut(_ relay: RelayStatus) -> Bool {
-        guard relay.lastAt != nil, let app = relay.lastApp else { return false }
-        return app != .messages
-    }
-
-    /// "Last sent to your band 5 minutes ago, from WhatsApp. 12 today."
-    private static func lastSent(_ at: Date, app: ForwardedApp?, today: Int) -> String {
-        var text = "Last sent to your band \(BandFormat.ago(at))"
-        if let app, app != .other {
-            text += ", from \(app.displayName)"
-        }
-        text += "."
-        if today > 0 && Calendar.current.isDateInToday(at) {
-            text += " \(today) today."
-        }
-        return text
+extension NotificationSetupSummary {
+    /// How it is right now.
+    init(_ band: BandManager) {
+        self.init(test: band.relayTest, relay: band.relay, hasBand: band.hasBand, ago: BandFormat.ago)
     }
 }
 
@@ -132,13 +65,14 @@ struct NotificationSetupStatusCard: View {
 
     var body: some View {
         let test = band.relayTest
-        let relay = band.relay
         TimelineView(.periodic(from: .now, by: 30)) { _ in
-            NotificationSetupStatusContent(summary: NotificationSetupSummary(test: test, relay: relay), test: test)
+            NotificationSetupStatusContent(summary: NotificationSetupSummary(band), test: test)
         }
-        .sensoryFeedback(.success, trigger: test) { _, new in
-            if case .passed = new { return true }
-            return false
+        .sensoryFeedback(.success, trigger: test) { old, new in
+            // Once, when the test comes back. What becomes of it on the band follows a moment later.
+            guard case .passed = new else { return false }
+            if case .passed = old { return false }
+            return true
         }
     }
 }
@@ -162,9 +96,9 @@ struct NotificationSetupStatusContent: View {
             default:
                 EmptyView()
             }
-            if let last = band.lastDelivery, !last.shown {
+            if let last = unshownMessage {
                 Label {
-                    Text("Last message \(BandFormat.ago(last.at)): \(last.detail)")
+                    Text("Last message \(BandFormat.ago(last.at)): \(last.state.words)")
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "exclamationmark.circle")
@@ -205,6 +139,14 @@ struct NotificationSetupStatusContent: View {
                      tint: tint)
             }
         }
+    }
+
+    /// The last message, when it isn't on the band. Not the test that has just passed: the sentence above says what
+    /// became of that.
+    private var unshownMessage: BandManager.Delivery? {
+        guard let last = band.lastDelivery, !last.state.onBand else { return nil }
+        if case .passed = test, last.isTest { return nil }
+        return last
     }
 
     private var isWaiting: Bool {
@@ -293,6 +235,10 @@ struct NotificationKeepAliveCard: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Text("If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if keepAlive.pausedForLowPower {
                 Label {
                     Text("Paused while Low Power Mode is on.")
@@ -326,8 +272,8 @@ struct NotificationQueueCard: View {
     }
 
     private var text: String {
-        if count == 1 { return "1 waiting for your band. It shows when the band is back in reach." }
-        return "\(count) waiting for your band. They show when it's back in reach."
+        if count == 1 { return "1 waiting for your band. It shows if the band is back within 10 minutes." }
+        return "\(count) waiting for your band. Each shows if the band is back within 10 minutes."
     }
 }
 
@@ -337,8 +283,7 @@ struct NotificationClearButton: View {
 
     var body: some View {
         Button {
-            band.clearBandNotifications()
-            band.notice = "Notifications cleared on your band."
+            band.clearBandNotifications()   // says on screen whether it could
         } label: {
             Label("Clear notifications on the band", systemImage: "bell.slash")
                 .frame(maxWidth: .infinity)

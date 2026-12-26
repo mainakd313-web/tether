@@ -21,26 +21,6 @@ struct FoundBand: Identifiable, Equatable {
     let name: String
 }
 
-/// How the Shortcuts automations are doing, for the notifications screen. Saved as JSON in "relay.status".
-struct RelayStatus: Equatable, Codable {
-    /// The last time a Shortcuts automation got something to the band.
-    var lastAt: Date?
-    var lastApp: ForwardedApp?
-    /// How many today (local day).
-    var today: Int = 0
-    /// When the self-test last passed.
-    var verifiedAt: Date?
-}
-
-/// The self-test: Tether sends itself a notification and waits for the "Band notifications" shortcut to
-/// bring it back.
-enum RelayTest: Equatable {
-    case idle
-    case waiting(until: Date)
-    case passed(Date)
-    case failed(String)
-}
-
 final class BandManager: NSObject, ObservableObject {
     static let shared = BandManager()
 
@@ -55,10 +35,12 @@ final class BandManager: NSObject, ObservableObject {
         case failed         // statusText says what to do
     }
 
+    /// What became of the last message for the band.
     struct Delivery: Equatable {
         let at: Date
-        let shown: Bool
-        let detail: String
+        let state: DeliveryState
+        /// The self-test's own message.
+        let isTest: Bool
     }
 
     @Published private(set) var link: Link = .noBand
@@ -74,8 +56,9 @@ final class BandManager: NSObject, ObservableObject {
     @Published private(set) var revision = 0          // the stored health data changed
     @Published private(set) var findingBand = false
     @Published private(set) var lastDelivery: Delivery?
-    /// Messages waiting for the band. They show when it's back in reach.
+    /// Messages waiting for the band. Each shows if the band is back within 10 minutes.
     @Published private(set) var queuedMessages = 0
+    /// Saved as JSON in "relay.status".
     @Published private(set) var relay = RelayStatus()
     @Published private(set) var relayTest: RelayTest = .idle
     /// The band's watch faces from its last list, kept between launches so the Today card shows the face
@@ -94,7 +77,7 @@ final class BandManager: NSObject, ObservableObject {
 
     /// How one message ended.
     private enum NoteOutcome {
-        case shown, refused, unanswered   // the band's answer, or none within the session's 6 s
+        case shown, refused, unanswered   // the band's answer, or none within BandSession.noteTimeout
         case dropped                      // the link went away first
         case timedOut, cancelled          // the caller stopped waiting
     }
@@ -102,7 +85,7 @@ final class BandManager: NSObject, ObservableObject {
     private enum SyncResult { case completed, failed, timedOut }
 
     /// Why Tether asks iOS for time in the background. Each reason has its own request.
-    private enum Hold: String { case link, sync, message }
+    private enum Hold: String { case link, sync, message, ring }
 
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
@@ -120,6 +103,8 @@ final class BandManager: NSObject, ObservableObject {
     private var connectFailures: [Date] = []
     private var pendingSearch = false
     private var lastSyncAttempt = Date.distantPast
+    /// When the link came up, and when the session on it was ready.
+    private var linkedAt = Date.distantPast
     private var readyAt = Date.distantPast
     /// The once-a-minute look at whether a regular sync is due.
     private var regularCheck: DispatchWorkItem?
@@ -133,6 +118,7 @@ final class BandManager: NSObject, ObservableObject {
     private var sendTimeOverride: Date?
     private var messagesInFlight = 0
     private var holds: [Hold: UIBackgroundTaskIdentifier] = [:]
+    private var ringHoldEnd: DispatchWorkItem?
     private var lastKeepAliveCheck = Date.distantPast
     private var testCode: String?
     private var testStartedAt: Date?
@@ -164,7 +150,11 @@ final class BandManager: NSObject, ObservableObject {
     private static let readyWait: TimeInterval = 10
     /// Shortcuts gives its action 15 seconds in all.
     private static let deliveryBudget: TimeInterval = 14
-    private static let waitingText = "Waiting for the band. It shows when the band is back."
+    /// How long Find my band rings. The band only stops when Tether tells it to, and in the background iOS gives
+    /// Tether about 30 seconds.
+    private static let findTime: TimeInterval = 25
+    /// Try again leaves a link alone that came up less than this long ago.
+    private static let setupGrace: TimeInterval = 10
     private static let forgetHelp = "Couldn't connect. On your iPhone, open Settings, then Bluetooth. If Galaxy Fit3 is listed, tap the info button next to it and choose Forget This Device. Then wake the band's screen and tap Try again."
 
     private override init() {
@@ -218,9 +208,14 @@ final class BandManager: NSObject, ObservableObject {
         session.onPhase = { [weak self] phase in self?.sessionPhase(phase) }
         session.onInfo = { [weak self] in
             guard let self else { return }
+            self.firmware = self.session.firmware
+        }
+        // Not on onInfo: that also comes for the software version, while the session still has the battery from before
+        // the band went away. It may have been charged since, or be another band's.
+        session.onBattery = { [weak self] in
+            guard let self else { return }
             self.battery = self.session.battery
             self.batteryAt = self.session.batteryAt
-            self.firmware = self.session.firmware
             Reminders.checkBattery(self.session.battery, at: self.session.batteryAt)
         }
         session.onNoteResult = { [weak self] sequence, shown in
@@ -228,9 +223,11 @@ final class BandManager: NSObject, ObservableObject {
             self?.noteWaiters.removeValue(forKey: sequence)?(outcome)
         }
         session.onBandClearedNotifications = { [weak self] in self?.log("notifications: cleared on the band") }
+        session.onRingingStarted = { [weak self] in self?.holdWhileRinging() }
         session.onRingingStopped = { [weak self] reason in
             self?.findingBand = false
             self?.log("ringing stopped: \(reason)")
+            self?.endRingHoldSoon()
         }
         session.onBandCallAction = { [weak self] action in self?.log("band call button: \(action)") }
         session.onWeatherRequest = { request in
@@ -287,9 +284,9 @@ final class BandManager: NSObject, ObservableObject {
 
     private func regularSyncIfDue() {
         let wait = Self.regularSyncMinutes * 60
-        guard session.phase == .ready, !syncing, Date().timeIntervalSince(readyAt) > 5,
-              Date().timeIntervalSince(lastSyncAttempt) > wait,
-              Date().timeIntervalSince(store.lastSync ?? .distantPast) > wait else { return }
+        guard session.phase == .ready, !syncing, Elapsed.seconds(since: readyAt) > 5,
+              Elapsed.seconds(since: lastSyncAttempt) > wait,
+              Elapsed.seconds(since: store.lastSync) > wait else { return }
         log("sync: regular check, every \(Int(Self.regularSyncMinutes)) minutes")
         syncNow()
     }
@@ -371,6 +368,8 @@ final class BandManager: NSObject, ObservableObject {
         guard let p = seen[band.id] else { return }
         stopSearch()
         saveBand(p.identifier, name: band.name)
+        // It may be another band, or this one after a reset: the daily goals go to it again.
+        GoalSync.shared.bandForgotten()
         adopt(p)
         handshakeAttempts = 0
         connect()
@@ -384,9 +383,10 @@ final class BandManager: NSObject, ObservableObject {
         peripheral = nil
         restored = nil
         dropLink()
-        outbox.removeAll()
         outboxTimer?.cancel()
-        queuedMessages = 0
+        let waiting = outbox.items
+        outbox.removeAll()
+        gaveUp(on: waiting, .noBand)
         defaults.removeObject(forKey: Self.bandIdKey)
         defaults.removeObject(forKey: Self.bandNameKey)
         bandName = nil
@@ -405,10 +405,47 @@ final class BandManager: NSObject, ObservableObject {
         KeepAlive.shared.reconcile()
     }
 
-    /// The Try again button.
+    /// Starts over with connecting. It says nothing when there is nothing to do, because it also runs by itself; for
+    /// a button there is tryAgain().
     func retry() {
         handshakeAttempts = 0
         if peripheral == nil { resume() } else { connect() }
+    }
+
+    /// Try again, and Sync now while the band isn't connected. A button always gets an answer on screen.
+    func tryAgain() {
+        guard let central else {
+            start(relaunchedForBluetooth: false)   // resume() connects once Bluetooth is on
+            notice = statusText
+            return
+        }
+        switch central.state {
+        case .poweredOn:
+            break
+        case .poweredOff:
+            notice = "Turn on Bluetooth first."
+            return
+        case .unauthorized:
+            notice = "Allow Bluetooth for Tether in Settings first."
+            return
+        default:
+            notice = statusText   // starting, restarting or not supported: the text says which
+            return
+        }
+        if link == .searching {
+            notice = statusText
+        } else if link == .waiting, peripheral?.state == .connecting {
+            // iOS is trying already, and connect() would leave it at that.
+            setLink(.connecting, "Connecting to \(displayName)…")
+            scheduleWaitingNotice()
+        } else if link == .connecting || link == .settingUp, peripheral?.state == .connected,
+                  Elapsed.seconds(since: linkedAt) < Self.setupGrace {
+            // The link has only just come up. Starting over would take longer than letting it finish.
+            notice = "Still connecting to your band. Give it a few seconds."
+        } else {
+            retry()
+            if link == .noBand { notice = statusText }
+        }
     }
 
     private func saveBand(_ id: UUID, name: String) {
@@ -458,8 +495,9 @@ final class BandManager: NSObject, ObservableObject {
 
     // MARK: Connecting
 
-    /// Asks iOS to connect. The request doesn't time out: iOS links up whenever the band is in reach,
-    /// with Tether in the background or closed, and wakes Tether to finish the setup.
+    /// Asks iOS to connect. The request doesn't time out: iOS links up whenever the band is in reach, with
+    /// Tether in the background too, and wakes Tether to finish the setup, also when iOS had closed it. Not
+    /// when the person swiped Tether away in the app switcher: then nothing happens until something else starts it.
     private func connect() {
         guard let central, central.state == .poweredOn, let p = peripheral else { return }
         userDisconnected = false
@@ -478,6 +516,12 @@ final class BandManager: NSObject, ObservableObject {
             central.connect(p, options: nil)
             scheduleWaitingNotice()
         }
+    }
+
+    /// Something needs the band now: asks for the link if there is none, and starts over if Tether had given up.
+    /// A link that is being set up goes on.
+    private func reachBand() {
+        if link == .failed { retry() } else { connectIfNeeded() }
     }
 
     /// Makes sure iOS is trying to reach the saved band: starts Bluetooth if needed and asks for the link
@@ -509,7 +553,7 @@ final class BandManager: NSObject, ObservableObject {
         waitingTimer?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.link == .connecting, self.peripheral?.state != .connected else { return }
-            self.setLink(.waiting, "Waiting for \(self.displayName). Keep it close with its screen on. Tether connects by itself when the band is in reach, even with the app closed.")
+            self.setLink(.waiting, "Waiting for \(self.displayName). Keep it close with its screen on. Tether connects by itself when the band is in reach, also in the background. Don't swipe Tether away in the app switcher: it then stops until you open it.")
         }
         waitingTimer = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
@@ -517,7 +561,11 @@ final class BandManager: NSObject, ObservableObject {
 
     private func retryLater(_ seconds: TimeInterval) {
         retryTimer?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.connect() }
+        let work = DispatchWorkItem { [weak self] in
+            self?.connect()
+            // iOS has the request again and wakes Tether when the band is back, so the pause needs no more time.
+            self?.endHold(.link)
+        }
         retryTimer = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
@@ -557,6 +605,8 @@ final class BandManager: NSObject, ObservableObject {
         subscribeAttempts = 0
         handshakeTimer?.cancel()
         session.reset()
+        // A change made just before may not have reached the band: back to what it last reported.
+        if bandSettings != nil { bandSettings = session.bandSettings }
         findingBand = false
         let waiters = noteWaiters
         noteWaiters.removeAll()
@@ -565,6 +615,8 @@ final class BandManager: NSObject, ObservableObject {
         if syncing { flushSyncText(nil, busy: false) }
         endHold(.link)
         endHold(.sync)
+        ringHoldEnd?.cancel()
+        endHold(.ring)
     }
 
     private func cancelTimers() {
@@ -582,6 +634,7 @@ final class BandManager: NSObject, ObservableObject {
             handshakeAttempts = 0
             readyAt = Date()
             setLink(.ready, "Connected")
+            faceProblem = nil   // it was about a band that wasn't there
             // Before the session's first sync, which starts a moment after this.
             flushOutbox()
             Task { @MainActor in WeatherService.shared.bandConnected() }
@@ -651,7 +704,7 @@ final class BandManager: NSObject, ObservableObject {
 
     /// After a sync, so the list never lands in the middle of the band's health data.
     private func refreshFacesIfStale() {
-        guard Date().timeIntervalSince(facesAskedAt) > Self.facesRefresh else { return }
+        guard Elapsed.seconds(since: facesAskedAt) > Self.facesRefresh else { return }
         let generation = linkGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, generation == self.linkGeneration else { return }
@@ -661,6 +714,7 @@ final class BandManager: NSObject, ObservableObject {
 
     private func facesArrived(_ info: WatchFaceCodec.FacesInfo) {
         faces = info
+        faceProblem = nil   // the band answers
         Self.saveFaces(info, to: defaults)
     }
 
@@ -724,10 +778,11 @@ final class BandManager: NSObject, ObservableObject {
 
     // MARK: Health
 
-    /// Asks the band for everything it hasn't sent yet.
+    /// Asks the band for everything it hasn't sent yet. While the link is being set up there is nothing to do: the
+    /// session syncs by itself once it's ready.
     func syncNow() {
         guard session.phase == .ready else {
-            retry()
+            reachBand()
             return
         }
         lastSyncAttempt = Date()
@@ -746,9 +801,9 @@ final class BandManager: NSObject, ObservableObject {
     /// The band only sends its data when asked, so ask whenever Tether is running and the last sync is old.
     private func syncIfDue(after minutes: Double, reason: String) {
         // Right after setup the session starts its own sync, as Tether's web app did: leave that alone.
-        guard session.phase == .ready, !syncing, Date().timeIntervalSince(readyAt) > 5,
-              Date().timeIntervalSince(lastSyncAttempt) > 120 else { return }
-        guard Date().timeIntervalSince(store.lastSync ?? .distantPast) > minutes * 60 else { return }
+        guard session.phase == .ready, !syncing, Elapsed.seconds(since: readyAt) > 5,
+              Elapsed.seconds(since: lastSyncAttempt) > 120 else { return }
+        guard Elapsed.seconds(since: store.lastSync) > minutes * 60 else { return }
         log("sync: \(reason)")
         syncNow()
     }
@@ -860,8 +915,7 @@ final class BandManager: NSObject, ObservableObject {
 
     /// Asks for the battery when the last reading is more than 30 minutes old.
     private func refreshBatteryIfStale() {
-        guard session.phase == .ready else { return }
-        if let at = session.batteryAt, Date().timeIntervalSince(at) < 30 * 60 { return }
+        guard session.phase == .ready, Elapsed.seconds(since: session.batteryAt) >= 30 * 60 else { return }
         session.requestBattery()
     }
 
@@ -888,9 +942,7 @@ final class BandManager: NSObject, ObservableObject {
             log("Shortcuts brought back one of Tether's own notifications; not shown")
             return
         }
-        let item = Outbox.Item(title: from.isEmpty ? app.displayName : from,
-                               text: text.isEmpty ? "Sent an attachment" : text,
-                               app: app, at: Date(), fromShortcut: true)
+        let item = Outbox.Item(message: text, from: from, app: app, at: Date())
         if isDuplicate(item) {
             log("message: the same one came again within 30 s; shown once")
             return
@@ -918,24 +970,18 @@ final class BandManager: NSObject, ObservableObject {
         let started = Date()
         log("message to show: \(item.app.displayName), \(item.title.count)-character title, \(item.text.count)-character text\(item.fromShortcut ? ", from Shortcuts" : "")")
         guard hasBand else {
-            record(false, "Not shown: choose your band in Tether first.")
+            record(.noBand, for: item)
             return false
         }
         beginMessage()
         defer { endMessage() }
-        if session.phase != .ready {
-            connectIfNeeded()
-            let ready = await waitUntilReady(timeout: Self.readyWait)
-            guard ready, session.phase == .ready else {
-                addToOutbox(item)
-                record(false, Self.waitingText)
-                return true
-            }
-        }
         let waiter = Waiter<NoteOutcome>()
         guard transmit(item, then: { waiter.finish($0) }) else {
+            // The band isn't ready. The Outbox sends everything that came meanwhile in one go and in order once it
+            // is. Waiting here only keeps Tether awake for that.
             addToOutbox(item)
-            record(false, Self.waitingText)
+            record(.waiting, for: item)
+            _ = await waitUntilReady(timeout: Self.readyWait)
             return true
         }
         // Stop waiting before Shortcuts' time is up. The band's answer still counts when it comes later.
@@ -961,16 +1007,16 @@ final class BandManager: NSObject, ObservableObject {
     private func noteFinished(_ item: Outbox.Item, _ outcome: NoteOutcome) {
         switch outcome {
         case .shown:
-            record(true, "Shown on the band.")
+            record(.shown, for: item)
             countRelayed(item)
         case .refused:
-            record(false, "The band didn't show it.")
+            record(.refused, for: item)
             countRelayed(item)
         case .unanswered:
-            record(true, "Sent. The band didn't confirm it.")
+            record(.unconfirmed, for: item)
             countRelayed(item)
         case .dropped:
-            record(false, "Not confirmed: the connection dropped.")
+            record(.dropped, for: item)
             // It may not have reached the band: send it again when the band is back, but only once.
             if !item.retried && hasBand {
                 var again = item
@@ -984,15 +1030,35 @@ final class BandManager: NSObject, ObservableObject {
 
     private func addToOutbox(_ item: Outbox.Item) {
         let dropped = outbox.add(item, now: Date())
-        if dropped > 0 { log("outbox: dropped \(dropped) old message(s)") }
+        if !dropped.isEmpty { log("outbox: dropped \(dropped.count) old message(s)") }
         log("outbox: \(outbox.count) waiting for the band")
-        queuedMessages = outbox.count
+        gaveUp(on: dropped, .expired)
         scheduleOutboxExpiry()
+    }
+
+    /// Drops the messages whose 10 minutes are over.
+    private func dropLateMessages() {
+        let late = outbox.expire(now: Date())
+        if !late.isEmpty { log("outbox: \(late.count) message(s) waited 10 minutes and were dropped") }
+        gaveUp(on: late, .expired)
+    }
+
+    /// These messages left the Outbox and won't show on the band, so the screen must not go on promising them: the
+    /// test when it's among them, and the last message once nothing waits any more, since the newest is the last to go.
+    private func gaveUp(on items: [Outbox.Item], _ state: DeliveryState) {
+        queuedMessages = outbox.count
+        for item in items where item.app == .test {
+            relayTest = relayTest.delivered(state, messageAt: item.at, now: Date())
+        }
+        if outbox.count == 0, let last = lastDelivery, last.state == .waiting, !items.isEmpty {
+            lastDelivery = Delivery(at: last.at, state: state, isTest: last.isTest)
+        }
     }
 
     /// Sends what waited for the band, oldest first.
     private func flushOutbox() {
         outboxTimer?.cancel()
+        dropLateMessages()
         let items = outbox.takeAll(now: Date())
         queuedMessages = 0
         guard !items.isEmpty else { return }
@@ -1007,20 +1073,18 @@ final class BandManager: NSObject, ObservableObject {
         }
     }
 
-    /// Drops messages from the Outbox when their 10 minutes are up, so the count stays true.
+    /// Drops messages from the Outbox when their 10 minutes are up, so the count stays true. By the clock on the
+    /// wall: the other kind of timer stands still while the iPhone sleeps.
     private func scheduleOutboxExpiry() {
         outboxTimer?.cancel()
         guard let oldest = outbox.items.first else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            let expired = self.outbox.expire(now: Date())
-            if expired > 0 { self.log("outbox: \(expired) message(s) waited 10 minutes and were dropped") }
-            self.queuedMessages = self.outbox.count
-            self.scheduleOutboxExpiry()
+            self?.dropLateMessages()
+            self?.scheduleOutboxExpiry()
         }
         outboxTimer = work
         let delay = max(1, Outbox.lifetime - Date().timeIntervalSince(oldest.at) + 1)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + delay, execute: work)
     }
 
     /// The same app, title and text within 30 s: a shortcut that ran twice for one message.
@@ -1031,15 +1095,18 @@ final class BandManager: NSObject, ObservableObject {
         hasher.combine(item.title)
         hasher.combine(item.text)
         let key = hasher.finalize()
-        recentMessages.removeAll { now.timeIntervalSince($0.at) > Self.duplicateWindow }
+        recentMessages.removeAll { Elapsed.seconds(since: $0.at, now: now) > Self.duplicateWindow }
         if recentMessages.contains(where: { $0.key == key }) { return true }
         recentMessages.append((key: key, at: now))
         return false
     }
 
-    private func record(_ shown: Bool, _ detail: String) {
-        lastDelivery = Delivery(at: Date(), shown: shown, detail: detail)
-        log("message: \(detail)")
+    private func record(_ state: DeliveryState, for item: Outbox.Item) {
+        let now = Date()
+        let isTest = item.app == .test
+        lastDelivery = Delivery(at: now, state: state, isTest: isTest)
+        if isTest { relayTest = relayTest.delivered(state, messageAt: item.at, now: now) }
+        log("message: \(state.words)")
     }
 
     private func beginMessage() {
@@ -1057,14 +1124,11 @@ final class BandManager: NSObject, ObservableObject {
     /// Counts a message from the Shortcuts action that reached the band.
     private func countRelayed(_ item: Outbox.Item) {
         guard item.fromShortcut else { return }
-        let now = Date()
-        var status = relay
-        let sameDay = status.lastAt.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false
-        status.today = sameDay ? status.today + 1 : 1
-        status.lastAt = now
-        status.lastApp = item.app
-        relay = status
+        // A test whose time ran out while iOS held Tether suspended failed before this message came.
+        checkRelayTestTimeout()
+        relay.reachedBand(from: item.app, at: Date())
         saveRelay()
+        relayTest = relayTest.after(messageFrom: item.app)
     }
 
     /// Starts today's count from zero once the day has changed.
@@ -1149,11 +1213,10 @@ final class BandManager: NSObject, ObservableObject {
         testCode = nil
         testStartedAt = nil
         saveTest()
-        var status = relay
-        status.verifiedAt = now
-        relay = status
+        relay.testPassed(at: now)
         saveRelay()
-        relayTest = .passed(now)
+        // That proves the shortcut. Whether the test shows on the band is known once it has gone there.
+        relayTest = .passed(now, onBand: nil)
         _ = await deliverMessage(Outbox.Item(title: "Tether", text: "Notifications reach your band.",
                                              app: .test, at: now, fromShortcut: false))
     }
@@ -1161,7 +1224,9 @@ final class BandManager: NSObject, ObservableObject {
     private func checkRelayTestTimeout() {
         guard case .waiting(let until) = relayTest, Date() >= until else { return }
         log("self-test: nothing came back within \(Int(Self.testWindow)) s")
-        relayTest = .failed("The test didn't come back. Check that Band notifications has a trigger for Tether and Allow Running When Locked is on.")
+        relayTest = .failed(RelayTest.noAnswer)
+        relay.testFailed(at: until)
+        saveRelay()
     }
 
     private func scheduleTestTimeout(_ started: Date) {
@@ -1191,14 +1256,19 @@ final class BandManager: NSObject, ObservableObject {
         guard let data = defaults.data(forKey: Self.testKey),
               let saved = try? JSONDecoder().decode(SavedTest.self, from: data) else { return }
         let age = Date().timeIntervalSince(saved.startedAt)
-        guard age >= 0, age < Self.lateTestWindow else {
+        let end = saved.startedAt.addingTimeInterval(Self.testWindow)
+        if age >= 0, age < Self.lateTestWindow {
+            testCode = saved.code
+            testStartedAt = saved.startedAt
+        } else {
             defaults.removeObject(forKey: Self.testKey)
-            return
         }
-        testCode = saved.code
-        testStartedAt = saved.startedAt
-        if age < Self.testWindow {
-            relayTest = .waiting(until: saved.startedAt.addingTimeInterval(Self.testWindow))
+        if age >= Self.testWindow {
+            // Its time ran out, maybe while Tether was closed. An answer that comes late still passes it.
+            relay.testFailed(at: end)
+            saveRelay()
+        } else if age >= 0 {
+            relayTest = .waiting(until: end)
             scheduleTestTimeout(saved.startedAt)
         }
     }
@@ -1208,7 +1278,7 @@ final class BandManager: NSObject, ObservableObject {
     @MainActor
     func findBand() async -> Bool {
         guard await waitUntilReady(timeout: 15) else { return false }
-        findingBand = session.ring(name: "Find my band", timeout: 30)
+        findingBand = session.ring(name: "Find my band", timeout: Self.findTime)
         return findingBand
     }
 
@@ -1219,7 +1289,8 @@ final class BandManager: NSObject, ObservableObject {
 
     func callRinging() {
         log("call: ringing")
-        _ = session.ring(name: "Incoming call")
+        // While the band isn't ready the session keeps the call and rings for it as soon as it is.
+        if !session.callRinging(name: "Incoming call") { reachBand() }
     }
 
     func callAnswered() {
@@ -1230,20 +1301,47 @@ final class BandManager: NSObject, ObservableObject {
     func callEnded(missed: Bool) {
         log("call: ended\(missed ? ", missed" : "")")
         session.callEnded(missed: missed, name: "Missed call")
+        // The missed call goes to the band 2 s later, also when the band had stopped ringing long before.
+        if missed {
+            holdWhileRinging()
+            endRingHoldSoon()
+        }
+    }
+
+    /// The band rings until it hears that it should stop, so Tether has to stay awake to tell it.
+    private func holdWhileRinging() {
+        ringHoldEnd?.cancel()
+        beginHold(.ring)
+    }
+
+    /// Ends that 3 s after the ringing stopped: the band still has to hear of it, and a missed call follows 2 s later.
+    private func endRingHoldSoon() {
+        ringHoldEnd?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.session.ringing else { return }
+            self.endHold(.ring)
+        }
+        ringHoldEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
 
     @discardableResult
     func syncBandClock() -> Bool { session.syncTime() }
 
-    /// Waits for a ready session, asking for the link if there is none and nudging it if it had given up.
+    /// Waits for a ready session, asking for the link if there is none and nudging it if it had given up. Not while
+    /// Bluetooth is off: statusText says so.
     @MainActor
     func waitUntilReady(timeout: TimeInterval) async -> Bool {
         if session.phase == .ready { return true }
         guard hasBand else { return false }
-        if link == .failed { retry() } else { connectIfNeeded() }
+        reachBand()
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if Task.isCancelled { return false }
+            if bluetoothIsOff {
+                log("not waiting for the band: Bluetooth is off or not allowed")
+                return false
+            }
             try? await Task.sleep(nanoseconds: 200_000_000)
             if session.phase == .ready { return true }
         }
@@ -1251,18 +1349,40 @@ final class BandManager: NSObject, ObservableObject {
         return false
     }
 
-    /// Deletes the health data kept on this iPhone. The band keeps its own copy until it's synced again.
-    func deleteData() {
-        store.clear()
-        revision += 1
-        log("health data deleted")
+    /// Why the band couldn't be reached, for an action that waited for it: the reason when Tether knows one, such as
+    /// Bluetooth being off or an old pairing.
+    var unreachableText: String {
+        switch link {
+        case .bluetoothOff, .failed, .noBand: return statusText
+        default: return "Couldn't reach your band. Keep it close with its screen on."
+        }
     }
 
-    /// A backup replaced the health data: the screens read it again.
+    /// Bluetooth is off, not allowed or missing, so the band can't come. Not while it's only restarting, which is
+    /// over in seconds.
+    private var bluetoothIsOff: Bool {
+        guard link == .bluetoothOff, let central else { return false }
+        return central.state == .poweredOff || central.state == .unauthorized || central.state == .unsupported
+    }
+
+    /// Deletes the health data kept on this iPhone. The band sends its copy again, but what it recorded until now
+    /// stays out.
+    func deleteData() {
+        session.health.dataReplaced()
+        let saved = store.clear()
+        revision += 1
+        log("health data deleted" + (saved ? "" : ", but that couldn't be saved (\(store.lastError ?? "no detail"))"))
+    }
+
+    /// A backup replaced the health data: the screens read it again, and the band is asked for everything the backup
+    /// hasn't got. On one link the band sends only what it hasn't sent yet, so that takes a fresh one. Without a link
+    /// the next one does it.
     func dataReplaced() {
+        session.health.dataReplaced()   // before the link goes: a running sync must not count as having asked
         revision += 1
         log("health data restored from a backup")
         Task { @MainActor in AppleHealth.shared.dataReplaced() }
+        if syncing || session.phase == .ready { reconnectFresh() }
     }
 
     // MARK: Helpers
@@ -1273,13 +1393,28 @@ final class BandManager: NSObject, ObservableObject {
         statusText = text
     }
 
-    /// Asks iOS for extra time in the background while the band is busy: a new link, a sync, a message.
+    /// Asks iOS for extra time in the background while the band is busy: a new link, a sync, a message, ringing.
     private func beginHold(_ reason: Hold) {
         guard holds[reason] == nil else { return }
         let id = UIApplication.shared.beginBackgroundTask(withName: "Tether \(reason.rawValue)") { [weak self] in
-            self?.endHold(reason)
+            self?.holdExpired(reason)
         }
         if id != .invalid { holds[reason] = id }
+    }
+
+    /// iOS takes the time back and suspends Tether next: first see to what can't wait until something wakes it.
+    private func holdExpired(_ reason: Hold) {
+        switch reason {
+        case .ring:
+            session.stopRinging(reason: "timeout")
+        case .link:
+            // The pause before the next try (see didFailToConnect) ends here. iOS only wakes Tether for the band
+            // while a request is open.
+            if peripheral?.state == .disconnected { connect() }
+        case .sync, .message:
+            break
+        }
+        endHold(reason)
     }
 
     private func endHold(_ reason: Hold) {
@@ -1289,7 +1424,7 @@ final class BandManager: NSObject, ObservableObject {
 
     /// "Keep Tether running" restarts its audio if iOS stopped it. At most once a minute.
     private func checkKeepAlive() {
-        guard Date().timeIntervalSince(lastKeepAliveCheck) > 60 else { return }
+        guard Elapsed.seconds(since: lastKeepAliveCheck) > 60 else { return }
         lastKeepAliveCheck = Date()
         KeepAlive.shared.reconcile()
     }
@@ -1389,8 +1524,10 @@ extension BandManager: CBCentralManagerDelegate {
         guard p == peripheral else { return }
         log("== connected to \(p.name ?? "the band")")
         waitingTimer?.cancel()
+        retryTimer?.cancel()   // a retry planned earlier would cut this link off while it's being set up
         refreshing = false
         connectFailures.removeAll()
+        linkedAt = Date()
         dropLink()
         setLink(.connecting, "Opening the band's data link…")
         beginHold(.link)
@@ -1411,7 +1548,11 @@ extension BandManager: CBCentralManagerDelegate {
             // wouldn't run.
             central.connect(p, options: nil)
         } else {
-            retryLater(15)
+            // A band at the edge of reach gets a pause. No request is open during it, so iOS couldn't wake Tether:
+            // stay awake until the next one is, or ask at once when iOS gives no time for that. When it takes the
+            // time back early, holdExpired asks.
+            beginHold(.link)
+            if holds[.link] != nil { retryLater(15) } else { central.connect(p, options: nil) }
         }
     }
 

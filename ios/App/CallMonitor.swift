@@ -3,14 +3,14 @@
 // while Tether is running: in the foreground, or in the background after the band or a message
 // automation woke it.
 import CallKit
+import Fit3Kit
 import Foundation
 
 final class CallMonitor: NSObject, CXCallObserverDelegate {
     static let shared = CallMonitor()
 
     private let observer = CXCallObserver()
-    private var ringing: Set<UUID> = []
-    private var answered: Set<UUID> = []
+    private var calls = CallTracker()
 
     func start() {
         observer.setDelegate(self, queue: .main)
@@ -18,17 +18,15 @@ final class CallMonitor: NSObject, CXCallObserverDelegate {
 
     func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
         let band = BandManager.shared
-        if call.hasEnded {
-            let wasRinging = ringing.remove(call.uuid) != nil
-            let wasAnswered = answered.remove(call.uuid) != nil
-            if wasRinging || wasAnswered { band.callEnded(missed: wasRinging && !wasAnswered) }
-        } else if call.hasConnected {
-            if ringing.remove(call.uuid) != nil {
-                answered.insert(call.uuid)
-                band.callAnswered()
-            }
-        } else if !call.isOutgoing && ringing.insert(call.uuid).inserted {
+        switch calls.update(call.uuid, outgoing: call.isOutgoing, connected: call.hasConnected, ended: call.hasEnded) {
+        case .ringing?:
             band.callRinging()
+        case .answered?:
+            band.callAnswered()
+        case .ended(let missed)?:
+            band.callEnded(missed: missed)
+        case nil:
+            break
         }
     }
 }

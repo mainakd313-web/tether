@@ -126,7 +126,7 @@ struct BandConnectionState: View {
             BandChooser()
         case .failed:
             Button {
-                band.retry()
+                band.tryAgain()
             } label: {
                 Label("Try again", systemImage: "arrow.clockwise")
                     .frame(maxWidth: .infinity)
@@ -222,8 +222,6 @@ struct BandActionsRow: View {
     @EnvironmentObject private var band: BandManager
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private static let problems = ["Some data", "The band didn't", "Saved what", "Unlock your iPhone", "Couldn't save"]
-
     var body: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 10))
@@ -251,10 +249,11 @@ struct BandActionsRow: View {
         }
     }
 
-    /// While syncing, what the sync is doing; after a problem, what went wrong; otherwise when it last synced.
+    /// While syncing, what the sync is doing; after one that didn't end well, what it said; otherwise when it last
+    /// synced.
     private var syncLine: String {
         if band.syncing { return band.syncText ?? "Syncing…" }
-        if let text = band.syncText, Self.problems.contains(where: { text.hasPrefix($0) }) { return text }
+        if let text = band.syncText, !text.hasPrefix("Up to date") { return text }
         guard let last = band.store.lastSync else { return "Not synced yet." }
         return "Synced \(BandFormat.ago(last))."
     }
