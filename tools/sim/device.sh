@@ -28,6 +28,11 @@ rm -rf "$products/Debug-iphonesimulator/Tether.app"
 ditto -x -k "$RUNNER_TEMP/built/tether-app.zip" "$products/Debug-iphonesimulator"
 chmod +x "$products/seed-program/Seed"
 "$products/seed-program/Seed" "$RUNNER_TEMP/seed" 2>&1 | tail -3
+if [ "$part" = states-data ]; then
+  for kind in stale nap first year; do "$products/seed-program/Seed" "$RUNNER_TEMP/seed-$kind" $kind 2>&1 | tail -3 & done
+  wait
+  du -sh "$RUNNER_TEMP"/seed*
+fi
 xcrun simctl bootstatus "$udid" > /dev/null
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
 case $part in dark*) xcrun simctl ui "$udid" appearance dark ;; esac

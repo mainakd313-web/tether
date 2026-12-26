@@ -20,13 +20,14 @@ final class Walker {
     }
 
     func start(seed: Bool = true, band: Bool = true, profile: Bool = true, onboarded: Bool = true,
-               clean: Bool = true, largeText: Bool = false, real: Bool = false) {
+               clean: Bool = true, largeText: Bool = false, real: Bool = false, data: String? = nil,
+               with more: [String: String] = [:]) {
         var env = ["SIM_ON": "1", "SIM_ONBOARDED": onboarded ? "1" : "0"]
         if clean { env["SIM_CLEAN"] = "1" }
-        if seed, let path = Walker.env["SEED"] { env["SIM_SEED"] = path }
+        if seed, let path = Walker.env["SEED"] { env["SIM_SEED"] = path + (data.map { "-" + $0 } ?? "") }
         if band { env["SIM_BAND"] = "1" }
         if profile { env["SIM_PROFILE"] = "1" }
-        env["SIM_TODAY"] = Walker.env["TODAY"]
+        env.merge(more) { $1 }
         app.launchEnvironment = real ? [:] : env
         app.launchArguments = largeText
             ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
@@ -88,6 +89,38 @@ final class Walker {
             last = mark
         }
         alive(name)
+    }
+
+    /// Every finding of iOS's own accessibility check, page by page, as notes; and a picture where there are any.
+    func audit(_ name: String, most: Int = 6) {
+        pause(1.2)
+        alerts()
+        var last = signature(XCUIScreen.main.screenshot().image)
+        for page in 1...most {
+            var found: [String] = []
+            do {
+                try app.performAccessibilityAudit(for: .all) { issue in
+                    let element = issue.element
+                    let where_ = element.map { "\($0.elementType.rawValue) \"\($0.label.prefix(70))\" \(Self.rect($0.frame))" } ?? "?"
+                    found.append("\(issue.compactDescription) | \(where_)")
+                    return true
+                }
+            } catch {
+                note("AUDIT of \(name) \(page) failed: \(error.localizedDescription)")
+            }
+            for line in Set(found).sorted() { note("AUDIT \(name) \(page): \(line)") }
+            if !found.isEmpty { picture("\(name)-\(page)") }
+            drag(up: 0.58)
+            pause(0.5)
+            let mark = signature(XCUIScreen.main.screenshot().image)
+            if difference(mark, last) < 0.6 { break }
+            last = mark
+        }
+        alive(name)
+    }
+
+    private static func rect(_ r: CGRect) -> String {
+        "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))"
     }
 
     /// Back to the top of the page, by a tap on the clock. Dragging down there would close a screen that grew out of

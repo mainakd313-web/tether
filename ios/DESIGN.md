@@ -54,21 +54,46 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Workouts: the Health tab's Workouts card lists the latest three and opens the rest, by month. A workout's
   screen has the time moving as its hero, then the summary, the heart rate against the time moving, the time
   in each zone (from the highest down) and the splits, a bar each that is longest for the fastest.
-- Weekly report: the Health tab's week card (this week, or last week on a week's first day) shows steps,
-  sleep and resting heart rate a row each, how each compares, then the best day and the step streak. The
-  report's screen moves between weeks with `HealthDaySwitcher`; its charts set each day beside the same
-  day the week before, in grey.
+- Weekly report: the Health tab's week card (this week, last week on a week's first day, or the newest week
+  with data when that one has none) shows steps, sleep and resting heart rate a row each, how each compares,
+  then the best day and the step streak. The report's screen moves between weeks with `HealthDaySwitcher`,
+  back to the oldest week with data and through the weeks without any; its charts set each day beside the
+  same day the week before, in grey. While no day of the week with steps is over, the number on top is the
+  steps so far. Nothing said of a past week speaks of now: no "yet", no "this week" (the words are in
+  `WeekReport`).
+- The report for a doctor shows its PDF before it's shared. It is made again when a sync or a new day changes
+  its numbers, and stays as it is otherwise. Its notes say how resting heart rate and nights are counted.
 - Sleep habits: the Health tab's card gives the usual bedtime and wake-up with how steady they are, the
   sleep owed over the last 7 days and the naps. Its screen draws each night of the last two weeks as a bar
   from falling asleep to waking, with the usual times as dashed lines.
 - Today is only today: the activity card, then heart rate and sleep, then blood oxygen and stress, all four
-  always there. Without a reading a card says how to take one; an old reading is grey, with a nudge to
-  measure again. The week belongs to the Health tab's weekly report.
+  always there. Without a reading a card says how to take one; a reading or a night over two days old is grey, its
+  level too, with its date and how to get a new one. A reading's own screen greys it the same way. The week belongs
+  to the Health tab's weekly report.
+- Today syncs by pulling it down, so its words say "Pull down", never "Tap Sync" (`HealthRules.pullDown`). Only the
+  card shown before the first data has a button for it: "Sync now", or "Try again" while the band isn't connected.
+  Above the button stands what the connection needs or how the last sync ended.
 - The Band tab keeps what's used day to day: the band, Sync now and Find band, Notifications, Weather,
   Music, keeping Tether running and Version, with Permissions while one isn't allowed. The rest (connection
   help, the log, the permissions once all are allowed, deleting health data, forgetting the band) is in Help
   and data. There's no clock button: Tether sets the band's clock on every connection and whenever the
   iPhone's time, time zone or region changes.
+- The Notifications card says what is proven, and no more. A test that came back proves the shortcut ("Shortcut
+  works"); "Working" is for one the band also showed, or for a test that passed earlier. A test that didn't come
+  back stays "Not working", after a restart too, until one passes or another app's notification reaches the band.
+  Texts have a shortcut of their own and prove nothing about it.
+- A message waits 10 minutes for the band. The card says so while it waits, and says when it wasn't shown.
+- A button always answers: Try again and Sync now show what Tether is doing or say what's missing ("Turn on
+  Bluetooth first."), also when iOS is trying already.
+- The Weather row shows the weather of this hour. When the forecast is over an hour old, or a new one couldn't be
+  fetched, it also says what time the forecast is from and why there's nothing newer. The band gets the same: this
+  hour's values, dated with the time they were measured.
+- The Music row is a button only while a tap does something (allowing Apple Music, or opening Settings). When a
+  button on the band did nothing, the row says why for 10 minutes at most, and not once music starts or stops
+  after all or another press works.
+- Daily goals are the same in Profile and on the band: the last change of each goal counts, wherever it was made.
+  A newly chosen band, or the same one after a reset, gets Profile's goals; the ones it comes with don't
+  replace them.
 - Reminders are few, and each says what to do: a day before this install stops opening (moved to 19:00
   when that falls before 9:00 or after 21:00; a tap opens Version, which has the button), when its 7 days
   are over, every six days after that, and once an evening (18:00 to 23:00) when the band's battery is at
@@ -80,10 +105,18 @@ field, white light split into its spectrum behind the glass (see Glass below):
   8 days counts. After a Refresh made in siboot itself, Tether starts though its end has passed: Version
   says so, and the reminders every six days leave a day to renew it again.
 - Backups are one JSON file a day ("Tether backup YYYY-MM-DD.json") in a folder the person picks, the newest
-  7 kept; no other file in the folder is touched. Restoring checks the whole file first (size, kind,
-  version, how many entries, and every time, day, number and text) and makes the picture again from its
-  pixels. With daily backups on, what was on the iPhone is saved first as "… before restoring". Restoring adds to
-  what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
+  7 kept. The day's file is written again once a night or a workout has come in, at most once an hour, because
+  the band hands each over only once and the first of the day is made before the night. While there's nothing
+  to back up, nothing is written. Before the first backup in a folder, and the first after the health data here
+  began from nothing, the newest daily one there is copied to "… <date and time> earlier.json"; if that fails,
+  nothing is written. Those files, and any other in the folder, are never replaced or removed. The Restore card
+  names the one that has data this iPhone lacks, until it's restored.
+- Restoring checks the whole file first (size, kind, version, how many entries, every time, day, number and
+  text, and a profile that can be read) and makes the picture again from its pixels. With daily backups on, what
+  was on the iPhone is saved first, in a file of its own: "… <date and time> before restoring.json". Restoring
+  adds to what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
+  The profile, goals and picture are replaced. The question before it counts only what the iPhone still keeps
+  (400 days), and says so when the nights are too old for anything but the weekly reports.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
@@ -150,8 +183,9 @@ Swift Charts, in the metric's colour:
 
 - Bars have rounded tops (`.cornerRadius(5)`) and a `LinearGradient` from the metric's `…Glow` colour at
   the top to its main colour. The current bar (today, this hour) is full strength and the others at 0.55.
-- Detail charts have `.caption` axis labels and hairline grid lines (`Palette.hairline`). Small charts in
-  cards have no axes.
+- Detail charts have `.caption` axis labels and hairline grid lines (`Palette.hairline`). A label for every day
+  stands in the middle of its day; dates a week apart stand where their day starts (`healthDayAxis`). Small charts
+  in cards have no axes.
 - Pressing and dragging selects a value (`chartXSelection`) and shows it above the chart, with
   `.sensoryFeedback(.selection, trigger:)`.
 - A typical range is a `RectangleMark` band in the metric's colour at 0.12 behind the data.
@@ -170,11 +204,15 @@ Say what a reading means, plainly, without diagnosing:
 - Sleep: total time asleep, time in each stage, how many times awake, and efficiency (time asleep over
   time in bed). Stages Tether worked out itself (the band sends none) always say "Estimated by Tether";
   the band's own sleep time is never changed by them. Times awake and efficiency show only for a night where
-  something tells the time awake: its stages, or a gap between its parts.
+  something tells the time awake: its stages, or a gap between its parts. A night without stages says why.
+- A stage's share is of the time asleep. The time awake shows its minutes only.
 - A sleep belongs to the day it ended on. The day's night is its longest sleep that counts as one: 4 hours or
   more; or 30 minutes or more between midnight and 6:00; or 2 hours or more begun before 9:00. Any other sleep is
   a nap, and a day with only naps has no night. Parts up to 90 minutes apart are one sleep, up to 3 hours apart
   when the gap begins between midnight and 5:00.
+- Only the night that ended today is "Last night". An older one has its date as its title ("Thu 24 Dec") and is "This
+  night" in a sentence. A day without a night shows its longest nap: "Nap today", "Nap yesterday" or "Nap on Thu 24
+  Dec", without "Your usual" beside it and without a bar among the last 7 nights.
 - Resting heart rate is the lowest 10-minute average of the night that ended that day, so staying up late or
   leaving the band off never raises it. A day without a night has none. Only on the days before the first night
   Tether has (the band hands over its heart rates from before it was connected, but not the nights) is it the
@@ -185,10 +223,19 @@ Say what a reading means, plainly, without diagnosing:
   rate for 400 days. Delete health data lasts: what the band recorded before it stays out of later syncs.
 - Say who wrote a line. The Health tab and the sleep notes are written by Tether's rules from the band's
   numbers, on the iPhone, and say so; nothing claims an AI wrote it until one does.
+- An answer on the Health tab is about what was asked: a question that names blood oxygen, stress, heart rate
+  or a sleep stage gets that number, also when it mentions the night or "normal". Times are in the iPhone's
+  own style (12 or 24 hours), with the day's name when it isn't today. The last answer is made again whenever
+  the data is read, when Tether comes back and at midnight, so "last night" is always last night.
+- Shares shown together (sleep stages, heart rate zones) add up to 100: `SleepInsights.percents`. The Sleep
+  screen, its notes and Ask take a night's shares from one place, `SleepInsights.shares`.
 - "Your normal" (on screen, "Your usual") is the middle of the last 4 weeks and the range 8 in 10 days fell
-  in, needing a week of days first. Compare today with it, not with fixed targets; today's steps compare
-  with the same time of day. It lives on each number's own screen (steps, heart rate, sleep and deep sleep),
-  as the "Your usual" card with the day or night on screen as a dot in the range, not as tiles of its own.
+  in, needing a week of days first. Each number counts its own: days with steps, and on Sleep and Heart rate the
+  nights ("3 of 7 nights so far"). The range of steps, sleep and deep sleep never starts below 0. Compare
+  today with it, not with fixed targets. Today's steps compare with past days' up to the same minute, the one
+  of the last sync; not at all when that was over an hour ago, or before you usually have 100 steps. It lives
+  on each number's own screen (steps, heart rate, sleep and deep sleep), as the "Your usual" card with the day
+  or night on screen as a dot in the range, not as tiles of its own.
 - The health status is a score from 0 to 100: last night's sleep against the sleep goal (40%), yesterday's
   steps against the step goal (30%) and today's resting heart rate against your normal (30%, 10 points off
   for each bpm more than 1 above your usual). A part without data leaves its share to the others. 80 and up
@@ -201,16 +248,20 @@ Say what a reading means, plainly, without diagnosing:
   heart rate samples, each standing for the time moved since the one before, against the maximum in the
   profile; without one, the zones card asks for a birthday.
 - Weeks start on the first day of the week in the iPhone's region. The week we're in is set against the
-  same days of the week before, counting only the days that are over (sleep and workouts up to today's),
-  so a half-finished today never looks like a drop: "12% more than the same days last week". A past week
-  is set against the whole week before it. Streaks count today once it reaches the goal.
+  same days of the week before, counting only the days that are over, sleep up to last night, and workouts up
+  to the last sync against those done by the same moment a week earlier, so a half-finished today never looks
+  like a drop: "12% more than the same days last week". A past week is set against the whole week before it.
+  Streaks count today once it reaches the goal. The daily average on Steps leaves today out for the same
+  reason, unless it's the only day. "The last 7 days" and "three nights running" go by the calendar: days
+  without the band are among them, and no older days take their place.
 - Sleep habits need 7 nights in the last two weeks before they name a usual time: the middle night, with
   most nights between the 10th and 90th percentiles. Within 30 minutes of it on average is "Steady", within
   an hour "Fairly steady", else "Irregular". Sleep owed is the goal less the sleep of each night recorded
   in the last 7 days. A short night is an hour or more under the goal; the days after them are compared
   with the days after the others only with 3 of each in the last 30 days.
-- The profile stays on the iPhone, except in the backups the person turns on, and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
-  so nothing from the original file comes along but its pixels.
+- The profile stays on the iPhone, except in the backups the person turns on and a doctor's report they share,
+  and says so. A chosen picture is checked, shrunk and saved as a new JPEG, so nothing from the original file
+  comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
   off."
 
@@ -220,11 +271,14 @@ Say what a reading means, plainly, without diagnosing:
 - Buttons say what they do: "Connect band", "Send a test", "Open Shortcuts".
 - Errors say what happened and what to do next, in Tether's voice, without apologising.
 - An empty state says how to fill it: "Wear your band tonight to see your sleep here."
+- Say that Tether works "in the background", never "when it's closed": iOS doesn't start it again after it was
+  swiped away in the app switcher.
 
 ## Accessibility
 
 - Every icon-only button has a label. Decorative images are `accessibilityHidden`.
 - Group a value with its label (`.accessibilityElement(children: .combine)`).
 - Check every screen at the largest text size: rows wrap, nothing is cut off. Use `ViewThatFits` or
-  switch HStacks to VStacks at accessibility sizes.
+  switch HStacks to VStacks at accessibility sizes (`AnyLayout` on `dynamicTypeSize.isAccessibilitySize`). A big
+  number shrinks rather than breaks (`.lineLimit(1)` with `.minimumScaleFactor`).
 - Touch targets are at least 44 by 44 points.

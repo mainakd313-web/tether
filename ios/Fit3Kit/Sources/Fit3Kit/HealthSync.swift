@@ -20,7 +20,7 @@ public final class HealthSync {
     public enum Outcome: Equatable {
         /// The band sent what it had and all of it was stored.
         case completed
-        /// The band stopped answering first, or a long transfer stopped half-way.
+        /// The band stopped answering first, or a long transfer broke or stopped half-way and hasn't come again yet.
         case wentQuiet
         /// The link dropped, or the band started over, while it ran.
         case linkLost
@@ -44,6 +44,9 @@ public final class HealthSync {
     /// new: it sends only what it hasn't sent this phone yet, whatever time the request starts from (band
     /// log, 2026-12-14). Only after a longer gap does Tether ask for everything to be sure.
     public static let recentSync: TimeInterval = 30 * 60
+    /// A transfer that broke comes again by itself about two minutes later, four tries in all (band log). For this
+    /// long, a sync that brings nothing isn't up to date.
+    public static let resendTime: TimeInterval = 10 * 60
 
     /// Where a sync asks the band to start: nil for everything it keeps (the first sync, once a week, or
     /// when the phone's clock went back).
@@ -88,6 +91,9 @@ public final class HealthSync {
     /// A batch couldn't be saved on this link: later ones stay on the band without starting a sync each,
     /// until a save works again, `sync()` is asked for or the link starts over.
     private var storeBroken = false
+    /// The end of `resendTime` after a transfer broke or stopped half-way: until it has come whole and is stored, the
+    /// band still has it.
+    private var owedUntil = Date.distantPast
     private var healthSeq: Int
     private let large = LargeDataReceiver()
     private var generation = 0
@@ -134,6 +140,7 @@ public final class HealthSync {
         requested = false
         syncing = false
         storeBroken = false
+        owedUntil = .distantPast
         large.reset()
         timeoutToken += 1
         doneToken += 1
@@ -224,6 +231,7 @@ public final class HealthSync {
                 send(reply)
                 // None of it was stored, so no done timer may call the sync complete: the band sends the
                 // transfer again, or the quiet timeout ends the sync as gone quiet.
+                transferBroke()
                 doneToken += 1
                 return
             }
@@ -249,7 +257,10 @@ public final class HealthSync {
 
         // Store first, then acknowledge: an acknowledged batch may be gone from the band.
         if r.event == .syncData && SAMessage.parseHeader(payload)?.type == SAMessage.typeRequest && !keep(payload) { reply = nil }
-        if let chunkReply = chunk?.reply, reply != nil || r.event != .syncData { send(chunkReply) }
+        if let chunkReply = chunk?.reply, reply != nil || r.event != .syncData {
+            send(chunkReply)
+            owedUntil = .distantPast
+        }
         if let reply { send(reply) }
 
         switch r.event {
@@ -442,7 +453,7 @@ public final class HealthSync {
         }
     }
 
-    /// The stored data was replaced, by a restored backup or a deletion. A sync that is running asked for what was
+    /// The stored data changed at once, by a restored backup or a deletion. A sync that is running asked for what was
     /// missing before that, so it doesn't count as having asked: the next one asks for everything.
     public func dataReplaced() {
         askedAt = nil
@@ -479,8 +490,22 @@ public final class HealthSync {
     }
 
     private var quietText: String {
-        saved.total > 0 ? "Saved what the band sent. Tap Sync for the rest."
-                        : "The band didn't send its data. Tap Sync to try again."
+        if owed { return Self.owedText }
+        return saved.total > 0 ? "Saved what the band sent. Tap Sync for the rest."
+                               : "The band didn't send its data. Tap Sync to try again."
+    }
+
+    private static let owedText = "The band sends its data again in a minute or two."
+
+    /// The band still has to send a transfer that broke. A time further away than `resendTime` comes from a clock that
+    /// went back, and doesn't count.
+    private var owed: Bool {
+        let left = owedUntil.timeIntervalSince(clock())
+        return left > 0 && left <= Self.resendTime
+    }
+
+    private func transferBroke() {
+        owedUntil = clock().addingTimeInterval(Self.resendTime)
     }
 
     static func storeFailedText(_ store: HealthStore) -> String {
@@ -496,6 +521,7 @@ public final class HealthSync {
         let token = timeoutToken
         later(Self.quietTimeout) { me in
             guard token == me.timeoutToken, me.syncing else { return }
+            if me.large.next > 0 { me.transferBroke() }
             me.large.reset()
             me.log("health sync: band went quiet; " + me.summary)
             me.finish(.wentQuiet, me.quietText)
@@ -510,6 +536,7 @@ public final class HealthSync {
         later(Self.quietTimeout) { me in
             guard token == me.stallToken, me.large.next > 0 else { return }
             me.log("HEALTH transfer stopped after \(me.large.next) chunks; the band sends it again later")
+            me.transferBroke()
             me.large.reset()
             if me.syncing {
                 me.log("health sync: band went quiet; " + me.summary)
@@ -559,10 +586,12 @@ public final class HealthSync {
                     me.scheduleDone(after: min(2.5, Self.firstDataWait - waited))
                     return
                 }
-                if !me.fullExchange {
-                    if let last = me.store.lastSync, me.startedAt.timeIntervalSince(last) < Self.recentSync {
+                if !me.fullExchange && !me.owed {
+                    // A last sync in the future, from before the phone's clock went back, counts as none.
+                    let ago = me.store.lastSync.map { me.startedAt.timeIntervalSince($0) } ?? -1
+                    if ago >= 0 && ago < Self.recentSync {
                         // Nothing new since a sync minutes ago: normal, and no reason for the 28 days again.
-                        me.log("health sync: nothing new since the last sync \(Int(me.startedAt.timeIntervalSince(last) / 60)) min ago")
+                        me.log("health sync: nothing new since the last sync \(Int(ago / 60)) min ago")
                     } else {
                         // Asking for what's new brought nothing after a long gap. In case the band read the
                         // request another way, ask once for everything.
@@ -572,6 +601,13 @@ public final class HealthSync {
                         return
                     }
                 }
+            }
+            // A transfer that broke is still on the band, whatever else came. This sync doesn't count as having asked,
+            // so that the next one, and Apple Health, still start before those hours.
+            if me.owed {
+                me.log("health sync: the band still has to send a broken transfer again; " + me.summary)
+                me.finish(.wentQuiet, Self.owedText)
+                return
             }
             // A request the band neither confirmed nor answered with data says nothing about what's here.
             let answered = me.pendingSeq == nil || me.dataSeen

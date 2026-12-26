@@ -47,10 +47,15 @@ enum WorkoutFormat {
         return value.formatted(.number.precision(.fractionLength(1))) + (WorkoutUnits.miles ? " mph" : " km/h")
     }
 
+    /// A moment of a workout as the iPhone's clock showed it then: a flight since doesn't move it.
+    @MainActor
+    static func date(_ ms: Int64) -> Date { BandManager.shared.store.clockDate(ms: ms) }
+
     /// "Today, 7:05 AM", "Sat 12 Dec, 7:05 AM".
+    @MainActor
     static func when(_ workout: Workout) -> String {
-        let date = Format.date(workout.start)
-        return Format.dayTitle(date) + ", " + Format.clock(date)
+        let start = Self.date(workout.start)
+        return Format.dayTitle(start) + ", " + Format.clock(start)
     }
 }
 
@@ -148,29 +153,32 @@ private struct WorkoutRows: View {
 /// One workout: its kind and when it was, its time moving, and its distance or average heart rate.
 private struct WorkoutRow: View {
     let workout: Workout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
             GlowIcon(systemName: workout.systemName, tint: Palette.active, size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(workout.kindName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text(WorkoutFormat.when(workout))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(WorkoutFormat.duration(workout.seconds))
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-                if let detail {
-                    Text(detail)
+            NameAndValue(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(workout.kindName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(WorkoutFormat.when(workout))
                         .font(.caption)
-                        .monospacedDigit()
                         .foregroundStyle(.secondary)
+                }
+            } value: {
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+                    Text(WorkoutFormat.duration(workout.seconds))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             Image(systemName: "chevron.right")
@@ -232,16 +240,17 @@ struct WorkoutListView: View {
         let workouts: [Workout]
     }
 
-    /// The workouts by month, newest first: they're kept newest first, so each month's are together.
+    /// The workouts by month, newest first. A flight west on a month's first day can put its later workouts in the
+    /// month before, so a month's workouts aren't always together in the list.
     private var months: [Month] {
         let calendar = Calendar.current
         var groups: [(id: String, date: Date, workouts: [Workout])] = []
         for workout in model.workouts {
-            let date = Format.date(workout.start)
+            let date = WorkoutFormat.date(workout.start)
             let parts = calendar.dateComponents([.year, .month], from: date)
             let id = "\(parts.year ?? 0)-\(parts.month ?? 0)"
-            if let last = groups.indices.last, groups[last].id == id {
-                groups[last].workouts.append(workout)
+            if let known = groups.firstIndex(where: { $0.id == id }) {
+                groups[known].workouts.append(workout)
             } else {
                 groups.append((id: id, date: date, workouts: [workout]))
             }
@@ -374,7 +383,7 @@ private struct WorkoutHeader: View {
 
     /// "7:05 AM – 11:01 AM, paused for 3 h 39 min in all".
     private var detail: String {
-        let span = HealthWords.span(Format.date(workout.start), Format.date(workout.end))
+        let span = HealthWords.span(WorkoutFormat.date(workout.start), WorkoutFormat.date(workout.end))
         let paused = workout.pausedSeconds
         return paused >= 60 ? "\(span), paused for \(Format.minutes(paused / 60)) in all" : span
     }
@@ -487,16 +496,20 @@ private struct WorkoutZonesCard: View {
             if let maxHeart, maxHeart > 0 {
                 let zones = HeartZone.zones(maxHeart: maxHeart)
                 let times = workout.zoneTimes(zones)
+                let percents = SleepInsights.percents(times.seconds + [times.below])
                 VStack(spacing: 14) {
                     ForEach(Array(zones.reversed())) { zone in
+                        let known = zone.number <= times.seconds.count
                         WorkoutZoneRow(title: "Zone \(zone.number)", name: zone.name,
                                        range: "\(zone.low)-\(zone.high) bpm",
-                                       seconds: zone.number <= times.seconds.count ? times.seconds[zone.number - 1] : 0,
+                                       seconds: known ? times.seconds[zone.number - 1] : 0,
+                                       percent: known ? percents[zone.number - 1] : 0,
                                        total: times.total, tint: zone.tint)
                     }
                     if times.below > 0 {
                         WorkoutZoneRow(title: "Below zone 1", name: nil, range: "Under \(zones.first?.low ?? 0) bpm",
-                                       seconds: times.below, total: times.total, tint: Color.secondary)
+                                       seconds: times.below, percent: percents.last ?? 0, total: times.total,
+                                       tint: Color.secondary)
                     }
                 }
                 Text(ownMax ? "Zones are shares of the maximum heart rate you set, \(maxHeart) bpm."
@@ -528,37 +541,38 @@ private struct WorkoutZoneRow: View {
     let name: String?
     let range: String
     let seconds: Int
+    /// The zone's share of the workout: with the other rows' it adds up to 100.
+    let percent: Int
     let total: Int
     let tint: Color
 
     var body: some View {
-        let share = total > 0 ? Double(seconds) / Double(total) : 0
-        let percent = Int((share * 100).rounded())
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                if let name {
-                    Text(name)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
+            NameAndValue {
+                heading
+            } value: {
                 Text(WorkoutFormat.duration(seconds))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
-            ScoreBar(fraction: share, tint: tint)
+            ScoreBar(fraction: total > 0 ? Double(seconds) / Double(total) : 0, tint: tint)
             Text("\(range), \(percent)% of the time")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenLabel(percent: percent))
+        .accessibilityLabel(spokenLabel)
     }
 
-    private func spokenLabel(percent: Int) -> String {
+    /// "Zone 4 Threshold", as one text so that it breaks between the words.
+    private var heading: Text {
+        let number = Text(title).font(.subheadline.weight(.semibold))
+        guard let name else { return number }
+        return Text("\(number) \(Text(name).font(.subheadline).foregroundStyle(.secondary))")
+    }
+
+    private var spokenLabel: String {
         let named: String = name.map { "\(title), \($0)" } ?? title
         return "\(named), \(range): \(WorkoutFormat.spoken(seconds)), \(percent) percent of the time"
     }

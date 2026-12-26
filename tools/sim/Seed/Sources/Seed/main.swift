@@ -1,5 +1,8 @@
 // Fills a health store with four weeks of made-up data, for pictures of the app in the simulator. Nothing in it is
 // anybody's: every number comes from the small generator below, which gives the same ones each time.
+//   Seed <folder> [stale | nap | first | year]
+// stale: all of it ended 3 days ago. nap: no night today, only a nap. first: only the last few hours. year: 400 days,
+// each day's data put in on that day, so the store folds the older ones as it does on an iPhone.
 import Fit3Kit
 import Foundation
 
@@ -17,7 +20,8 @@ let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 let store = HealthStore(fileURL: folder.appendingPathComponent("health.json"))
 let calendar = Calendar.current
-let now = Date()
+let kind = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : ""
+let now = Date().addingTimeInterval(kind == "stale" ? -3 * 86_400 : 0)
 let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 let minute: Int64 = 60_000
 
@@ -26,14 +30,18 @@ func at(_ day: Date, _ hour: Int, _ minutes: Int = 0) -> Int64 {
     ms(calendar.date(bySettingHour: hour, minute: minutes, second: 0, of: day)!)
 }
 
-for back in stride(from: 27, through: 0, by: -1) {
-    let day = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -back, to: now)!)
+let realNow = now
+/// The first day with a band has only its last hours.
+let begins = kind == "first" ? nowMs - 4 * 60 * minute : 0
+for back in stride(from: kind == "year" ? 399 : kind == "first" ? 0 : 27, through: 0, by: -1) {
+    let day = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -back, to: realNow)!)
+    let now = kind == "year" && back > 0 ? day.addingTimeInterval(86_400 + 9 * 3_600) : realNow
     // Steps: a few walks a day, and small bits in between.
     var bins: [StepBin] = []
     func walk(_ start: Int64, minutes: Int, pace: Int) {
         for i in 0..<minutes {
             let t = start + Int64(i) * minute
-            guard t < nowMs - minute else { continue }
+            guard t < nowMs - minute, t >= begins else { continue }
             let count = max(1, pace + rolls.pick(-12...12))
             bins.append(StepBin(start: t, count: count, walk: count, run: 0, distance: Double(count) * 0.72,
                                 calories: Double(count) * 0.041, duration: Int(minute)))
@@ -49,6 +57,7 @@ for back in stride(from: 27, through: 0, by: -1) {
     for slot in 0..<144 {
         let t = ms(day) + Int64(slot) * 10 * minute
         guard t < nowMs else { break }
+        guard t >= begins else { continue }
         let hour = slot / 6
         let base = hour < 7 ? 54 : hour < 9 ? 78 : hour < 18 ? 74 : hour < 20 ? 96 : 68
         let bpm = base + rolls.pick(-6...9)
@@ -58,9 +67,10 @@ for back in stride(from: 27, through: 0, by: -1) {
         }
     }
     // The night that ended this morning, with its stages and blood oxygen.
-    let bed = at(calendar.date(byAdding: .day, value: -1, to: day)!, 23, rolls.pick(0...55))
-    let wake = at(day, 6, rolls.pick(10...58))
-    if wake < nowMs, back != 9 {
+    let isNap = kind == "nap" && back == 0
+    let bed = isNap ? nowMs - 95 * minute : at(calendar.date(byAdding: .day, value: -1, to: day)!, 23, rolls.pick(0...55))
+    let wake = isNap ? nowMs - 40 * minute : at(day, 6, rolls.pick(10...58))
+    if wake < nowMs, back != 9, kind != "first" {
         let id = "night-\(back)"
         vitals.append(VitalRecord(type: HealthCodec.DataType.sleep, start: bed, end: wake, value: nil, score: rolls.pick(68...91), uuid: id))
         var stages: [SleepStageRecord] = []
@@ -79,7 +89,7 @@ for back in stride(from: 27, through: 0, by: -1) {
         _ = store.addVitals(vitals, now: now)
         _ = store.addSleepStages(stages, now: now)
         vitals = []
-        for i in 0..<5 {
+        for i in 0..<(isNap ? 0 : 5) {
             let t = bed + Int64(i + 1) * 70 * minute
             vitals.append(VitalRecord(type: HealthCodec.DataType.spo2, start: t, end: t, value: rolls.pick(94...99)))
         }
@@ -87,7 +97,7 @@ for back in stride(from: 27, through: 0, by: -1) {
     _ = store.addVitals(vitals, now: now)
 
     // A run or a walk every third day.
-    if back % 3 == 1 {
+    if back % 3 == 1, kind != "first" {
         let start = at(day, 18, 12)
         let seconds = 60 * rolls.pick(24...41)
         guard start + Int64(seconds) * 1000 < nowMs else { continue }
@@ -106,5 +116,5 @@ for back in stride(from: 27, through: 0, by: -1) {
             minHeart: heart.min(), at: secondsAt, heart: heart, metres: metres)], now: now)
     }
 }
-_ = store.markSynced(now, asked: now, full: true)
+_ = store.markSynced(realNow, asked: realNow, full: true)
 print(store.save() ? "saved \(folder.path)" : "NOT saved")

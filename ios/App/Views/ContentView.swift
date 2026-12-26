@@ -24,11 +24,12 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) { NoticeToast() }
         .tint(Palette.accent)
+        // A sheet doesn't take the tint of the page under it: without its own, its buttons are iOS's blue.
         .sheet(isPresented: $appleHealth.showSheet) {
-            AppleHealthSheet()
+            AppleHealthSheet().tint(Palette.accent)
         }
         .sheet(isPresented: $installer.showVersion) {
-            VersionSheet()
+            VersionSheet().tint(Palette.accent)
         }
         .onOpenURL { url in
             UpdateInstaller.shared.opened(url)

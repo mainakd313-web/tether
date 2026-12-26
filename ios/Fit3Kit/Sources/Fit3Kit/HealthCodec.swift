@@ -310,8 +310,32 @@ public enum HealthCodec {
             52: "HOST_CAPABILITY", 62: "CHUNK_ACK", 63: "CHUNK",
         ]
         let name = names[h.id] ?? "id \(h.id)"
-        let type = h.id == Command.syncData && m.count > 5 ? " type \(m[5])" : ""
+        let type = h.id == Command.syncData && m.count > 5 && m[2] == seqParam ? " type \(m[5])" : ""
         return "\(name) \(h.type == 1 ? "response" : "request")\(type)"
+    }
+
+    /// How many bytes of a message come before what the band measured, for the log. A batch: up to the type of its
+    /// data. The answer to one: up to its yes or no. A chunk: its kind and number, and in a transfer's first chunk also
+    /// the start of the batch. Nil for a message without readings: a question, a capability, the answer to a chunk.
+    /// Tether doesn't know what any other message holds, so of those only the first two bytes. The first 12 bytes of
+    /// the message and whether more follow decide.
+    static func lengthBeforeReadings(_ m: [UInt8]) -> Int? {
+        guard let h = SAMessage.parseHeader(m) else { return nil }
+        switch h.id {
+        case Command.syncData:
+            guard m.count > 2, m[2] == seqParam else { return 2 }
+            let answer = h.type == SAMessage.typeResponse && m.count >= 9 && Array(m[5..<8]) == [4, 2, 1]
+            return answer ? 9 : 6
+        case largeDataChunk:
+            let startsBatch = m.count > 8 && u32(m, 2) == 0 && Int(m[6] & 0x3f) == Command.syncData && m[8] == seqParam
+            return startsBatch ? 12 : 6
+        case Command.checkStatus, Command.requestData, Command.wearableRequestCapability,
+             Command.mobileRequestCapability, Command.gmRequestCapability, Command.gmCapabilityNoti,
+             Command.hostCapability, Int(largeDataAck):
+            return nil
+        default:
+            return 2
+        }
     }
 
     // MARK: Records

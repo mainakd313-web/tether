@@ -37,7 +37,7 @@ struct StepsDetailView: View {
                     UsualRangeCard(rows: usualRows(snapshot, day: day), tint: Palette.steps,
                                    waiting: "After a week with your band, Tether learns your usual steps and shows "
                                        + "where each day stands.",
-                                   daysOfData: snapshot.normalDays)
+                                   daysOfData: snapshot.usualDays(.steps))
                         .scrollReveal()
                 }
             case .week:

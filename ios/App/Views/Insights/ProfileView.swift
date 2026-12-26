@@ -1,7 +1,7 @@
-// The profile: who wears the band, kept on this iPhone only. The picture sits inside today's health status
-// ring, with the last 30 days of the status under it. Then about you (name, birthday, sex, height, weight and
-// body mass index), daily goals, maximum heart rate and heart rate zones, and how the health status works.
-// Every change is saved as it's made.
+// The profile: who wears the band, kept on this iPhone and in the backups the person turns on. The picture sits
+// inside today's health status ring, with the last 30 days of the status under it. Then about you (name, birthday,
+// sex, height, weight and body mass index), daily goals, maximum heart rate and heart rate zones, and how the health
+// status works. Every change is saved as it's made.
 import Fit3Kit
 import PhotosUI
 import SwiftUI
@@ -139,7 +139,6 @@ private struct ProfileAboutCard: View {
             VStack(spacing: 0) {
                 ProfileRow("Name") {
                     TextField("Add your name", text: nameBinding)
-                        .multilineTextAlignment(.trailing)
                         .textContentType(.name)
                         .submitLabel(.done)
                 }
@@ -193,7 +192,7 @@ private struct ProfileAboutCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("Your birthday sets your heart rate zones, and your height and weight give your body mass index. "
-                 + "Sex will help estimate calories in a later update.")
+                 + "Sex is only printed in a report for your doctor.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -254,7 +253,7 @@ private struct ProfileGoalsCard: View {
                      text: "\(Format.number(calories)) kcal")
                 ProfileDivider()
                 goal("Sleep", value: $profiles.profile.sleepGoalMinutes, range: UserProfile.sleepGoalRange, step: 15,
-                     text: ProfileText.goal(profiles.profile.sleepGoalMinutes))
+                     text: Format.minutes(profiles.profile.sleepGoalMinutes))
             }
             Text("Today's rings and charts use these goals, and your health status measures your steps and sleep "
                  + "against them. Tether sends your steps, active time and calorie goals to your band too.")
@@ -350,17 +349,19 @@ private struct ProfileZoneRow: View {
             Capsule()
                 .fill(zone.tint)
                 .frame(width: 6, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Zone \(zone.number)")
-                    .font(.subheadline.weight(.semibold))
-                Text(zone.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            NameAndValue(alignment: .center) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Zone \(zone.number)")
+                        .font(.subheadline.weight(.semibold))
+                    Text(zone.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } value: {
+                Text("\(zone.low)-\(zone.high) bpm")
+                    .font(.subheadline)
+                    .monospacedDigit()
             }
-            Spacer(minLength: 8)
-            Text("\(zone.low)-\(zone.high) bpm")
-                .font(.subheadline)
-                .monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }
@@ -413,7 +414,8 @@ private struct ProfileFooter: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Your profile stays on this iPhone. Tether doesn't send it anywhere, not even to your band.")
+            Text("Your profile stays on this iPhone, except in backups you turn on and reports you share. Only your "
+                 + "step, active time and calorie goals go to your band.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -430,10 +432,12 @@ private struct ProfileFooter: View {
 
 // MARK: - Rows
 
-/// A row inside a profile card: a name, then its control at the trailing edge.
+/// A row inside a profile card: a name, then its control at the trailing edge, or below the name at the large
+/// accessibility text sizes.
 private struct ProfileRow<Control: View>: View {
     let title: String
     private let control: Control
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ title: String, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -441,12 +445,18 @@ private struct ProfileRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             Text(title)
-            Spacer(minLength: 12)
+            if !large {
+                Spacer(minLength: 12)
+            }
             control
+                .multilineTextAlignment(large ? .leading : .trailing)
         }
-        .frame(minHeight: 44)
+        .padding(.vertical, large ? 8 : 0)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 
@@ -456,9 +466,9 @@ private struct ProfileValueLabel: View {
     let value: String
 
     var body: some View {
-        HStack(spacing: 8) {
+        NameAndValue {
             Text(title)
-            Spacer(minLength: 8)
+        } value: {
             Text(value)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -479,10 +489,5 @@ private enum ProfileText {
     /// "70", "70.5".
     static func kilograms(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...1)))
-    }
-
-    /// "8 h", "7 h 30 min".
-    static func goal(_ minutes: Int) -> String {
-        minutes >= 60 && minutes % 60 == 0 ? "\(minutes / 60) h" : Format.minutes(minutes)
     }
 }

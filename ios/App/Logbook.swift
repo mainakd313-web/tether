@@ -1,6 +1,8 @@
 // Tether's diagnostics log: the latest lines for the Log screen, and a file the person can share.
-// It records what Tether and the band said to each other, never the text of messages. The file stays on
-// this iPhone: it's left out of backups and can't be read before the first unlock after a restart.
+// It records what Tether and the band said to each other, never the text of messages or what the band
+// measured. The file stays on this iPhone: it's left out of backups and can't be read before the first
+// unlock after a restart.
+import Fit3Kit
 import Foundation
 
 final class Logbook: ObservableObject {
@@ -27,6 +29,7 @@ final class Logbook: ObservableObject {
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
         if FileManager.default.fileExists(atPath: fileURL.path) { protectFile() }
+        removeReadings()
     }
 
     func add(_ text: String) {
@@ -103,6 +106,25 @@ final class Logbook: ObservableObject {
         if let newline = tail.firstIndex(of: 0x0A) { tail = tail[tail.index(after: newline)...] }
         try? Data(tail).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         protectFile()
+    }
+
+    /// Earlier builds wrote the start of every health message into the file, readings included. Takes them out, once.
+    /// A file that can't be read yet, before the first unlock after a restart, waits for the next launch.
+    private func removeReadings() {
+        let key = "log.withoutReadings"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            guard let data = try? Data(contentsOf: fileURL) else { return }
+            let clean = BandSession.withoutReadings(String(decoding: data, as: UTF8.self))
+            do {
+                try Data(clean.utf8).write(to: fileURL,
+                                           options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                return
+            }
+            protectFile()
+        }
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     /// Out of backups, and locked until the first unlock after a restart. A rewritten file needs it again.

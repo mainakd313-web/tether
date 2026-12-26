@@ -1,5 +1,5 @@
-// Backup, opened from Help and data: a copy of Tether's data once a day in a folder picked in Files, backing
-// up now, and restoring a backup on this iPhone or a new one.
+// Backup, opened from Help and data: a copy of Tether's data in a folder picked in Files, once a day and again after a
+// night or a workout, backing up now, and restoring a backup on this iPhone or a new one.
 import Fit3Kit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -72,14 +72,12 @@ struct BackupView: View {
         Card(tint: Palette.accent) {
             CardTitle(title: "Daily backup", systemName: "externaldrive.fill", tint: Palette.accent)
             if let folder = backups.folderName {
-                Text("Once a day Tether saves your health data, profile, goals and picture to \(folder), and keeps the newest \(BackupManager.keep).")
+                Text("Once a day, and again after a night or a workout, Tether saves your health data, profile, goals and picture to \(folder). It keeps one backup a day, the newest \(BackupManager.keep).")
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 status
                 Button {
-                    Task {
-                        if await backups.backUpNow() { band.notice = "Backed up to \(folder)." }
-                    }
+                    Task { announce(await backups.backUpNow()) }
                 } label: {
                     Label("Back up now", systemImage: "arrow.down.doc")
                         .frame(maxWidth: .infinity)
@@ -140,9 +138,21 @@ struct BackupView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("No backup yet.")
+            Text("No backup yet. Tether makes the first one once your band's data is here.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Says how a backup the person asked for went, and, in a folder just chosen, that an earlier one waits there to be
+    /// restored. What went wrong is on the page (`status`).
+    private func announce(_ written: Bool, chosen: Bool = false) {
+        if written, let folder = backups.folderName {
+            let more = " An earlier backup there has data this iPhone doesn't have. See Restore below."
+            band.notice = "Backed up to \(folder)." + (chosen && !backups.earlier.isEmpty ? more : "")
+        } else if !written, backups.isOn, !backups.working, backups.problem == nil {
+            band.notice = "There's nothing to back up yet. Sync your band first, or restore a backup."
         }
     }
 
@@ -158,9 +168,15 @@ struct BackupView: View {
     private var restoreCard: some View {
         Card {
             CardTitle(title: "Restore", systemName: "clock.arrow.circlepath", tint: Palette.sleep)
-            Text("Put a backup's health data, profile, goals and picture on this iPhone, in place of what's here. Use it on a new iPhone, or after deleting Tether.")
+            Text("Adds a backup's health data to what's on this iPhone: the nights and workouts here stay. Its profile, goals and picture replace the ones here. Use it on a new iPhone, or after deleting Tether.")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
+            if let earlier = backups.earlier.first, let folder = backups.folderName {
+                Label("\(folder) has a backup made \(BackupManager.when(earlier)), with data this iPhone doesn't have. To add it, choose the file with that day and \"earlier\" in its name.", systemImage: "info.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if reading {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -181,14 +197,20 @@ struct BackupView: View {
         }
     }
 
-    /// What the restore dialog says: when the backup was made, what it holds and what happens to this iPhone's data.
+    /// What the restore dialog says: when the backup was made, what comes with it and what happens to what's on this
+    /// iPhone.
     private func restoreText(_ backup: TetherBackup) -> String {
-        let counts = backup.health.counts(calendar: .current)
+        let now = Date()
+        let counts = backup.health.counts(calendar: .current, now: now)
         let parts = [Self.count(counts.stepDays, "day", "days") + " of steps",
                      Self.count(counts.nights, "night", "nights") + " of sleep",
                      Self.count(counts.workouts, "workout", "workouts")]
         var text = "Made \(BackupManager.when(backup.created)), with \(parts.formatted(.list(type: .and))). "
-            + "It replaces the health data, profile, goals and picture on this iPhone."
+        if backup.health.hasOnlyOldNights(calendar: .current, now: now) {
+            text += "Its nights are from more than 30 days ago, so they show only in the weekly reports. "
+        }
+        text += "Its health data is added to what's on this iPhone: the nights and workouts here stay. "
+            + "The profile, goals and picture here are replaced."
         if let folder = backups.folderName {
             text += " If there's data here now, it's saved to \(folder) first."
         }
@@ -210,10 +232,7 @@ struct BackupView: View {
         guard case .success(let url) = result else { return }
         switch importing {
         case .folder:
-            Task {
-                await backups.useFolder(url)
-                if backups.problem == nil, let folder = backups.folderName { band.notice = "Backed up to \(folder)." }
-            }
+            Task { announce(await backups.useFolder(url), chosen: true) }
         case .backup:
             reading = true
             Task {

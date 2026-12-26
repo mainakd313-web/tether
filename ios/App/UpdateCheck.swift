@@ -30,6 +30,8 @@ final class UpdateCheck: ObservableObject {
     /// The end of the provisioning profile siboot signed this install with, 7 days after the install for a free
     /// Apple Account. nil when the app carries none, as in the simulator.
     static let profileEnd: Date? = {
+        // Branch sim only: an install that ends in so many minutes.
+        if let minutes = SimStart.env["SIM_END"].flatMap(Double.init) { return Date().addingTimeInterval(minutes * 60) }
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let data = try? Data(contentsOf: url),
               let start = data.range(of: Data("<?xml".utf8)),
@@ -78,6 +80,10 @@ final class UpdateCheck: ObservableObject {
         available = stored > Self.installedBuild ? stored : nil
         let at = UserDefaults.standard.double(forKey: Self.checkedKey)
         checkedAt = at > 0 ? Date(timeIntervalSince1970: at) : nil
+        if let build = SimStart.env["SIM_UPDATE"].flatMap(Int.init) {   // branch sim only
+            latest = build
+            available = build
+        }
     }
 
     /// Checks GitHub if the last check was more than 30 minutes ago.
@@ -94,7 +100,7 @@ final class UpdateCheck: ObservableObject {
     }
 
     func check(now: Date = Date()) async {
-        guard !checking else { return }
+        guard !checking, SimStart.env["SIM_UPDATE"] == nil else { return }
         checking = true
         defer { checking = false }
         var request = URLRequest(url: Self.releaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)

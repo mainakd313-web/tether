@@ -35,7 +35,7 @@ enum HabitWords {
         "\(usual.regularity.name). \(range(usual))."
     }
 
-    /// "2 h 0 min short of your goal over the last 7 nights."
+    /// "2 h short of your goal over the last 7 nights."
     static func balance(_ habits: SleepHabits) -> String? {
         habits.balanceText.map { WeekWords.sentence("\($0) \(habits.balanceSpan).") }
     }
@@ -104,10 +104,10 @@ private struct HabitRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: systemName, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(value)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
@@ -307,11 +307,11 @@ private struct HabitLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            NameAndValue {
                 Text(label)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
+            } value: {
                 Text(value)
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()

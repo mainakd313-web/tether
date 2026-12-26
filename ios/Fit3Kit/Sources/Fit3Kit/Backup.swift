@@ -17,8 +17,31 @@ public struct HealthBackup {
             && snapshot.workouts.isEmpty
     }
 
-    /// Days with steps, nights with sleep and workouts, to show what a backup holds.
-    public func counts(calendar: Calendar) -> (stepDays: Int, nights: Int, workouts: Int) {
+    /// Days with steps, nights with sleep and workouts, to show what a backup holds. Given `now`, only what isn't too
+    /// old for the iPhone to keep: a restore leaves out the rest.
+    public func counts(calendar: Calendar, now: Date? = nil) -> (stepDays: Int, nights: Int, workouts: Int) {
+        let all = contents(calendar, now: now)
+        return (all.days.count, all.nights.count, all.workouts.count)
+    }
+
+    /// True when it has nights, but none that Tether still keeps in full (30 days): the older ones are a few numbers
+    /// each, which only the weekly reports show.
+    public func hasOnlyOldNights(calendar: Calendar, now: Date) -> Bool {
+        guard let newest = contents(calendar, now: now).nights.max() else { return false }
+        let clock = LocalTime(snapshot.zones, current: calendar.timeZone)
+        return newest < clock.day(HealthStore.ms(now) - HealthStore.keepHistoryDays * HealthStore.day)
+    }
+
+    /// What a restore of it at `now` would bring: its days with steps, nights and workouts, as one set.
+    fileprivate func items(calendar: Calendar, now: Date) -> Set<String> {
+        let all = contents(calendar, now: now)
+        return Set(all.days.map { "steps \($0)" }).union(all.nights.map { "night \($0)" })
+            .union(all.workouts.map { "workout \($0)" })
+    }
+
+    /// The days with steps, the days with a night ("YYYY-MM-DD") and the ids of the workouts.
+    private func contents(_ calendar: Calendar,
+                          now: Date?) -> (days: Set<String>, nights: Set<String>, workouts: Set<String>) {
         let clock = LocalTime(snapshot.zones, current: calendar.timeZone)
         var keys = HealthStore.DayKeys(clock)
         var days = Set(snapshot.days.filter { $0.value.steps > 0 }.keys)
@@ -29,7 +52,14 @@ public struct HealthBackup {
                   HealthStore.isNight(start: start, end: end, clock) else { continue }
             nights.insert(clock.day(end))
         }
-        return (days.count, nights.count, snapshot.workouts.count)
+        var workouts = snapshot.workouts
+        if let now {
+            let ms = HealthStore.ms(now), first = clock.day(ms - HealthStore.keepDays * HealthStore.day)
+            days = days.filter { $0 >= first }
+            nights = nights.filter { $0 >= first }
+            workouts.removeAll { $0.end < ms - HealthStore.keepWorkoutDays * HealthStore.day }
+        }
+        return (days, nights, Set(workouts.map(\.id)))
     }
 }
 
@@ -60,6 +90,9 @@ public struct TetherBackup {
         self.goals = goals
         self.photo = photo
     }
+
+    /// True when there's nothing of the person's in it: no health data, an empty profile and no picture.
+    public var isEmpty: Bool { health.isEmpty && profile.isEmpty && photo == nil }
 
     /// Why a file was refused.
     public enum Problem: Error, Equatable {
@@ -155,17 +188,145 @@ public struct TetherBackup {
         return path.isEmpty ? "it can't be read" : "it can't be read at \(path.prefix(120))"
     }
 
+    // MARK: When one is due
+
+    /// Whether a backup is due without the person asking: the day's first, or one more once a sleep or a workout has
+    /// come in that the last one lacks. The band hands each of them over only once, and the day's first backup is made
+    /// soon after midnight, before the night. At most one an hour, tries that failed among them. A time ahead of `now`
+    /// is from a wrong clock and holds nothing up.
+    /// - Parameters:
+    ///   - last: when the last backup was made, nil without one.
+    ///   - tried: when one was last tried.
+    ///   - held: the store's `newestSleepOrWorkoutEnd` at the last backup, nil when that isn't known.
+    ///   - newest: what it is at `now`.
+    public static func isDue(now: Date, last: Date?, tried: Date?, held: Int64?, newest: Int64?,
+                             calendar: Calendar = .current) -> Bool {
+        for time in [last, tried].compactMap({ $0 }) where (0..<3600).contains(now.timeIntervalSince(time)) {
+            return false
+        }
+        guard let last, calendar.isDate(last, inSameDayAs: now) else { return true }
+        return (newest ?? 0) > (held ?? 0)
+    }
+
+    // MARK: Backups from before
+
+    /// Whether the folder may hold the only copy of something the iPhone no longer has: before this install's first
+    /// backup there (Tether was deleted and installed again, or this is a new iPhone), and after the health data here
+    /// began from nothing (`HealthStore.beganAfresh`) since the last one. The next backup would take the place of one
+    /// from the same day, and a week of them would push out all the others.
+    public static func mustKeepEarlier(last: Date?, beganAfresh: Int64?) -> Bool {
+        guard let last else { return true }
+        return beganAfresh.map { $0 > HealthStore.ms(last) } ?? false
+    }
+
+    /// The daily backups that were in a folder before, to keep under names Tether never replaces or removes.
+    public struct Earlier {
+        /// The files to write before anything else: their names and contents. Empty when nothing has to be kept, or
+        /// when it is already.
+        public var copies: [(name: String, contents: Data)] = []
+        /// When the backups kept in the folder were made that have to be restored to bring back every day with steps,
+        /// night and workout the iPhone lacks, the one that brings the most first.
+        public var missing: [Date] = []
+    }
+
+    /// Which of the daily backups in a folder to keep: the newest with something in it. If a newer one can't be opened
+    /// (it's damaged, or from a newer Tether), that one is kept as well. Nil when a file can't be read, as while iCloud
+    /// Drive can't fetch it: then nothing may be written there yet.
+    /// - Parameters:
+    ///   - names: the files in the folder.
+    ///   - new: the backup that's about to be written.
+    ///   - own: when this install made its last backup, nil without one. Everything in that one is in the new one too,
+    ///     unless the health data here began from nothing in between (`beganAfresh`).
+    ///   - read: the contents of the file with this name.
+    public static func earlier(in names: [String], than new: TetherBackup, own: Date?, beganAfresh: Int64?, now: Date,
+                               calendar: Calendar = .current, read: (String) -> Data?) -> Earlier? {
+        // iCloud Drive may list a file it hasn't fetched yet as ".<name>.icloud".
+        let names = Set(names.map { name in
+            name.hasPrefix(".") && name.hasSuffix(".icloud") ? String(name.dropFirst().dropLast(7)) : name
+        })
+        var out = Earlier()
+        func keep(_ contents: Data, as name: String) {
+            if !names.contains(name) { out.copies.append((name, contents)) }
+        }
+        let known = mustKeepEarlier(last: own, beganAfresh: beganAfresh) ? nil : own
+        var kept: [TetherBackup] = [], unopened = false
+        for name in names.filter({ day(ofDailyName: $0) != nil }).sorted(by: >) {
+            guard let contents = read(name) else { return nil }
+            do {
+                let backup = try decode(contents, now: now)
+                if let known, abs(backup.created.timeIntervalSince(known)) < 1 { break }
+                if backup.isEmpty { continue }
+                keep(contents, as: earlierName(backup.created, calendar: calendar))
+                kept.append(backup)
+                break
+            } catch {
+                guard let problem = error as? Problem, problem != .notABackup, problem != .tooLarge, !unopened else {
+                    continue
+                }
+                unopened = true
+                keep(contents, as: String(name.dropLast(5)) + " earlier.json")
+            }
+        }
+        // One kept there before may have more than the newest: Tether may have been installed again more than once.
+        for name in names.filter({ $0.hasPrefix("Tether backup ") && $0.hasSuffix(" earlier.json") }).sorted(by: >) {
+            if let backup = read(name).flatMap({ try? decode($0, now: now) }) { kept.append(backup) }
+        }
+        out.missing = needed(kept, beside: new, calendar: calendar, now: now)
+        return out
+    }
+
+    /// When those of the kept backups were made that bring something `new` lacks: the one that brings the most, then
+    /// the one that brings the most of what is still missing, and so on.
+    private static func needed(_ kept: [TetherBackup], beside new: TetherBackup, calendar: Calendar,
+                               now: Date) -> [Date] {
+        var here = new.health.items(calendar: calendar, now: now), out: [Date] = []
+        let all = kept.map { (created: $0.created, items: $0.health.items(calendar: calendar, now: now)) }
+        func added(_ items: Set<String>) -> Int { items.subtracting(here).count }
+        while let most = all.max(by: { added($0.items) < added($1.items) }), added(most.items) > 0 {
+            out.append(most.created)
+            here.formUnion(most.items)
+        }
+        return out
+    }
+
     // MARK: File names
 
     /// "Tether backup 2026-12-14.json": one a day, replaced by a later one that day.
     public static func fileName(day: String) -> String { "Tether backup \(day).json" }
 
-    /// Before a restore replaces the data, what was there goes into this file, which Tether never removes.
-    public static func beforeRestoringName(day: String) -> String { "Tether backup \(day) before restoring.json" }
+    /// "Tether backup 2026-12-26 20.04.13 before restoring.json": what was on the iPhone just before a restore. Tether
+    /// never replaces or removes it.
+    public static func beforeRestoringName(_ date: Date, calendar: Calendar = .current) -> String {
+        "Tether backup \(stamp(date, calendar)) before restoring.json"
+    }
 
-    /// "YYYY-MM-DD" of `date` on `calendar`.
+    /// "Tether backup 2026-12-26 07.21.40 earlier.json": a daily backup from before this install's first, or from
+    /// before the health data here began from nothing, by when it was made. Tether never replaces or removes it.
+    public static func earlierName(_ created: Date, calendar: Calendar = .current) -> String {
+        "Tether backup \(stamp(created, calendar)) earlier.json"
+    }
+
+    /// The name, or, when there's a file with it already, the name with a number: "... before restoring 2.json".
+    public static func freeName(_ name: String, in names: [String]) -> String {
+        var free = name, number = 2
+        while names.contains(free) {
+            free = "\(name.dropLast(5)) \(number).json"
+            number += 1
+        }
+        return free
+    }
+
+    /// "YYYY-MM-DD" of `date` in the time zone of `calendar`, always by the Gregorian calendar: on an iPhone set to
+    /// another one, `day(ofDailyName:)` wouldn't know the names again.
     public static func day(_ date: Date, calendar: Calendar = .current) -> String {
-        HealthStore.dayKey(date, calendar)
+        HealthStore.dayKey(date, LocalTime.calendar(calendar.timeZone))
+    }
+
+    /// "2026-12-26 20.04.13": Files shows a colon in a name as a slash.
+    private static func stamp(_ date: Date, _ calendar: Calendar) -> String {
+        let time = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return day(date, calendar: calendar)
+            + String(format: " %02d.%02d.%02d", time.hour ?? 0, time.minute ?? 0, time.second ?? 0)
     }
 
     /// The day in a daily backup's name, or nil for any other file.
@@ -178,10 +339,11 @@ public struct TetherBackup {
         return Checker.isDay(day) ? day : nil
     }
 
-    /// Tether's daily backups beyond the newest `keep`, to remove. No other file counts.
-    public static func outdated(_ names: [String], keep: Int) -> [String] {
-        let daily = names.compactMap { name in day(ofDailyName: name).map { (name, $0) } }.sorted { $0.1 > $1.1 }
-        return daily.dropFirst(max(0, keep)).map(\.0)
+    /// Tether's daily backups beyond the newest `keep`, to remove. No other file counts. One dated after `today` was
+    /// written while the iPhone's clock was ahead: it stays until its day has passed, or it would take today's place.
+    public static func outdated(_ names: [String], keep: Int, today: String) -> [String] {
+        let daily = names.filter { name in day(ofDailyName: name).map { $0 <= today } ?? false }.sorted(by: >)
+        return Array(daily.dropFirst(max(0, keep)))
     }
 }
 

@@ -5,7 +5,8 @@ import SwiftUI
 
 /// The reading cards in two rows. Both cards in a row take the taller one's height; at the largest text
 /// sizes they stack one above the other. Blood oxygen and stress are always there: without a reading they
-/// say how to take one, and an old reading shows in grey with a nudge to measure again.
+/// say how to take one, and an old reading shows in grey, its level too, with its date and a nudge to measure
+/// again.
 struct TodayVitalsGrid: View {
     let snapshot: TodaySnapshot
     let zoom: Namespace.ID
@@ -70,10 +71,10 @@ struct VitalCardFrame<Content: View, Note: View>: View {
     }
 }
 
-/// The line at the bottom of a reading card: when it was measured, kept up to date as time passes, or
-/// what to do when there is no recent reading.
+/// The line at the bottom of a reading card: when it was measured, kept up to date as time passes, with what
+/// to do once that's long ago; or how to take a reading.
 struct VitalNote: View {
-    let at: Date?
+    let latest: VitalLatest?
     /// What to say when there is no reading at all.
     let missing: String
 
@@ -87,9 +88,7 @@ struct VitalNote: View {
     }
 
     private func text(now: Date) -> String {
-        guard let at else { return missing }
-        if HealthWords.isStale(at, now: now) { return "Measure on your band for a new reading." }
-        return HealthWords.measured(at, now: now)
+        latest.map { HealthWords.measured($0, now: now) } ?? missing
     }
 }
 
@@ -114,8 +113,8 @@ struct HeartVitalCard: View {
             if let latest {
                 let stale = HealthWords.isStale(latest.at)
                 HStack(alignment: .center, spacing: 8) {
-                    LiveHeart(bpm: stale ? nil : latest.value, size: 22)
-                    ValueText(value: "\(latest.value)", unit: "bpm", tint: stale ? nil : Palette.heart)
+                    LiveHeart(bpm: stale ? nil : latest.value, size: 22, tint: stale ? .secondary : Palette.heart)
+                    ValueText(value: "\(latest.value)", unit: "bpm", tint: stale ? Color.secondary : Palette.heart)
                 }
                 if let today, today.points.count > 1 {
                     HeartSparkline(day: today)
@@ -124,7 +123,7 @@ struct HeartVitalCard: View {
                 VitalNoValue()
             }
         } note: {
-            VitalNote(at: latest?.at, missing: "Wear your band to see your heart rate here.")
+            VitalNote(latest: latest, missing: "Wear your band to see your heart rate here.")
         }
     }
 }
@@ -163,9 +162,11 @@ struct SleepVitalCard: View {
     var body: some View {
         VitalCardFrame(title: "Sleep", systemName: "bed.double.fill", tint: Palette.sleep) {
             if let night {
-                SleepDurationText(minutes: night.asleepMinutes)
+                let stale = HealthWords.isStale(night.ended)
+                SleepDurationText(minutes: night.asleepMinutes, tint: stale ? .secondary : Palette.sleep)
                 if !night.stages.isEmpty {
                     SleepStageBar(stages: night.stages, estimated: night.estimated)
+                        .grayscale(stale ? 1 : 0)
                 }
                 Text(HealthWords.span(night.start, night.end))
                     .font(.footnote)
@@ -176,8 +177,7 @@ struct SleepVitalCard: View {
                     Text(HealthWords.nap(nap))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 VitalNoValue(text: "No sleep yet")
@@ -193,7 +193,7 @@ struct SleepVitalCard: View {
     private var note: String {
         guard let night else { return "Wear your band tonight to see your sleep here." }
         let title = HealthWords.nightTitle(night, today: today)
-        if HealthWords.isStale(night.end) { return "\(title). Wear your band tonight for a new night." }
+        if HealthWords.isStale(night.ended) { return "\(title). Wear your band tonight for a new night." }
         var text = night.naps.isEmpty ? title : "\(title). \(HealthWords.allDay(night, today: today))"
         if night.estimated && !night.stages.isEmpty {
             text += text.hasSuffix(".") ? " Stages estimated by Tether." : ". Stages estimated by Tether."
@@ -293,14 +293,14 @@ struct OxygenVitalCard: View {
         VitalCardFrame(title: "Blood oxygen", systemName: "drop.fill", tint: Palette.oxygen) {
             if let latest {
                 let level = OxygenLevel(percent: latest.value)
-                ValueText(value: "\(latest.value)", unit: "%",
-                          tint: HealthWords.isStale(latest.at) ? nil : Palette.oxygen)
-                Chip(text: level.word, tint: level.tint)
+                let stale = HealthWords.isStale(latest.at)
+                ValueText(value: "\(latest.value)", unit: "%", tint: stale ? Color.secondary : Palette.oxygen)
+                Chip(text: level.word, tint: stale ? .secondary : level.tint)
             } else {
                 VitalNoValue()
             }
         } note: {
-            VitalNote(at: latest?.at, missing: "Measure it on your band to see it here.")
+            VitalNote(latest: latest, missing: "Measure it on your band to see it here.")
         }
     }
 }
@@ -312,14 +312,14 @@ struct StressVitalCard: View {
         VitalCardFrame(title: "Stress", systemName: "brain.head.profile", tint: Palette.stress) {
             if let latest {
                 let level = StressLevel(value: latest.value)
-                ValueText(value: "\(latest.value)", unit: nil,
-                          tint: HealthWords.isStale(latest.at) ? nil : Palette.stress)
-                Chip(text: level.word, tint: level.tint)
+                let stale = HealthWords.isStale(latest.at)
+                ValueText(value: "\(latest.value)", unit: nil, tint: stale ? Color.secondary : Palette.stress)
+                Chip(text: level.word, tint: stale ? .secondary : level.tint)
             } else {
                 VitalNoValue()
             }
         } note: {
-            VitalNote(at: latest?.at, missing: "Measure it on your band to see it here.")
+            VitalNote(latest: latest, missing: "Measure it on your band to see it here.")
         }
     }
 }

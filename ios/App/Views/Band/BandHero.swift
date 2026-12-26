@@ -72,6 +72,7 @@ struct BandBatteryRow: View {
     var body: some View {
         let percent = min(max(reading.percent, 0), 100)
         let colors = Self.colors(percent)
+        let side = min(ring, 84)   // it grows with the text, but leaves the words their room
         HStack(spacing: 14) {
             ProgressRing(progress: Double(percent) / 100, tint: colors.tint, glow: colors.glow, lineWidth: 6) {
                 if reading.charging {
@@ -80,7 +81,7 @@ struct BandBatteryRow: View {
                         .foregroundStyle(colors.tint)
                 }
             }
-            .frame(width: ring, height: ring)
+            .frame(width: side, height: side)
             VStack(alignment: .leading, spacing: 2) {
                 ValueText(value: "\(percent)", unit: "%", font: .rowNumber, tint: percent <= 20 ? colors.tint : nil)
                 Text(reading.charging ? "Battery, charging" : "Battery")
@@ -126,7 +127,7 @@ struct BandConnectionState: View {
             BandChooser()
         case .failed:
             Button {
-                band.retry()
+                band.tryAgain()
             } label: {
                 Label("Try again", systemImage: "arrow.clockwise")
                     .frame(maxWidth: .infinity)
@@ -197,14 +198,16 @@ struct BandFoundRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 GlowIcon(systemName: "applewatch.side.right", tint: Palette.accent)
-                Text(name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Text("Connect")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.accent)
+                NameAndValue {
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } value: {
+                    Text("Connect")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.accent)
+                }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,8 +224,6 @@ struct BandFoundRow: View {
 struct BandActionsRow: View {
     @EnvironmentObject private var band: BandManager
     @Environment(\.dynamicTypeSize) private var typeSize
-
-    private static let problems = ["Some data", "The band didn't", "Saved what", "Unlock your iPhone", "Couldn't save"]
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize
@@ -251,10 +252,11 @@ struct BandActionsRow: View {
         }
     }
 
-    /// While syncing, what the sync is doing; after a problem, what went wrong; otherwise when it last synced.
+    /// While syncing, what the sync is doing; after one that didn't end well, what it said; otherwise when it last
+    /// synced.
     private var syncLine: String {
         if band.syncing { return band.syncText ?? "Syncing…" }
-        if let text = band.syncText, Self.problems.contains(where: { text.hasPrefix($0) }) { return text }
+        if let text = band.syncText, !text.hasPrefix("Up to date") { return text }
         guard let last = band.store.lastSync else { return "Not synced yet." }
         return "Synced \(BandFormat.ago(last))."
     }

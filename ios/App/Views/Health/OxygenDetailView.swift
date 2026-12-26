@@ -13,7 +13,7 @@ struct OxygenDetailView: View {
             OxygenHeader(latest: snapshot.oxygen)
         } content: {
             if let latest = snapshot.oxygen {
-                OxygenRangeCard(percent: latest.value)
+                OxygenRangeCard(latest: latest)
                     .scrollReveal()
             }
             if snapshot.oxygenMonth.points.isEmpty {
@@ -39,10 +39,9 @@ private struct OxygenHeader: View {
 
     var body: some View {
         if let latest {
-            let measured = HealthWords.measured(latest.at)
-            HealthHero(caption: "Latest",
-                       detail: HealthWords.isStale(latest.at) ? measured + ". Measure on your band for a new reading." : measured) {
-                HealthNumber(value: latest.value, unit: "%", tint: Palette.oxygen)
+            HealthHero(caption: "Latest", detail: HealthWords.measured(latest)) {
+                HealthNumber(value: latest.value, unit: "%",
+                             tint: HealthWords.isStale(latest.at) ? .secondary : Palette.oxygen)
             }
         } else {
             HealthHero(caption: "Latest", detail: "Measure blood oxygen on your band to see it here.") {
@@ -54,13 +53,13 @@ private struct OxygenHeader: View {
 
 /// Where the latest reading sits against 95 to 100%.
 private struct OxygenRangeCard: View {
-    let percent: Int
+    let latest: VitalLatest
 
     var body: some View {
-        let level = OxygenLevel(percent: percent)
-        HealthRangeCard(title: "Typical range", value: percent, scale: 80...100, typical: 95...100,
+        let level = OxygenLevel(percent: latest.value)
+        HealthRangeCard(title: "Typical range", value: latest.value, scale: 80...100, typical: 95...100,
                         tint: Palette.oxygen, unit: "%", level: level.word, levelTint: level.tint,
-                        advice: level.advice)
+                        advice: level.advice, stale: HealthWords.isStale(latest.at))
     }
 }
 

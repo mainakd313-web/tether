@@ -13,12 +13,13 @@ extension View {
         }
     }
 
-    /// Day labels every `days` days in `format`, over hairline grid lines.
+    /// Day labels every `days` days in `format`, over hairline grid lines. A label for every day stands in the middle
+    /// of its day; further apart, that would be halfway to the next label, so each starts where its day does.
     func healthDayAxis(every days: Int, format: Date.FormatStyle) -> some View {
         chartXAxis {
             AxisMarks(values: .stride(by: .day, count: days)) { _ in
                 AxisGridLine().foregroundStyle(Palette.hairline)
-                AxisValueLabel(format: format, centered: true).font(.caption)
+                AxisValueLabel(format: format, centered: days == 1).font(.caption)
             }
         }
     }

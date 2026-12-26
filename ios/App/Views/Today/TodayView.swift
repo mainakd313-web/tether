@@ -51,19 +51,6 @@ struct TodayView: View {
         .receive(on: DispatchQueue.main)
 }
 
-/// Branch sim only: the ways to stack Today's cards that are tried against each other.
-private struct TodayStack<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        if SimStart.env["SIM_TODAY"] == "vstack" {
-            VStack(spacing: Spacing.cards, content: content)
-        } else {
-            LazyVStack(spacing: Spacing.cards, content: content)
-        }
-    }
-}
-
 /// The Today screen inside its navigation stack.
 private struct TodayScreen: View {
     @EnvironmentObject private var band: BandManager
@@ -74,7 +61,8 @@ private struct TodayScreen: View {
     var body: some View {
         let snapshot = model.snapshot
         ScrollView {
-            TodayStack {
+            // Not a lazy stack: at the largest text size iOS 26 never finishes laying one out with these cards.
+            VStack(spacing: Spacing.cards) {
                 // Shows only when GitHub has a newer build than this one.
                 UpdateCard()
                 activity(snapshot)
@@ -125,7 +113,7 @@ private struct TodayScreen: View {
         if snapshot.loaded && !snapshot.hasAnyData && !band.hasBand {
             TodayConnectCard(onOpenBand: onOpenBand)
         } else if snapshot.loaded && !snapshot.hasAnyData {
-            TodaySyncCard()
+            TodaySyncCard(onOpenBand: onOpenBand)
         } else {
             HealthCardLink(.steps, zoom: zoom) {
                 ActivityCard(activity: snapshot.activity, hours: snapshot.hours, currentHour: snapshot.currentHour)
@@ -155,7 +143,7 @@ struct HealthCardLink<Label: View>: View {
     }
 }
 
-/// The band's state in the toolbar. Tapping it opens the Band tab.
+/// The band's state in the toolbar. Tapping it, or just above or below it, opens the Band tab.
 private struct TodayStatusButton: View {
     @EnvironmentObject private var band: BandManager
     let onOpenBand: () -> Void
@@ -163,6 +151,8 @@ private struct TodayStatusButton: View {
     var body: some View {
         Button(action: onOpenBand) {
             StatusCapsule(link: band.link, text: Self.shortStatus(band.link, syncing: band.syncing))
+                .frame(minHeight: 44)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(band.statusText)
@@ -187,11 +177,15 @@ private struct TodayStatusButton: View {
 /// No band yet: the first card says how to start.
 private struct TodayConnectCard: View {
     let onOpenBand: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         Card(tint: Palette.steps) {
             CardTitle(title: "Activity", systemName: "figure.walk", tint: Palette.steps)
-            HStack(alignment: .center, spacing: 16) {
+            layout {
                 Text("Connect your band to see your day here.")
                     .font(.title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
@@ -206,9 +200,11 @@ private struct TodayConnectCard: View {
     }
 }
 
-/// A band, but nothing synced yet.
+/// A band, but no data yet: how the connection or the sync is going, how the last sync ended, and the button that
+/// goes on from there.
 private struct TodaySyncCard: View {
     @EnvironmentObject private var band: BandManager
+    let onOpenBand: () -> Void
 
     var body: some View {
         Card(tint: Palette.steps) {
@@ -216,19 +212,45 @@ private struct TodaySyncCard: View {
             Text("Sync your band to see today's activity.")
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            if band.syncing {
+            if band.syncing || band.link.isBusy {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text(band.syncText ?? "Syncing…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    state
                 }
             } else {
-                Button("Sync now") { band.syncNow() }
+                state
+                if band.link == .noBand {
+                    Button("Connect band", action: onOpenBand)
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                } else {
+                    Button(band.isReady ? "Sync now" : "Try again") {
+                        if band.isReady { band.syncNow() } else { band.tryAgain() }
+                    }
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private var state: some View {
+        if let words {
+            Text(words)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What the sync is doing, or while the band isn't connected what the connection needs; otherwise how the last
+    /// sync ended. "Up to date" stays away until a sync has ended since the data here was deleted.
+    private var words: String? {
+        if band.syncing { return band.syncText ?? "Syncing…" }
+        guard band.isReady else { return band.statusText }
+        guard let text = band.syncText, band.store.lastSync != nil || !text.hasPrefix("Up to date") else { return nil }
+        return text
     }
 }
 
@@ -269,9 +291,9 @@ private struct TodayFooter: View {
         .padding(.top, 4)
     }
 
-    /// The last sync's message when it didn't simply finish.
+    /// The last sync's message when it didn't simply finish, in words that fit a screen synced by pulling it down.
     private var problem: String? {
         guard let text = band.syncText, !text.hasPrefix("Up to date") else { return nil }
-        return text
+        return HealthRules.pullDown(text)
     }
 }

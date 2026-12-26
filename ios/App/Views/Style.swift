@@ -2,6 +2,7 @@
 // The look comes from the band itself: vivid colour glowing on a true-black screen. Dark mode is true black,
 // like the Fit3's AMOLED; light mode is cool paper. Cards are Liquid Glass over a still glow of the data
 // colours. Otherwise data colours are for data only.
+import Fit3Kit
 import SwiftUI
 import UIKit
 
@@ -290,10 +291,8 @@ enum Format {
             .formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0...1))))
     }
 
-    /// "7 h 20 min", "45 min".
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
-    }
+    /// "7 h 20 min", "8 h", "45 min".
+    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
     /// "7h 20m", "45m": for tight spaces such as chart labels.
     static func shortDuration(_ total: Int) -> String {
@@ -305,13 +304,13 @@ enum Format {
     /// "12,480".
     static func number(_ value: Int) -> String { value.formatted(.number) }
 
-    /// "5 minutes ago" within a week, "on 21 Nov" before that.
-    static func when(_ ms: Int64, now: Date = Date()) -> String {
-        let moment = date(ms)
+    /// "5 minutes ago" within a week, "on 21 Nov" before that, a day by the clock you lived by then (`clock`). A band's
+    /// clock can be a little ahead of the iPhone's: what it measured this moment is "now", never "in 20 seconds".
+    static func when(_ moment: Date, clock: Date, now: Date = Date()) -> String {
         if now.timeIntervalSince(moment) < 7 * 86_400 {
-            return moment.formatted(.relative(presentation: .named))
+            return Swift.min(moment, Date()).formatted(.relative(presentation: .named))
         }
-        return "on " + moment.formatted(.dateTime.day().month(.abbreviated))
+        return "on " + clock.formatted(.dateTime.day().month(.abbreviated))
     }
 
     static func time(_ ms: Int64) -> String {

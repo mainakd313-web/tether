@@ -58,6 +58,8 @@ final class AppleHealth: ObservableObject {
     /// The provisioning profile this install was signed with grants Apple Health. True without a profile (the
     /// simulator), where HealthKit itself says what's missing.
     nonisolated static let entitled: Bool = {
+        // Branch sim only: an install with or without Apple Health's permission.
+        if let way = SimStart.env["SIM_HEALTH"] { return way == "on" || way == "off" }
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let data = try? Data(contentsOf: url),
               let start = data.range(of: Data("<?xml".utf8)),

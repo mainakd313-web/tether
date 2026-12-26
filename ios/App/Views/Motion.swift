@@ -158,15 +158,10 @@ private struct ScrollReveal: ViewModifier {
 
     func body(content: Content) -> some View {
         let on = !reduceMotion
-        // Branch sim only: "plain" leaves the effect out, to see whether it makes Today hang.
-        if SimStart.env["SIM_TODAY"] == "plain" {
-            content
-        } else {
-            content.scrollTransition(.interactive, axis: .vertical) { effect, phase in
-                effect
-                    .scaleEffect(on && !phase.isIdentity ? 0.94 : 1)
-                    .opacity(on && !phase.isIdentity ? 0.55 : 1)
-            }
+        content.scrollTransition(.interactive, axis: .vertical) { effect, phase in
+            effect
+                .scaleEffect(on && !phase.isIdentity ? 0.94 : 1)
+                .opacity(on && !phase.isIdentity ? 0.55 : 1)
         }
     }
 }

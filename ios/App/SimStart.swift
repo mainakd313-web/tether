@@ -7,6 +7,8 @@ enum SimStart {
     static let env = ProcessInfo.processInfo.environment
     static var on: Bool { env["SIM_ON"] == "1" }
     static var fakeBand: Bool { env["SIM_BAND"] == "1" }
+    /// What the band and the messages are doing: see BandManager.simulate(_:).
+    static var state: String { env["SIM_STATE"] ?? "" }
 
     /// Before anything reads the store or the settings.
     static func prepare() {
@@ -23,6 +25,7 @@ enum SimStart {
             }
         }
         defaults.set(env["SIM_ONBOARDED"] == "1", forKey: "onboarding.done")
+        if let way = env["SIM_HEALTH"] { defaults.set(way == "on" || way == "stopped", forKey: "appleHealth.on") }
         if let seed = env["SIM_SEED"], let folder {
             for name in (try? files.contentsOfDirectory(atPath: seed)) ?? [] {
                 try? files.removeItem(at: folder.appendingPathComponent(name))

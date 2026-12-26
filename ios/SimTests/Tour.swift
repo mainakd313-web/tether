@@ -17,7 +17,7 @@ final class Tour: XCTestCase {
     /// Today at the largest text size, down and up again a few times: where Tether once hung.
     func testLargeTodayScroll() {
         continueAfterFailure = true
-        let w = Walker("scroll-\(Walker.env["TODAY"] ?? "as-it-is")")
+        let w = Walker("scroll")
         w.start(largeText: true)
         for round in 1...3 {
             w.pages("today-\(round)", most: 14)
@@ -145,6 +145,131 @@ final class Tour: XCTestCase {
                 }
             }
             w.back()
+        }
+    }
+
+    // MARK: States that take a real band, a long wait or a certain day to see
+
+    func testBandStates() {
+        continueAfterFailure = true
+        let w = Walker("states-band")
+        for state in ["away", "bluetooth-off", "bluetooth-refused", "failed", "connecting", "setting-up", "searching",
+                      "none-found", "syncing", "sync-failed", "low", "charging"] {
+            w.start(with: ["SIM_STATE": state])
+            w.pause(1)
+            w.picture("\(state)-today")
+            w.tab("Band")
+            w.pages("\(state)-band", most: 2)
+        }
+        for state in ["relay-working", "relay-failed", "relay-waiting", "relay-unshown"] {
+            w.start(with: ["SIM_STATE": state])
+            w.tab("Band")
+            w.pause(1)
+            w.picture("\(state)-band")
+            if w.tap("Notifications") { w.pages("\(state)-notifications", most: 3) }
+        }
+        for state in ["faces-failed", "faces-unknown"] {
+            w.start(with: ["SIM_STATE": state])
+            w.tab("Band")
+            if w.tap("Watch face") { w.pages(state, most: 5) }
+        }
+    }
+
+    func testInstallStates() {
+        continueAfterFailure = true
+        let w = Walker("states-install")
+        for (name, more) in [("update", ["SIM_UPDATE": "99", "SIM_END": "7000"]), ("ends-soon", ["SIM_END": "1500"]),
+                             ("ended-before", ["SIM_END": "-30"]), ("ends-now", ["SIM_END": "0.4"]),
+                             ("fine", ["SIM_END": "9000"])] {
+            w.start(with: more)
+            if name == "ends-now" { w.pause(30) }
+            w.picture("\(name)-today")
+            w.tab("Band")
+            w.pause(1)
+            if w.tap("Version") { w.pages("\(name)-version", most: 4) }
+        }
+        for way in ["on", "off", "stopped", "siboot"] {
+            w.start(with: ["SIM_HEALTH": way])
+            w.tab("Band")
+            if w.tap("Help and data") {
+                w.pages("health-\(way)-help", most: 2)
+                w.top()
+                if w.tap("Apple Health") { w.pages("health-\(way)", most: 4) }
+            }
+        }
+        for way in ["on", "earlier", "failed"] {
+            w.start(with: ["SIM_BACKUP": way])
+            w.tab("Band")
+            if w.tap("Help and data"), w.tap("Backup") { w.pages("backup-\(way)", most: 4) }
+        }
+    }
+
+    /// The band last synced 3 days ago, a day with only a nap, the first hours with a band, and a year of data.
+    func testDataStates() {
+        continueAfterFailure = true
+        let w = Walker("states-data")
+        for data in ["stale", "nap", "first", "year"] {
+            let begun = Date()
+            w.start(data: data)
+            w.note("\(data): in front after \(Int(Date().timeIntervalSince(begun))) s")
+            w.pages("\(data)-today", most: 6)
+            for (words, name) in [("Activity", "steps"), ("Heart rate", "heart"), ("Sleep", "sleep")] {
+                w.top()
+                if w.tap(words, scrolls: 6, quiet: true) {
+                    w.pages("\(data)-\(name)", most: 5)
+                    if name == "steps", data == "year" {
+                        for period in ["Month", "Year"] {
+                            w.top()
+                            if w.tap(period, scrolls: 0, quiet: true) { w.picture("year-steps-\(period)") }
+                        }
+                    }
+                    w.back()
+                }
+            }
+            w.tab("Health")
+            w.pages("\(data)-health", most: 10)
+            w.top()
+            if w.tap("This week", scrolls: 5, quiet: true) || w.tap("Last week", scrolls: 5, quiet: true) {
+                w.pages("\(data)-week", most: 6)
+                w.back()
+            }
+            w.top()
+            if w.tap("Report for your doctor", quiet: true) {
+                w.pause(3)
+                w.pages("\(data)-report", most: 4)
+                w.back()
+            }
+        }
+    }
+
+    /// What iOS itself finds wrong for people who see or tap badly: words cut off, things without a name, too little
+    /// contrast, targets too small to hit.
+    func testAudit() {
+        continueAfterFailure = true
+        for large in [false, true] {
+            let w = Walker(large ? "audit-large" : "audit")
+            w.start(largeText: large)
+            w.audit("today")
+            for (words, name) in [("Activity", "steps"), ("Heart rate", "heart"), ("Sleep", "sleep"),
+                                  ("Blood oxygen", "oxygen"), ("Stress", "stress")] {
+                w.top()
+                if w.tap(words) { w.audit(name); w.back() }
+            }
+            w.tab("Health")
+            w.audit("health")
+            for (words, name) in [("Health status", "profile"), ("Sleep habits", "sleep-habits"),
+                                  ("Report for your doctor", "report")] {
+                w.top()
+                if w.tap(words) { w.audit(name); w.back() }
+            }
+            w.tab("Band")
+            w.audit("band")
+            for (words, name) in [("Watch face", "faces"), ("Notifications", "notifications"), ("Help and data", "help")] {
+                w.top()
+                if w.tap(words) { w.audit(name); w.back() }
+            }
+            w.top()
+            if w.tap("Version") { w.audit("version") }
         }
     }
 

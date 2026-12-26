@@ -1,6 +1,7 @@
-// The Music row of the Band tab: what the band's music buttons control and what they did last. Tapping it
-// asks for Apple Music access (only to show the Music app's songs on the band), or opens Settings when it
-// was turned off.
+// The Music row of the Band tab: what the band's music buttons control and what they did last. Without Apple
+// Music access, tapping it asks for it (only to show the Music app's songs on the band), or opens Settings when
+// it was turned off. With access there is nothing left to tap, so it's plain text.
+import Fit3Kit
 import MediaPlayer
 import SwiftUI
 
@@ -8,25 +9,33 @@ struct MusicRow: View {
     @ObservedObject private var music = MusicService.shared
 
     var body: some View {
-        Button {
-            switch music.access {
-            case .notDetermined:
-                music.requestAccess()
-            case .authorized:
-                music.appBecameActive()
-            default:
-                Permissions.shared.openSettings()
+        // Drawn again every minute, so the time in it stays right and an old failure goes.
+        TimelineView(.everyMinute) { _ in
+            if music.allowed {
+                label
+            } else {
+                Button {
+                    if music.access == .notDetermined {
+                        music.requestAccess()
+                    } else {
+                        Permissions.shared.openSettings()
+                    }
+                } label: {
+                    label
+                }
+                .buttonStyle(.pressable)
             }
-        } label: {
-            BandRowLabel(title: "Music", systemName: "music.note", tint: Palette.sleep, subtitle: subtitle)
         }
-        .buttonStyle(.pressable)
+    }
+
+    private var label: some View {
+        BandRowLabel(title: "Music", systemName: "music.note", tint: Palette.sleep, subtitle: subtitle)
     }
 
     private var subtitle: String {
-        if let problem = music.problem { return problem }
+        if let failure = music.failure, failure.isShown(now: Date()) { return failure.text }
         let last = music.lastAction.flatMap { action in
-            music.lastActionAt.map { "\(action) from the band \($0.formatted(.relative(presentation: .named))). " }
+            music.lastActionAt.map { "\(action) from the band \(BandFormat.ago($0)). " }
         } ?? ""
         guard music.controlsEveryApp else { return last + musicOnly }
         let reach = "The band's buttons play, pause and skip in any app, Spotify and YouTube Music included, "

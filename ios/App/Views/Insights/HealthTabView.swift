@@ -9,21 +9,26 @@ import Fit3Kit
 import SwiftUI
 
 /// Keeps the Health tab's brief. It reads the store when the data changes (BandManager bumps `revision`),
-/// once things settle, when the goals or the profile change and when the app comes back, on the main thread
-/// like every other reader.
+/// once things settle, when the goals or the profile change, at midnight and when the app comes back, on the main
+/// thread like every other reader.
 @MainActor
 final class HealthTabModel: ObservableObject {
     @Published private(set) var brief = HealthBrief()
     /// The workouts the band recorded, newest first.
     @Published private(set) var workouts: [Workout] = []
-    /// The weekly card's week: this one once a day of it is over, else last week; nil without data.
+    /// The weekly card's week (`WeekReport.cardWeek`); nil without data.
     @Published private(set) var week: WeekReport?
-    /// How many weeks back the card's week is: 0 or 1.
+    /// How many weeks back the card's week is.
     @Published private(set) var weekBack = 0
+    /// How many weeks back the weekly report goes.
+    @Published private(set) var oldestWeek = 0
     /// Sleep habits over the last two weeks; nil before the first night.
     @Published private(set) var habits: SleepHabits?
     /// The health status of each of the last 30 days, for the profile.
     @Published private(set) var history = HealthStatusHistory(days: [])
+    /// The last question asked, answered again each time the data is read, so "last night" never means the night
+    /// before.
+    @Published private(set) var reply: HealthReply?
 
     private var store: HealthStore?
     private var revision: Int?
@@ -64,15 +69,16 @@ final class HealthTabModel: ObservableObject {
         if shownHabits != habits { habits = shownHabits }
         let list = store.workouts
         if list != workouts { workouts = list }
-        var back = 0
-        var card = weekReport(weeksBack: 0)
-        if let current = card, current.daysSoFar < 2 {
-            back = 1
-            card = weekReport(weeksBack: 1)
-        }
-        if card?.hasData != true { card = nil }
+        let back = WeekReport.cardWeek(store, now: now)
+        let card = back.flatMap { weekReport(weeksBack: $0) }
         if card != week { week = card }
-        if back != weekBack { weekBack = back }
+        if let back, back != weekBack { weekBack = back }
+        let oldest = WeekReport.oldestWeek(store, now: now)
+        if oldest != oldestWeek { oldestWeek = oldest }
+        if let asked = reply?.question {
+            let again = HealthReply(question: asked, answer: answer(asked))
+            if again != reply { reply = again }
+        }
     }
 
     /// The weekly report for the week `weeksBack` weeks before this one, in weeks from the region's first day.
@@ -97,11 +103,20 @@ final class HealthTabModel: ObservableObject {
         return HealthGoals(steps: steps > 0 ? steps : 6000, sleepMinutes: ProfileStore.shared.profile.sleepGoalMinutes)
     }
 
+    /// Answers a question on the Health tab, and keeps the answer up to date.
+    func ask(_ question: String) { reply = HealthReply(question: question, answer: answer(question)) }
+
     /// An answer from the band's numbers.
-    func answer(_ question: String) -> String {
+    private func answer(_ question: String) -> String {
         guard let store else { return "Tether hasn't read your band's data yet. Try again in a moment." }
         return HealthAdvisor.answer(String(question.prefix(300)), store: store, now: Date())
     }
+}
+
+/// A question about your health and its answer.
+struct HealthReply: Equatable {
+    let question: String
+    let answer: String
 }
 
 /// Where the Health tab's cards lead.
@@ -122,6 +137,10 @@ struct HealthTabView: View {
     @AppStorage("goal.steps") private var stepGoal = 6000
     @Namespace private var zoom
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Midnight passed. The system may post it on any thread, so it is delivered on the main one.
+    private static let dayChanged = NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+        .receive(on: DispatchQueue.main)
 
     var body: some View {
         NavigationStack {
@@ -151,6 +170,7 @@ struct HealthTabView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.rebuild() }
         }
+        .onReceive(Self.dayChanged) { _ in model.rebuild() }
     }
 }
 
@@ -223,17 +243,21 @@ private struct HealthStatusCard: View {
     let status: HealthStatus
     let profile: UserProfile
     let photo: UIImage?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let level = status.level
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         Card(tint: level?.tint ?? Palette.accent) {
-            HStack(alignment: .center, spacing: 16) {
+            layout {
                 HealthRingAvatar(status: status, profile: profile, photo: photo, size: 104)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(title)
                             .font(.headline)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
@@ -286,10 +310,10 @@ private struct HealthStatusRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: item.part.systemName, tint: item.part.tint, size: 30)
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(item.part.name)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(item.value ?? "No data")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
@@ -328,8 +352,6 @@ private struct HealthAlertsCard: View {
 private struct HealthAskCard: View {
     @ObservedObject var model: HealthTabModel
     @State private var question = ""
-    @State private var asked: String?
-    @State private var answer: String?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -372,12 +394,12 @@ private struct HealthAskCard: View {
                     .buttonStyle(.plain)
                 }
             }
-            if let asked, let answer {
+            if let reply = model.reply {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(asked)
+                    Text(reply.question)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text(answer)
+                    Text(reply.answer)
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -398,10 +420,6 @@ private struct HealthAskCard: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         focused = false
-        let reply = model.answer(trimmed)
-        withMotion(Motion.snappy) {
-            asked = trimmed
-            answer = reply
-        }
+        withMotion(Motion.snappy) { model.ask(trimmed) }
     }
 }

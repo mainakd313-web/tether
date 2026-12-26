@@ -340,7 +340,8 @@ func runBandChecks() {
     // MARK: The chunked sender (Fit3NotificationIconSender)
 
     do {
-        let bytes52 = (0..<(52 * 52 * 4 + 22)).map { UInt8($0 % 251) }
+        let size52 = 52 * 52 * 4 + 22
+        let bytes52 = (0..<size52).map { (i: Int) -> UInt8 in UInt8(i % 251) }
         let sender = NotificationIconSender()
         let batch = sender.enqueue(key: "icon", payload: bytes52).batch
         let packets = batch?.packets ?? []
@@ -360,7 +361,8 @@ func runBandChecks() {
         check(sender.acknowledge(ack(batch?.version ?? 0, true)).acceptedKey == "icon" && sender.count == 0,
               "the band's answer for this version completes it")
 
-        let bytes112 = (0..<(112 * 112 * 4 + 22)).map { UInt8($0 % 251) }
+        let size112 = 112 * 112 * 4 + 22
+        let bytes112 = (0..<size112).map { (i: Int) -> UInt8 in UInt8(i % 251) }
         let large = sender.enqueue(key: "large", payload: bytes112).batch
         check(large?.packets.count == 52 && Array((large?.packets ?? []).map { $0.dropFirst(6) }.joined()) == bytes112,
               "112 px RGBA goes in 52 chunks and keeps every pixel")

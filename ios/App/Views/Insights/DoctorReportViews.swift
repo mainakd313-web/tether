@@ -33,6 +33,9 @@ struct DoctorReportView: View {
     @EnvironmentObject private var band: BandManager
     @ObservedObject private var profiles = ProfileStore.shared
     @AppStorage("doctorReport.days") private var days = 28
+    @Environment(\.scenePhase) private var scenePhase
+    /// The numbers on screen; nil when there was no making a PDF of them.
+    @State private var shown: DoctorReport?
     @State private var file: DoctorReportFile?
     @State private var empty = false
     @State private var problem: String?
@@ -68,6 +71,12 @@ struct DoctorReportView: View {
             }
         }
         .task(id: days) { make() }
+        .onChange(of: band.syncing) { _, syncing in
+            if !syncing { refresh() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refresh() }
+        }
     }
 
     @ViewBuilder
@@ -88,8 +97,17 @@ struct DoctorReportView: View {
         }
     }
 
-    private func make() {
+    private func make() { show(DoctorReport.make(band.store, now: Date(), days: days)) }
+
+    /// After a sync, and when Tether comes back: last night may be in, or a new day begun. While the numbers are the
+    /// same, the PDF stays as it is, so it doesn't jump back to its first page.
+    private func refresh() {
         let report = DoctorReport.make(band.store, now: Date(), days: days)
+        if report != shown { show(report) }
+    }
+
+    private func show(_ report: DoctorReport) {
+        shown = report
         guard report.hasData else {
             file = nil
             empty = true
@@ -100,6 +118,7 @@ struct DoctorReportView: View {
             file = try DoctorReportPDF.write(report, profile: profiles.profile)
             problem = nil
         } catch {
+            shown = nil
             file = nil
             problem = "\(error.localizedDescription) Try again in a moment."
             Logbook.shared.add("doctor report: couldn't make the PDF (\(error.localizedDescription))")
@@ -142,18 +161,20 @@ enum DoctorReportPDF {
     }
 
     /// Draws the report into a PDF in a folder of its own among the iPhone's temporary files, replacing the
-    /// one made before.
+    /// one made before: today's in one go, as it may be on its way to somebody while a sync brings new numbers.
     @MainActor
     static func write(_ report: DoctorReport, profile: UserProfile, now: Date = Date()) throws -> DoctorReportFile {
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appendingPathComponent("Doctor report", isDirectory: true)
-        try? manager.removeItem(at: folder)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("Health summary \(report.lastDay).pdf")
+        let name = "Health summary \(report.lastDay).pdf"
+        let url = folder.appendingPathComponent(name)
         let size = paper
         var box = CGRect(origin: .zero, size: size)
         let info = [kCGPDFContextTitle as String: "Health summary", kCGPDFContextCreator as String: "Tether"]
-        guard let context = CGContext(url as CFURL, mediaBox: &box, info as CFDictionary) else {
+        let data = NSMutableData()
+        guard let consumer = CGDataConsumer(data: data as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &box, info as CFDictionary) else {
             throw CocoaError(.fileWriteUnknown)
         }
         let pages: [AnyView] = [
@@ -169,6 +190,10 @@ enum DoctorReportPDF {
             context.endPDFPage()
         }
         context.closePDF()
+        try (data as Data).write(to: url, options: .atomic)
+        for old in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where old != name {
+            try? manager.removeItem(at: folder.appendingPathComponent(old))
+        }
         return DoctorReportFile(url: url, pages: pages.count)
     }
 }
@@ -284,12 +309,12 @@ private struct DoctorReportPageOne: View {
                 }
             }
             DoctorReportChartSection(title: "Resting heart rate",
-                                     note: "The lowest 10-minute average of each day, in beats a minute",
-                                     empty: report.resting.isEmpty ? "No heart rate in these days." : nil) {
+                                     note: "The lowest 10-minute average while asleep, in beats a minute",
+                                     empty: report.resting.isEmpty ? noResting : nil) {
                 DoctorReportRestingChart(report: report)
             }
             DoctorReportChartSection(title: "Sleep", note: "Hours asleep each night, by the day it ended; lighter under 6 hours",
-                                     empty: report.sleep.isEmpty ? "No sleep in these days." : nil) {
+                                     empty: report.sleep.isEmpty ? "No nights in these days." : nil) {
                 DoctorReportSleepChart(report: report)
             }
         }
@@ -311,28 +336,39 @@ private struct DoctorReportPageOne: View {
         return items
     }
 
+    /// Why there is no resting heart rate: it takes nights, and the band may have measured by day only.
+    private var noResting: String {
+        report.heartLowest == nil ? "No heart rate in these days." : "No nights with a heart rate in these days."
+    }
+
     private var restingFact: DoctorReportFact {
+        var range = ""
+        if let lowest = report.heartLowest, let highest = report.heartHighest {
+            range = " Heart rate ranged from \(lowest) to \(highest) bpm."
+        }
         guard let average = report.restingAverage, let low = report.restingLowest, let high = report.restingHighest else {
-            return DoctorReportFact(title: "Resting heart rate", figure: "None", detail: "No heart rate in these days.",
+            return DoctorReportFact(title: "Resting heart rate", figure: "None", detail: noResting + range,
                                     tint: Palette.heart)
         }
-        var detail = "Average of \(DoctorReportWords.count(report.resting.count, "day", "days")), from \(low) to \(high) bpm."
-        if let lowest = report.heartLowest, let highest = report.heartHighest {
-            detail += " Heart rate ranged from \(lowest) to \(highest) bpm."
-        }
-        return DoctorReportFact(title: "Resting heart rate", figure: "\(average) bpm", detail: detail, tint: Palette.heart)
+        let nights = DoctorReportWords.count(report.resting.count, "night", "nights")
+        return DoctorReportFact(title: "Resting heart rate", figure: "\(average) bpm",
+                                detail: "Average of \(nights), from \(low) to \(high) bpm." + range,
+                                tint: Palette.heart)
     }
 
     private var sleepFact: DoctorReportFact {
+        let naps = DoctorReportWords.count(report.naps, "nap", "naps")
         guard let average = report.sleepAverage else {
-            return DoctorReportFact(title: "Sleep", figure: "None", detail: "No sleep in these days.", tint: Palette.sleep)
+            return DoctorReportFact(title: "Sleep", figure: "None",
+                                    detail: "No nights in these days" + (report.naps > 0 ? ", only \(naps)." : "."),
+                                    tint: Palette.sleep)
         }
         var detail = "Average of \(DoctorReportWords.count(report.sleep.count, "night", "nights"))"
         detail += report.shortNights > 0 ? ", \(report.shortNights) under 6 hours." : "."
         if let bedtime = report.bedtime, let wake = report.wake {
             detail += " Usually asleep around \(DoctorReportWords.clock(bedtime)), awake around \(DoctorReportWords.clock(wake))."
         }
-        if report.naps > 0 { detail += " \(DoctorReportWords.count(report.naps, "nap", "naps")) besides." }
+        if report.naps > 0 { detail += " \(naps) besides." }
         if let stages = report.stages {
             detail += stages.estimated ? " Stages, estimated by Tether: " : " Stages: "
             detail += "deep \(stages.deep)%, light \(stages.light)%, REM \(stages.rem)%, awake \(stages.awake)%."
@@ -537,15 +573,20 @@ private struct DoctorReportPageTwo: View {
     }
 
     private var notes: [String] {
-        var sleep = "Sleep is the longest sleep of each day, by the day it ended; other sleeps count as naps."
+        var heart = "Heart rate is kept as 10-minute averages. Resting heart rate is the lowest one while asleep"
+        if report.restingBeforeNights {
+            heart += ", or between 1 and 6 in the morning on days before the first night recorded"
+        }
+        heart += "; the range is the lowest and highest heart rate the band measured."
+        var sleep = "Sleep is each day's longest night's sleep, by the day it ended; other sleeps count as naps. "
+            + "A sleep of 4 hours or more counts as a night at any time of day."
         if report.stages?.estimated == true {
             sleep += " Sleep stages are Tether's estimate from the band's minute-by-minute record, not a measurement."
         }
         return [
             "Recorded by a Samsung Galaxy Fit3, a consumer wrist band, and summarized on the iPhone by Tether, an "
                 + "open-source app. Neither is a medical device, and readings can differ from clinical measurements.",
-            "Heart rate is kept as 10-minute averages. Resting heart rate is the lowest 10-minute average of each day; "
-                + "the range is the lowest and highest heart rate the band measured.",
+            heart,
             "Blood oxygen and stress are spot readings, taken when the band measured them. Stress is the band's own "
                 + "0 to 100 scale.",
             sleep,
@@ -636,10 +677,8 @@ private enum DoctorReportWords {
     /// "7 December 2026", in the iPhone's own order.
     static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.wide).year()) }
 
-    /// "7 h 40 min", or "45 min".
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
-    }
+    /// "7 h 40 min", "8 h" or "45 min".
+    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
     /// "1 night", "14 nights".
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }

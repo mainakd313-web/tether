@@ -63,19 +63,25 @@ public struct Workout: Codable, Equatable, Identifiable, Sendable {
         case maxHeart, minHeart, at, heart, metres, complete
     }
 
-    /// Only the id, kind and times must be there: anything else that is missing or can't be read is left out.
+    /// Only the id, kind and times must be there: anything else that is missing or can't be read is left out. In a
+    /// backup, read strictly (`HealthStore.Snapshot.strict`), what can't be read refuses the file.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        func optional<T: Decodable>(_ key: CodingKeys) -> T? { (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil }
+        let strict = HealthStore.Snapshot.strict.flatMap { decoder.userInfo[$0] as? Bool } ?? false
+        func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
+            guard strict else { return (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil }
+            return try c.decodeIfPresent(T.self, forKey: key)
+        }
         self.init(id: try c.decode(String.self, forKey: .id),
                   kind: try c.decode(Int.self, forKey: .kind),
                   start: try c.decode(Int64.self, forKey: .start),
                   end: try c.decode(Int64.self, forKey: .end),
-                  activeMs: optional(.activeMs), distance: optional(.distance), steps: optional(.steps),
-                  maxSpeed: optional(.maxSpeed), meanSpeed: optional(.meanSpeed), maxCadence: optional(.maxCadence),
-                  meanCadence: optional(.meanCadence), maxHeart: optional(.maxHeart), minHeart: optional(.minHeart),
-                  at: optional(.at) ?? [], heart: optional(.heart) ?? [], metres: optional(.metres) ?? [],
-                  complete: optional(.complete) ?? true)
+                  activeMs: try optional(.activeMs), distance: try optional(.distance), steps: try optional(.steps),
+                  maxSpeed: try optional(.maxSpeed), meanSpeed: try optional(.meanSpeed),
+                  maxCadence: try optional(.maxCadence), meanCadence: try optional(.meanCadence),
+                  maxHeart: try optional(.maxHeart), minHeart: try optional(.minHeart),
+                  at: try optional(.at) ?? [], heart: try optional(.heart) ?? [], metres: try optional(.metres) ?? [],
+                  complete: try optional(.complete) ?? true)
     }
 
     // MARK: Kinds

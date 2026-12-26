@@ -15,8 +15,7 @@ public enum SleepInsights {
     public static func notes(for night: HealthStore.SleepNight, nights: [HealthStore.SleepNight]) -> [String] {
         guard let stages = night.stages, stages.asleep > 0 else { return [] }
         var out: [String] = []
-        let deep = share(stages.deep, of: stages.asleep)
-        let rem = share(stages.rem, of: stages.asleep)
+        let shares = shares(stages), deep = shares.deep, rem = shares.rem
         let deepUsual = "\(usualDeep.lowerBound) to \(usualDeep.upperBound)%"
         let remUsual = "\(usualREM.lowerBound) to \(usualREM.upperBound)%"
 
@@ -69,12 +68,21 @@ public enum SleepInsights {
         return out
     }
 
+    /// Each stage's share of the time asleep, in whole percents that add up to 100. The Sleep screen, its notes and Ask
+    /// all take them from here, so one night never shows two shares for the same stage. Of two stages that lost as
+    /// much to rounding, the first gets the point left over.
+    public static func shares(_ stages: HealthStore.StageMinutes) -> (deep: Int, rem: Int, light: Int) {
+        let out = percents([stages.deep, stages.rem, stages.light])
+        return (out[0], out[1], out[2])
+    }
+
     static func share(_ part: Int, of whole: Int) -> Int {
         whole > 0 ? Int((Double(part) * 100 / Double(whole)).rounded()) : 0
     }
 
-    /// "1 h 5 min", "45 min": as the app writes durations.
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
+    /// "1 h 5 min", "2 h", "45 min": how Tether writes a length of time in every text.
+    public static func minutes(_ total: Int) -> String {
+        guard total >= 60 else { return "\(total) min" }
+        return total % 60 == 0 ? "\(total / 60) h" : "\(total / 60) h \(total % 60) min"
     }
 }

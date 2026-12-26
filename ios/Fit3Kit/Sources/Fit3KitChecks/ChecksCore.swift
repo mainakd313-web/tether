@@ -23,6 +23,7 @@ func runCoreChecks() {
     CoreChecks.olderFiles()
     CoreChecks.damagedBackups()
     CoreChecks.clockFarAhead()
+    CoreChecks.beganAhead()
     CoreChecks.unreadCopies()
     CoreChecks.partsOfASleep()
     CoreChecks.timesAhead()
@@ -165,7 +166,7 @@ private enum CoreChecks {
         steady(s, last: today, days: 14, now: today + 18 * hour, nightsOff: [0])
         s.addVitals([sleep(today + 14 * hour, today + 15 * hour, "nap")], now: now)
         let brief = HealthAdvisor.brief(s, now: now)
-        check(!brief.summary.contains { $0.contains("1 h 0 min") } && brief.status.items.first?.value == nil,
+        check(!brief.summary.contains { $0.contains("1 h") } && brief.status.items.first?.value == nil,
               "a nap isn't called last night, and doesn't count against the sleep goal")
         let habits = SleepHabits.make(s, now: now, goal: 420)
         check(habits.nights.count == 13 && habits.naps == 1 && habits.napMinutes == 60 && habits.bedtime?.spread == 0
@@ -646,12 +647,42 @@ private enum CoreChecks {
             list[0].removeValue(forKey: "start")
             health["workouts"] = list
         } == nil, "a backup with a workout that can't be read is refused, not read without it")
+        check(decoded { health in
+            var list = health["workouts"] as? [[String: Any]] ?? []
+            list[0]["distance"] = "far"
+            health["workouts"] = list
+        } == nil, "nor is a workout read without its damaged distance")
+        check(decoded { health in
+            var list = health["workouts"] as? [[String: Any]] ?? []
+            list[0].removeValue(forKey: "distance")
+            health["workouts"] = list
+        }?.health.counts(calendar: calendar(india)).workouts == 2, "one that never had a distance is read")
         check(decoded { health in  // as build 41 wrote it
             for part in ["restDays", "zones", "clearedBefore"] { health.removeValue(forKey: part) }
         } != nil, "a backup from build 41 is read")
     }
 
     // MARK: Clocks
+
+    /// The health file couldn't be used while the date was set two months ahead: the store began from nothing "then".
+    static func beganAhead() {
+        inFolder { folder in
+            let url = folder.appendingPathComponent("health.json"), now = ist("2026-12-26 14:00")
+            let s = store(url)
+            steady(s, last: ist("2026-12-26 00:00"), days: 2, now: now)
+            check(s.save(), "saved")
+            guard let raw = try? Data(contentsOf: url),
+                  var json = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else {
+                return check(false, "the health file is readable")
+            }
+            json["startedAfresh"] = now + 60 * day
+            try? JSONSerialization.data(withJSONObject: json).write(to: url)
+            let again = store(url)
+            check(again.beganAfresh == now + 60 * day, "read as it was written")
+            again.addStepBins([steps(now - hour, 10)], now: date(now))
+            check(again.beganAfresh == now, "with the right date, beginning from nothing doesn't lie ahead")
+        }
+    }
 
     static func clockFarAhead() {
         let s = store(), today = ist("2026-12-26 00:00")

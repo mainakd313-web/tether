@@ -1,7 +1,7 @@
-// The weekly report: the Health tab's card for this week (last week, on a week's first day) and the report's
-// own screen, a week at a time against the one before: steps, sleep and resting heart rate day by day, active
-// time and workouts, the best day and the streaks of days reaching your goals. All of it comes from
-// WeekReport in Fit3Kit and is worked out on the iPhone.
+// The weekly report: the Health tab's card for this week (last week on a week's first day, and the newest week with
+// data when there's none since) and the report's own screen, a week at a time against the one before: steps, sleep
+// and resting heart rate day by day, active time and workouts, the best day and the streaks of days reaching your
+// goals. All of it comes from WeekReport in Fit3Kit and is worked out on the iPhone.
 import Charts
 import Fit3Kit
 import SwiftUI
@@ -53,8 +53,8 @@ enum WeekWords {
 
 // MARK: - The Health tab's card
 
-/// The weekly card: steps, sleep and resting heart rate against the same days last week, then the best day
-/// and the step streak. It opens the report.
+/// The weekly card: steps, sleep and resting heart rate against the same days last week (all of the week before,
+/// for a past week), then the best day and the step streak. It opens the report.
 struct WeekCard: View {
     let report: WeekReport
     let weeksBack: Int
@@ -67,15 +67,14 @@ struct WeekCard: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             VStack(spacing: 14) {
-                WeekMetricRow(systemName: "figure.walk", tint: Palette.steps, title: "Steps",
-                              value: report.summary.averageSteps.map { "\(Format.number($0)) a day" },
-                              change: report.stepsChange)
+                WeekMetricRow(systemName: "figure.walk", tint: Palette.steps, title: "Steps", value: steps,
+                              noValue: report.noData, change: report.stepsChange)
                 WeekMetricRow(systemName: "bed.double.fill", tint: Palette.sleep, title: "Sleep",
                               value: report.summary.averageSleep.map { "\(Format.minutes($0)) a night" },
-                              change: report.sleepChange)
+                              noValue: report.noData, change: report.sleepChange)
                 WeekMetricRow(systemName: "heart.fill", tint: Palette.heart, title: "Resting heart rate",
                               value: report.summary.averageResting.map { "\($0) bpm" },
-                              change: report.restingChange)
+                              noValue: report.noData, change: report.restingChange)
             }
             .padding(.top, 2)
             if let highlight {
@@ -85,6 +84,12 @@ struct WeekCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// The average day's steps, or the steps so far while no day of the week with steps is over.
+    private var steps: String? {
+        if let average = report.summary.averageSteps { return "\(Format.number(average)) a day" }
+        return report.totalSteps > 0 ? "\(Format.number(report.totalSteps)) so far" : nil
     }
 
     /// The best day, and the step streak once it's two days or more.
@@ -106,17 +111,19 @@ private struct WeekMetricRow: View {
     let tint: Color
     let title: String
     let value: String?
+    /// Said when there's no value.
+    let noValue: String
     let change: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: systemName, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Text(value ?? "No data yet")
+                } value: {
+                    Text(value ?? noValue)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(value == nil ? Color.secondary : Color.primary)
@@ -135,7 +142,8 @@ private struct WeekMetricRow: View {
 
 // MARK: - The report's screen
 
-/// The weekly report, a week at a time against the one before. The arrows go back through the weeks.
+/// The weekly report, a week at a time against the one before. The arrows go back through the weeks to the oldest
+/// with data, past the ones without.
 struct WeekReportView: View {
     @ObservedObject private var model: HealthTabModel
     @State private var weeksBack: Int
@@ -147,9 +155,8 @@ struct WeekReportView: View {
 
     var body: some View {
         let report = model.weekReport(weeksBack: weeksBack)
-        let canGoBack = weeksBack < WeekReport.maxWeeksBack && model.weekReport(weeksBack: weeksBack + 1)?.hasData == true
         HealthScreen(title: "Weekly report", tint: Palette.steps, glow: Palette.stepsGlow) {
-            WeekHeader(report: report, weeksBack: $weeksBack, canGoBack: canGoBack)
+            WeekHeader(report: report, weeksBack: $weeksBack, canGoBack: weeksBack < model.oldestWeek)
         } content: {
             if let report, report.hasData {
                 ReportStepsCard(report: report)
@@ -167,8 +174,10 @@ struct WeekReportView: View {
                         .scrollReveal()
                 }
             } else {
-                HealthEmptyState(systemName: "calendar", title: "Nothing this week",
-                                 message: "Wear your band and let it sync to see the week here.", tint: Palette.steps)
+                HealthEmptyState(systemName: "calendar", title: report?.emptyTitle ?? "Nothing this week",
+                                 message: report?.emptyMessage
+                                     ?? "Wear your band and let it sync to see the week here.",
+                                 tint: Palette.steps)
                     .scrollReveal()
             }
         }
@@ -199,7 +208,8 @@ struct WeekReportView: View {
     }
 }
 
-/// The week switcher, then the week's average steps, big, and how they compare.
+/// The week switcher, then the week's average steps, big, and how they compare. While no day with steps is over,
+/// the steps so far.
 private struct WeekHeader: View {
     let report: WeekReport?
     @Binding var weeksBack: Int
@@ -215,19 +225,25 @@ private struct WeekHeader: View {
                 HealthHero(caption: WeekWords.caption(report), detail: report.stepsChange.map(WeekWords.sentence)) {
                     HealthNumber(value: steps, unit: "steps a day", tint: Palette.steps)
                 }
+            } else if let report, report.totalSteps > 0 {
+                HealthHero(caption: WeekWords.caption(report), detail: fillsIn) {
+                    HealthNumber(value: report.totalSteps, unit: "steps so far", tint: Palette.steps)
+                }
             } else {
                 HealthHero(caption: report.map(WeekWords.caption) ?? "",
-                           detail: report?.isCurrent == true ? "The week's numbers fill in as its days end." : nil) {
-                    HealthNoNumber(text: "No steps yet")
+                           detail: report?.isCurrent == true ? fillsIn : nil) {
+                    HealthNoNumber(text: report?.noSteps ?? "No steps yet")
                 }
             }
         }
     }
+
+    private var fillsIn: String { "The week's numbers fill in as its days end." }
 }
 
 // MARK: - Charts
 
-/// One bar of a week chart: a day's value this week, or the same day the week before.
+/// One bar of a week chart: a day's value in the report's week, or the same day the week before.
 private struct WeekBar: Identifiable {
     let id: String
     let weekday: String
@@ -245,7 +261,7 @@ private func weekBars(_ report: WeekReport, value: (WeekReport.Day) -> Double?) 
         let name = WeekWords.shortWeekday(day.date)
         bars.append(WeekBar(id: "before\(index)", weekday: name, series: "The week before",
                             value: value(before) ?? 0, current: false))
-        bars.append(WeekBar(id: "this\(index)", weekday: name, series: "This week", value: value(day) ?? 0,
+        bars.append(WeekBar(id: "this\(index)", weekday: name, series: report.name, value: value(day) ?? 0,
                             current: true))
     }
     return bars
@@ -308,10 +324,15 @@ private struct WeekBarsChart: View {
 /// The two colours of a week chart.
 private struct WeekLegend: View {
     let tint: Color
+    /// What the report's week is called (`WeekReport.name`).
+    let week: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 16) {
-            item(tint, "This week")
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 16))
+        layout {
+            item(tint, week)
             item(Color.secondary.opacity(0.3), "The week before")
         }
         .font(.caption)
@@ -335,11 +356,11 @@ private struct WeekLine: View {
     let value: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        NameAndValue {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
+        } value: {
             Text(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
@@ -360,7 +381,7 @@ private struct ReportStepsCard: View {
             WeekBarsChart(bars: weekBars(report) { $0.hasSteps ? Double($0.steps) : nil },
                           goal: goal > 0 ? Double(goal) : nil, style: AnyShapeStyle(HealthStyle.stepsBars))
                 .accessibilityLabel(spoken)
-            WeekLegend(tint: Palette.steps)
+            WeekLegend(tint: Palette.steps, week: report.name)
             VStack(spacing: 10) {
                 WeekLine(label: report.isCurrent ? "Steps so far" : "Steps in all", value: Format.number(report.totalSteps))
                 if goal > 0 {
@@ -376,7 +397,10 @@ private struct ReportStepsCard: View {
     }
 
     private var spoken: String {
-        guard let average = report.summary.averageSteps else { return "Steps this week, none counted yet." }
+        guard let average = report.summary.averageSteps else {
+            if report.totalSteps > 0 { return "Steps day by day, \(Format.number(report.totalSteps)) so far." }
+            return report.isCurrent ? "Steps this week, none counted yet." : "Steps that week, none counted."
+        }
         let change = report.stepsChange.map { ", \($0)" } ?? ""
         return "Steps day by day, \(Format.number(average)) a day on average\(change)."
     }
@@ -395,7 +419,7 @@ private struct ReportSleepCard: View {
                               goal: goal > 0 ? Double(goal) / 60 : nil,
                               style: AnyShapeStyle(Palette.sleep.gradient), hours: true)
                     .accessibilityLabel(spoken)
-                WeekLegend(tint: Palette.sleep)
+                WeekLegend(tint: Palette.sleep, week: report.name)
                 VStack(spacing: 10) {
                     if let average = report.summary.averageSleep {
                         WeekLine(label: "Average night", value: Format.minutes(average))
@@ -416,7 +440,7 @@ private struct ReportSleepCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Text("No nights this week yet. Wear your band to bed and sync in the morning.")
+                Text(report.noNights)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -448,7 +472,7 @@ private struct ReportHeartCard: View {
             CardTitle(title: "Resting heart rate", systemName: "heart.fill", tint: Palette.heart)
             WeekHeartChart(points: points, weekdays: report.days.map { WeekWords.shortWeekday($0.date) })
                 .accessibilityLabel(spoken)
-            WeekLegend(tint: Palette.heart)
+            WeekLegend(tint: Palette.heart, week: report.name)
             if let average = report.summary.averageResting {
                 WeekLine(label: "Average", value: "\(average) bpm")
                     .padding(.top, 4)
@@ -469,7 +493,7 @@ private struct ReportHeartCard: View {
                                              current: false))
             }
             if let bpm = report.days[index].resting {
-                points.append(WeekHeartPoint(id: "this\(index)", weekday: name, series: "This week", bpm: bpm,
+                points.append(WeekHeartPoint(id: "this\(index)", weekday: name, series: report.name, bpm: bpm,
                                              current: true))
             }
         }
@@ -477,7 +501,7 @@ private struct ReportHeartCard: View {
     }
 
     private var note: String {
-        let first = "Each day's lowest 10-minute average, which is close to your resting heart rate."
+        let first = "Each night's lowest 10-minute average while you slept, which is close to your resting heart rate."
         guard let change = report.restingChange else { return first }
         return first + " " + WeekWords.sentence(change) + "."
     }
@@ -559,10 +583,10 @@ private struct WeekStreakRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: systemName, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(WeekWords.streak(streak.current, unit: unit))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
