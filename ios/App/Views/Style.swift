@@ -303,13 +303,13 @@ enum Format {
     /// "12,480".
     static func number(_ value: Int) -> String { value.formatted(.number) }
 
-    /// "5 minutes ago" within a week, "on 21 Nov" before that.
-    static func when(_ ms: Int64, now: Date = Date()) -> String {
-        let moment = date(ms)
+    /// "5 minutes ago" within a week, "on 21 Nov" before that, a day by the clock you lived by then (`clock`). A band's
+    /// clock can be a little ahead of the iPhone's: what it measured this moment is "now", never "in 20 seconds".
+    static func when(_ moment: Date, clock: Date, now: Date = Date()) -> String {
         if now.timeIntervalSince(moment) < 7 * 86_400 {
-            return moment.formatted(.relative(presentation: .named))
+            return Swift.min(moment, Date()).formatted(.relative(presentation: .named))
         }
-        return "on " + moment.formatted(.dateTime.day().month(.abbreviated))
+        return "on " + clock.formatted(.dateTime.day().month(.abbreviated))
     }
 
     static func time(_ ms: Int64) -> String {

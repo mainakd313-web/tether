@@ -1,6 +1,7 @@
 // Colours and words the Today cards and the health screens share: sleep stage colours, the colour of a
 // reading's level, bar gradients and the plain sentences that go with readings (ios/DESIGN.md, "Health
 // words").
+import Fit3Kit
 import SwiftUI
 
 extension SleepStage {
@@ -56,9 +57,11 @@ enum HealthWords {
         now.timeIntervalSince(date) > 2 * 86_400
     }
 
-    /// "Measured 5 minutes ago", "Measured on 21 Nov".
-    static func measured(_ date: Date, now: Date = Date()) -> String {
-        "Measured " + Format.when(Int64((date.timeIntervalSince1970 * 1000).rounded(.down)), now: now)
+    /// "Measured 5 minutes ago"; an old reading also says what to do: "Measured on 21 Nov. Measure on your band for a
+    /// new reading."
+    static func measured(_ latest: VitalLatest, now: Date = Date()) -> String {
+        let text = "Measured " + Format.when(latest.at, clock: latest.clock, now: now)
+        return isStale(latest.at, now: now) ? text + ". Measure on your band for a new reading." : text
     }
 
     /// "11:42 PM – 7:10 AM".
@@ -75,9 +78,10 @@ enum HealthWords {
         }
     }
 
-    /// "Last night", or the day the night ended: "Thu 11 Dec".
+    /// "Last night", or the day an older night ended: "Thu 11 Dec". A nap on a day without a night: "Nap today".
     static func nightTitle(_ night: SleepNightDetail, today: String) -> String {
-        night.day == today ? "Last night" : night.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        HealthRules.sleepTitle(day: night.day, isNight: night.isNight, today: today,
+                               date: night.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
     }
 
     /// "Nap 4:40 PM – 6:10 PM, 1 h 30 min".
@@ -85,11 +89,12 @@ enum HealthWords {
         "Nap \(span(nap.start, nap.end)), \(Format.minutes(nap.minutes))"
     }
 
-    /// "8 h 45 min asleep today, with your nap.", for a day with naps.
+    /// "8 h 45 min asleep today, with your nap.", for a day with more than its night. A day without a night:
+    /// "1 h 40 min asleep today, in 2 naps."
     static func allDay(_ night: SleepNightDetail, today: String) -> String {
-        let when = night.day == today ? "today" : "that day"
-        let naps = night.naps.count == 1 ? "your nap" : "your \(night.naps.count) naps"
-        return "\(Format.minutes(night.totalMinutes)) asleep \(when), with \(naps)."
+        let asleep = Format.minutes(night.totalMinutes) + " asleep " + (night.day == today ? "today" : "that day")
+        guard night.isNight else { return asleep + ", in \(night.naps.count + 1) naps." }
+        return asleep + ", with " + (night.naps.count == 1 ? "your nap." : "your \(night.naps.count) naps.")
     }
 
     /// "2 PM", for an hour of the day.

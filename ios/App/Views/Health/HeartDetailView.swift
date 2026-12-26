@@ -16,7 +16,7 @@ struct HeartDetailView: View {
             HeartHeader(latest: snapshot.heart)
         } content: {
             if let latest = snapshot.heart {
-                HeartRangeCard(bpm: latest.value)
+                HeartRangeCard(latest: latest)
                     .scrollReveal()
             }
             HealthDaySwitcher(title: Format.dayTitle(detail.start), canGoBack: daysBack < snapshot.maxDaysBack,
@@ -32,13 +32,15 @@ struct HeartDetailView: View {
                 HeartDayCard(detail: detail)
                     .scrollReveal()
                 HealthStatsCard(title: "This day", items: heartStats(detail),
-                                note: "Resting is your lowest 10-minute average of the day.")
+                                note: detail.resting == nil
+                                    ? "Resting heart rate needs a night with your band."
+                                    : "Resting is your lowest 10-minute average while you slept.")
                     .scrollReveal()
             }
             UsualRangeCard(rows: usualRows(snapshot, detail: detail), tint: Palette.heart,
                            waiting: "After a week of wearing your band, nights included, Tether learns your usual "
                                + "resting heart rate and shows where each day stands.",
-                           daysOfData: snapshot.normalDays)
+                           daysOfData: snapshot.usualDays(.restingHeart), unit: "nights")
                 .scrollReveal()
         }
     }
@@ -58,11 +60,10 @@ private struct HeartHeader: View {
     var body: some View {
         if let latest {
             let stale = HealthWords.isStale(latest.at)
-            let measured = HealthWords.measured(latest.at)
-            HealthHero(caption: "Latest", detail: stale ? measured + ". Measure on your band for a new reading." : measured) {
+            HealthHero(caption: "Latest", detail: HealthWords.measured(latest)) {
                 HStack(alignment: .center, spacing: 12) {
-                    LiveHeart(bpm: stale ? nil : latest.value, size: 34)
-                    HealthNumber(value: latest.value, unit: "bpm", tint: Palette.heart)
+                    LiveHeart(bpm: stale ? nil : latest.value, size: 34, tint: stale ? .secondary : Palette.heart)
+                    HealthNumber(value: latest.value, unit: "bpm", tint: stale ? .secondary : Palette.heart)
                 }
             }
         } else {
@@ -75,12 +76,13 @@ private struct HeartHeader: View {
 
 /// Where the latest reading sits against 60 to 100 bpm, the typical range at rest.
 private struct HeartRangeCard: View {
-    let bpm: Int
+    let latest: VitalLatest
 
     var body: some View {
-        let level = HeartLevel(bpm: bpm)
-        HealthRangeCard(title: "Typical range", value: bpm, scale: 40...160, typical: 60...100, tint: Palette.heart,
-                        unit: " bpm", level: level.word, levelTint: level.tint, advice: level.advice)
+        let level = HeartLevel(bpm: latest.value)
+        HealthRangeCard(title: "Typical range", value: latest.value, scale: 40...160, typical: 60...100,
+                        tint: Palette.heart, unit: " bpm", level: level.word, levelTint: level.tint,
+                        advice: level.advice, stale: HealthWords.isStale(latest.at))
     }
 }
 

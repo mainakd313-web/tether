@@ -50,7 +50,7 @@ struct StepsDayDetail: Equatable {
 struct StepsPeriod: Equatable {
     /// Oldest first, today last.
     let days: [ActivityDay]
-    /// Steps a day, over the days the band counted.
+    /// Steps a day, over the days the band counted. Today isn't over, so it counts only while there is no other day.
     let average: Int?
     let best: ActivityDay?
     let distance: Double
@@ -71,11 +71,13 @@ struct StepsPeriod: Equatable {
 
 /// Heart rate in one 10-minute stretch: its average, lowest and highest.
 struct HeartPoint: Identifiable, Equatable {
+    /// The moment it began, in Unix ms: on a day with a flight west the clock shows some times twice.
+    let id: Int64
+    /// When it began, by the clock you lived by then.
     let at: Date
     let average: Int
     let low: Int
     let high: Int
-    var id: Date { at }
 }
 
 /// One day on the Heart rate screen.
@@ -84,10 +86,12 @@ struct HeartDayDetail: Equatable {
     /// The day's first and last moment, for the chart.
     let start: Date
     let end: Date
+    /// In the order of the clock.
     let points: [HeartPoint]
     let lowest: Int?
     let highest: Int?
     let average: Int?
+    /// The lowest 10-minute average of the night that ended that day; nil without a night.
     let resting: Int?
 }
 
@@ -126,19 +130,24 @@ enum HeartLevel: Equatable {
 /// The newest reading of one kind.
 struct VitalLatest: Equatable {
     let value: Int
+    /// The moment it was measured, to tell how long ago that is.
     let at: Date
+    /// The same by the clock you lived by then, to tell the day.
+    let clock: Date
 }
 
 /// One reading, for a chart.
 struct VitalPoint: Identifiable, Equatable {
+    /// The moment it was measured, in Unix ms.
+    let id: Int64
     let value: Int
+    /// The same by the clock you lived by then.
     let at: Date
-    var id: Date { at }
 }
 
 /// The readings of the last few days.
 struct VitalSeries: Equatable {
-    /// Oldest first.
+    /// In the order of the clock.
     let points: [VitalPoint]
     /// What the chart spans.
     let start: Date
@@ -244,48 +253,60 @@ struct SleepSegment: Identifiable, Equatable {
 
 /// A time the band saw you wake up in the night.
 struct SleepWake: Identifiable, Equatable {
+    /// The moment you woke up, in Unix ms.
+    let id: Int64
+    /// The same by the clock you lived by then.
     let at: Date
     let minutes: Int
-    var id: Date { at }
 }
 
 /// The time spent in one stage over a night.
 struct SleepStageShare: Identifiable, Equatable {
     let stage: SleepStage
     let minutes: Int
-    /// Share of the time in bed, 0 to 100.
-    let percent: Int
+    /// Share of the time asleep: whole percents that add up to 100. Nil for the time awake.
+    let percent: Int?
     var id: Int { stage.rawValue }
 }
 
 /// A nap, or any sleep apart from the day's night.
 struct SleepNap: Identifiable, Equatable {
+    /// The moment it began, in Unix ms.
+    let id: Int64
+    /// When it began and ended, by the clock you lived by then.
     let start: Date
     let end: Date
     let minutes: Int
-    var id: Date { start }
 }
 
-/// One day's sleep, ready to show: its night (the longest sleep), and its naps.
+/// One day's sleep, ready to show: its night, or its longest nap on a day without one, and its other sleeps.
 struct SleepNightDetail: Identifiable, Equatable {
     /// The local day the sleep ended on, "YYYY-MM-DD".
     let day: String
+    /// False on a day without a night: this is a nap then.
+    let isNight: Bool
+    /// When you fell asleep and woke up, by the clock you lived by then.
     let start: Date
     let end: Date
+    /// The moment the sleep ended, to tell how long ago that is.
+    let ended: Date
     /// Asleep in the night; the naps are apart.
     let asleepMinutes: Int
     let inBedMinutes: Int
+    /// Nil when nothing tells the time awake.
     let efficiency: Int?
     let score: Int?
-    /// Times the band saw you wake up.
-    let awakenings: Int
+    /// Times the band saw you wake up; nil when nothing tells.
+    let awakenings: Int?
+    /// What the efficiency means, and that the stages are an estimate or why there are none.
+    let note: String?
     /// Deep, light, REM and awake, in that order; empty without stages.
     let stages: [SleepStageShare]
     let segments: [SleepSegment]
     let wakes: [SleepWake]
     /// The stages are Tether's estimate from the band's minute-by-minute record, not the band's own.
     let estimated: Bool
-    /// Notes on the stages, written by Tether's rules (`SleepInsights`).
+    /// Notes on a night's stages, written by Tether's rules (`SleepInsights`); none for a nap.
     let notes: [String]
     /// The day's other sleeps, oldest first.
     let naps: [SleepNap]
@@ -326,7 +347,7 @@ struct TodaySnapshot: Equatable {
     var month = StepsPeriod.empty
     var heart: VitalLatest?
     var heartToday: HeartDayDetail?
-    /// Every night the store keeps, newest last.
+    /// Every day of sleep the store keeps, newest last: its night, or its nap on a day without one.
     var nights: [SleepNightDetail] = []
     /// The last 7 days of nights, for the chart.
     var sleepWeek: [SleepBar] = []
@@ -338,13 +359,16 @@ struct TodaySnapshot: Equatable {
     var stressMonth = VitalSeries.empty
     /// Your usual steps, sleep, deep sleep and resting heart rate over the last 4 weeks, for their screens.
     var normals: [HealthNormal] = []
-    /// Past days with steps or a night's sleep in those 4 weeks: a usual needs a week of them.
-    var normalDays = 0
+    /// How many past days or nights of those 4 weeks have each number: a usual needs a week of them.
+    var usualDays: [HealthNormal.Metric: Int] = [:]
     var lastSync: Date?
 
+    /// The newest sleep: last night's, an older one, or a nap on a day without a night.
     var lastNight: SleepNightDetail? { nights.last }
 
     func normal(_ metric: HealthNormal.Metric) -> HealthNormal? { normals.first { $0.metric == metric } }
+
+    func usualDays(_ metric: HealthNormal.Metric) -> Int { usualDays[metric] ?? 0 }
 
     var hasAnyData: Bool {
         month.days.contains { $0.hasData } || heart != nil || !nights.isEmpty || oxygen != nil || stress != nil
@@ -376,7 +400,8 @@ enum HealthReader {
         }
         let todaySteps = stepsDay(store, day: today, now: now)
         let sleeps = store.sleepNights()
-        let nights = sleeps.map { night($0, nights: sleeps) }
+        let realNights = sleeps.filter { $0.isNight }
+        let nights = sleeps.map { night($0, store: store, nights: realNights) }
         let weekKeys = Array(monthDays.suffix(7)).map { $0.day }
 
         var s = TodaySnapshot()
@@ -388,19 +413,21 @@ enum HealthReader {
         s.hours = todaySteps.hours
         s.week = period(Array(monthDays.suffix(7)))
         s.month = period(monthDays)
-        s.heart = store.heartRate.map { latest($0) }
+        s.heart = store.heartRate.map { latest($0, store: store) }
         s.heartToday = heartDay(store, day: today)
         s.nights = nights
         s.sleepWeek = sleepBars(nights, keys: weekKeys, store: store, now: now)
-        s.oxygen = store.spo2.map { latest($0) }
-        s.oxygenWeek = series(store.spo2Readings(now: now, days: 7), now: now, days: 7)
-        s.oxygenMonth = series(store.spo2Readings(now: now, days: historyDays), now: now, days: historyDays)
-        s.stress = store.stress.map { latest($0) }
-        s.stressWeek = series(store.stressReadings(now: now, days: 7), now: now, days: 7)
-        s.stressMonth = series(store.stressReadings(now: now, days: historyDays), now: now, days: historyDays)
+        s.oxygen = store.spo2.map { latest($0, store: store) }
+        s.oxygenWeek = series(store.spo2Readings(now: now, days: 7), store: store, now: now, days: 7)
+        s.oxygenMonth = series(store.spo2Readings(now: now, days: historyDays), store: store, now: now,
+                               days: historyDays)
+        s.stress = store.stress.map { latest($0, store: store) }
+        s.stressWeek = series(store.stressReadings(now: now, days: 7), store: store, now: now, days: 7)
+        s.stressMonth = series(store.stressReadings(now: now, days: historyDays), store: store, now: now,
+                               days: historyDays)
         let usual = HealthAdvisor.normals(store, now: now)
         s.normals = usual.normals
-        s.normalDays = usual.daysOfData
+        s.usualDays = usual.days
         s.lastSync = store.lastSync
         return s
     }
@@ -414,10 +441,9 @@ enum HealthReader {
                                    activeMinutes: summary.activeMinutes, floors: Int(summary.floors.rounded()),
                                    hasData: summary.hasData)
         var hours: [StepsHour] = []
-        if let counts = store.hourlySteps(day), let span = store.span(ofDay: day) {
-            let dayStart = moment(span.start)
+        if let counts = store.hourlySteps(day), let span = clockDay(store, day) {
             for (hour, steps) in counts.prefix(24).enumerated() {
-                hours.append(StepsHour(hour: hour, start: hourStart(hour, of: dayStart, cal), steps: steps))
+                hours.append(StepsHour(hour: hour, start: hourStart(hour, of: span.start, cal), steps: steps))
             }
         }
         let peak = hours.filter { $0.steps > 0 }.max { $0.steps < $1.steps }
@@ -428,79 +454,51 @@ enum HealthReader {
 
     /// One day's heart rate in 10-minute stretches.
     static func heartDay(_ store: HealthStore, day: String) -> HeartDayDetail {
-        let span = store.span(ofDay: day)
         let noon = store.date(ofDay: day) ?? Date()
-        let start = span.map { moment($0.start) } ?? noon
-        let end = span.map { moment($0.end) } ?? noon
+        let span = clockDay(store, day)
         let heart = store.heartDay(day)
         let points = heart.buckets.map { reading in
-            HeartPoint(at: moment(reading.at), average: reading.value,
+            HeartPoint(id: reading.at, at: store.clockDate(ms: reading.at), average: reading.value,
                        low: Swift.min(reading.min ?? reading.value, reading.value),
                        high: Swift.max(reading.max ?? reading.value, reading.value))
-        }
-        return HeartDayDetail(day: day, start: start, end: end, points: points, lowest: heart.lowest,
-                              highest: heart.highest, average: heart.average, resting: heart.resting)
+        }.sorted { $0.at < $1.at }
+        return HeartDayDetail(day: day, start: span?.start ?? noon, end: span?.end ?? noon, points: points,
+                              lowest: heart.lowest, highest: heart.highest, average: heart.average,
+                              resting: heart.resting)
     }
 
-    /// One day's sleep, with notes that compare it with the nights before it in `nights`.
-    static func night(_ night: HealthStore.SleepNight, nights: [HealthStore.SleepNight] = []) -> SleepNightDetail {
-        let blocks = night.blocks.sorted { $0.start < $1.start }
+    /// One day's sleep, with notes that compare a night with the ones before it in `nights`.
+    static func night(_ night: HealthStore.SleepNight, store: HealthStore,
+                      nights: [HealthStore.SleepNight]) -> SleepNightDetail {
+        let bedtime = store.clockDate(ms: night.start)
+        // The stages run on from bedtime by its clock, so they stay in order when the clock changed in the night.
+        func since(_ ms: Int64) -> Date { bedtime.addingTimeInterval(TimeInterval(ms - night.start) / 1000) }
         var segments: [SleepSegment] = []
-        for (index, block) in blocks.enumerated() {
+        for (index, block) in night.blocks.enumerated() {
             guard block.end > block.start, let stage = SleepStage(kind: block.kind) else { continue }
-            segments.append(SleepSegment(id: index, stage: stage, start: moment(block.start),
-                                         end: moment(block.end), minutes: block.minutes))
+            segments.append(SleepSegment(id: index, stage: stage, start: since(block.start), end: since(block.end),
+                                         minutes: block.minutes))
         }
         var shares: [SleepStageShare] = []
-        if let stages = night.stages {
-            let total = stages.deep + stages.light + stages.rem + stages.awake
-            if total > 0 {
-                let parts: [(SleepStage, Int)] = [(.deep, stages.deep), (.light, stages.light),
-                                                  (.rem, stages.rem), (.awake, stages.awake)]
-                for (stage, minutes) in parts {
-                    let percent = Int((Double(minutes) * 100 / Double(total)).rounded())
-                    shares.append(SleepStageShare(stage: stage, minutes: minutes, percent: percent))
-                }
-            }
+        for share in HealthRules.stageShares(night) {
+            guard let stage = SleepStage(kind: share.kind) else { continue }
+            shares.append(SleepStageShare(stage: stage, minutes: share.minutes, percent: share.percent))
         }
-        let wakes = wakeTimes(blocks)
-        // With stages, count the wake-ups that are listed, so the number and the list agree.
-        let awakenings = blocks.isEmpty ? night.awakenings : wakes.count
-        let naps = night.naps.map { SleepNap(start: moment($0.start), end: moment($0.end), minutes: $0.minutes) }
-        return SleepNightDetail(day: night.day, start: moment(night.start), end: moment(night.end),
+        let wakes = night.wakes.map {
+            SleepWake(id: $0.start, at: store.clockDate(ms: $0.start), minutes: $0.minutes)
+        }
+        let naps = night.naps.map {
+            SleepNap(id: $0.start, start: store.clockDate(ms: $0.start), end: store.clockDate(ms: $0.end),
+                     minutes: $0.minutes)
+        }
+        return SleepNightDetail(day: night.day, isNight: night.isNight, start: bedtime,
+                                end: store.clockDate(ms: night.end), ended: moment(night.end),
                                 asleepMinutes: night.minutes, inBedMinutes: night.inBedMinutes,
-                                efficiency: night.efficiency, score: night.score, awakenings: awakenings,
+                                efficiency: night.efficiency, score: night.score,
+                                awakenings: HealthRules.awakenings(night), note: HealthRules.sleepNote(night),
                                 stages: shares, segments: segments, wakes: wakes, estimated: night.estimated,
-                                notes: SleepInsights.notes(for: night, nights: nights), naps: naps)
-    }
-
-    /// The times the band saw you wake up: awake stretches with sleep before and after them, and gaps
-    /// between the parts of a night. Stretches that touch count as one. `blocks` are in time order.
-    static func wakeTimes(_ blocks: [HealthStore.StageBlock]) -> [SleepWake] {
-        guard let first = blocks.first else { return [] }
-        var spans: [(start: Int64, end: Int64)] = []
-        var reach = first.end
-        for (index, block) in blocks.enumerated() {
-            if index > 0 {
-                if block.start - reach >= 60_000 { spans.append((start: reach, end: block.start)) }
-                reach = Swift.max(reach, block.end)
-            }
-            if block.kind == HealthCodec.SleepStageKind.awake, index > 0, index < blocks.count - 1 {
-                spans.append((start: block.start, end: block.end))
-            }
-        }
-        spans.sort { $0.start < $1.start }
-        var merged: [(start: Int64, end: Int64)] = []
-        for span in spans {
-            if let last = merged.last, span.start <= last.end + 60_000 {
-                merged[merged.count - 1].end = Swift.max(last.end, span.end)
-            } else {
-                merged.append(span)
-            }
-        }
-        return merged.map { span in
-            SleepWake(at: moment(span.start), minutes: Swift.max(1, Int((Double(span.end - span.start) / 60_000).rounded())))
-        }
+                                notes: night.isNight ? SleepInsights.notes(for: night, nights: nights) : [],
+                                naps: naps)
     }
 
     /// The nights that ended on `keys`, as stacked bars by stage.
@@ -508,13 +506,12 @@ enum HealthReader {
         var bars: [SleepBar] = []
         for key in keys {
             let date = store.date(ofDay: key) ?? now
-            guard let night = nights.last(where: { $0.day == key }) else {
+            guard let night = nights.last(where: { $0.day == key && $0.isNight }) else {
                 bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: 0))
                 continue
             }
             if night.stages.isEmpty {
-                // Without stages, the bar is the day's whole sleep: the night and its naps.
-                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: night.totalMinutes))
+                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: night.asleepMinutes))
             } else {
                 for share in night.stages {
                     bars.append(SleepBar(day: key, date: date, label: share.stage.name, minutes: share.minutes))
@@ -525,10 +522,8 @@ enum HealthReader {
     }
 
     static func period(_ days: [ActivityDay]) -> StepsPeriod {
-        let counted = days.filter { $0.hasData }
-        let total = counted.reduce(0) { $0 + $1.steps }
-        let average: Int? = counted.isEmpty ? nil : Int((Double(total) / Double(counted.count)).rounded())
-        let best = counted.filter { $0.steps > 0 }.max { $0.steps < $1.steps }
+        let average = HealthRules.averageSteps(days.map { $0.hasData ? $0.steps : nil })
+        let best = days.filter { $0.hasData && $0.steps > 0 }.max { $0.steps < $1.steps }
         return StepsPeriod(days: days, average: average, best: best,
                            distance: days.reduce(0.0) { $0 + $1.distance },
                            calories: days.reduce(0.0) { $0 + $1.calories },
@@ -536,16 +531,20 @@ enum HealthReader {
                            floors: days.reduce(0) { $0 + $1.floors })
     }
 
-    static func series(_ readings: [HealthStore.Reading], now: Date, days: Int) -> VitalSeries {
-        let points = readings.map { VitalPoint(value: $0.value, at: moment($0.at)) }
+    static func series(_ readings: [HealthStore.Reading], store: HealthStore, now: Date, days: Int) -> VitalSeries {
+        let points = readings.map { VitalPoint(id: $0.at, value: $0.value, at: store.clockDate(ms: $0.at)) }
+            .sorted { $0.at < $1.at }
         let values = points.map { $0.value }
         let average: Int? = values.isEmpty ? nil : Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
-        return VitalSeries(points: points, start: now.addingTimeInterval(-Double(days) * 86_400), end: now,
-                           lowest: values.min(), highest: values.max(), average: average)
+        // After a flight the clock of a reading can lie a few hours outside these days: the chart makes room for it.
+        let start = now.addingTimeInterval(-Double(days) * 86_400)
+        return VitalSeries(points: points, start: Swift.min(start, points.first?.at ?? start),
+                           end: Swift.max(now, points.last?.at ?? now), lowest: values.min(), highest: values.max(),
+                           average: average)
     }
 
-    static func latest(_ reading: HealthStore.Reading) -> VitalLatest {
-        VitalLatest(value: reading.value, at: moment(reading.at))
+    static func latest(_ reading: HealthStore.Reading, store: HealthStore) -> VitalLatest {
+        VitalLatest(value: reading.value, at: moment(reading.at), clock: store.clockDate(ms: reading.at))
     }
 
     /// The same calendar the store uses for its days.
@@ -557,6 +556,15 @@ enum HealthReader {
 
     static func moment(_ ms: Int64) -> Date {
         Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+    }
+
+    /// The midnights a day lies between, on the clock the iPhone shows today: the charts of a day place its hours by
+    /// the clock you lived by, also when you have flown to another time zone since.
+    static func clockDay(_ store: HealthStore, _ day: String) -> (start: Date, end: Date)? {
+        guard let noon = store.date(ofDay: day) else { return nil }
+        let cal = calendar(store), start = cal.startOfDay(for: noon)
+        guard let next = cal.date(byAdding: .day, value: 1, to: noon) else { return nil }
+        return (start, cal.startOfDay(for: next))
     }
 
     /// When an hour of the day starts, keeping to the clock on days the clocks change.
