@@ -141,7 +141,8 @@ public enum AppleHealthPlan {
 
     // MARK: Sleep
 
-    /// Sleeps that ended longer ago than this are left as they are: two days before the store drops them.
+    /// Sleeps that ended longer ago than this are left as they are: two days before the store drops them. For one an
+    /// earlier build may have written, that counts from this build's first copy.
     static let sleepWindow = 28 * HealthStore.day
     /// What was written of a sleep is remembered for this long after its end.
     static let sleepMemory = 40 * HealthStore.day
@@ -239,7 +240,11 @@ public enum AppleHealthPlan {
                                  now: Int64) -> SleepCopy {
         var copy = SleepCopy(written: written.filter { (writtenEnd($0.value) ?? 0) >= now - sleepMemory })
         let current = Set(sleeps.flatMap { $0.stretches.map(\.key) })
-        for sleep in sleeps where sleep.end <= now && sleep.end >= now - sleepWindow {
+        for sleep in sleeps where sleep.end <= now {
+            let isNew = sleep.start <= namedSince && sleep.stretches.allSatisfy { copy.written[$0.key] == nil }
+            // When the first copy breaks off, a sleep may be there under both names, and the next copy may come hours
+            // later. What the first one reached stays within reach.
+            guard sleep.end >= (isNew ? min(namedSince, now) : now) - sleepWindow else { continue }
             let changed = sleep.stretches.filter { copy.written[$0.key] != $0.entry }
             let outdated = copy.written.compactMap { key, entry -> String? in
                 guard !current.contains(key), let start = Int64(key), let end = writtenEnd(entry),
@@ -247,7 +252,6 @@ public enum AppleHealthPlan {
                 return key
             }
             guard !changed.isEmpty || !outdated.isEmpty else { continue }
-            let isNew = sleep.start <= namedSince && sleep.stretches.allSatisfy { copy.written[$0.key] == nil }
             guard canRemove || (outdated.isEmpty && !isNew) else {
                 copy.waiting += 1
                 continue
@@ -289,6 +293,13 @@ public enum AppleHealthPlan {
     /// would refuse it.
     public static func workouts(in store: HealthStore, now: Int64) -> [Workout] {
         store.workouts.filter { $0.end > $0.start && $0.end >= now - window && $0.end <= now }
+    }
+
+    /// True when Apple Health may already hold a workout that is about to go in: it was over when the last copy began
+    /// (Unix ms), or this install knows of none, so an earlier one or an earlier build may have written it. While the
+    /// iPhone is locked it waits, because what may be there can't be taken out.
+    public static func mayBeThere(_ workout: Workout, lastCopy: Int64?) -> Bool {
+        lastCopy.map { workout.end <= $0 } ?? true
     }
 
     /// The pause that makes a workout count for the time moving, Unix ms, or nil without one. The band says how long
