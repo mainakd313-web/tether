@@ -180,8 +180,11 @@ private func callChecks() {
     do { // linked all the time
         let rig = SessionRig()
         rig.link()
-        check(rig.session.callRinging(name: "Incoming call") && rig.session.ringing && rig.started == 1,
-              "a call rings a linked band at once")
+        check(rig.session.callRinging(name: "Incoming call"), "a linked band is ready to ring for a call")
+        rig.clock.advance(0.4)
+        check(rig.calls == [] && !rig.session.ringing, "it waits for half a second")
+        rig.clock.advance(0.1)
+        check(rig.calls == [ring] && rig.session.ringing && rig.started == 1, "then it rings")
         rig.clock.advance(20)
         let end = rig.clock.now
         rangOut(rig)
@@ -272,6 +275,7 @@ private func callChecks() {
         let silenced = told {
             $0.link()
             rings($0)
+            $0.clock.advance(1)
             $0.say(SapService.call, [1])
             $0.clock.advance(2)
             $0.drop()
@@ -342,6 +346,78 @@ private func callChecks() {
         check(later.session.ringing, "one that began 40 s before the band was ready rings for the rest of the minute")
         later.clock.advance(3)
         check(!later.session.ringing && later.calls == [ring, idle], "and no longer (\(later.calls))")
+    }
+
+    do { // iOS hands over the ringing and the end in one go, when Tether wakes after the call
+        func late(_ events: (SessionRig) -> Void) -> SessionRig {
+            let rig = SessionRig()
+            rig.link()
+            events(rig)
+            rig.clock.advance(5)
+            return rig
+        }
+        func overBefore(_ rig: SessionRig) {
+            rings(rig)
+            rig.session.callEnded(missed: true, name: "Missed call", lateName: "Missed call earlier")
+        }
+        let unanswered = late { overBefore($0) }
+        check(unanswered.calls == [idle, missed] && unanswered.started == 0,
+              "the band doesn't buzz for a call that was over before Tether woke (\(unanswered.calls))")
+        check(unanswered.callMessages.first == [0x08, 1]
+              && unanswered.callMessages.last == CallCodec.missedCallPacket(name: "Missed call earlier", number: "",
+                                                                            when: unanswered.clock.now.addingTimeInterval(-5)),
+              "its card says that it was earlier")
+        let answered = late { rings($0); $0.session.callAnswered(); $0.session.callEnded(missed: false) }
+        check(answered.started == 0 && !answered.calls.contains(talk) && !answered.calls.contains(missed),
+              "nor for one that was answered (\(answered.calls))")
+        let connecting = told { rig in
+            rig.connect()
+            rig.clock.advance(0.5)
+            rings(rig)
+            rig.clock.advance(4)
+        }
+        check(connecting == [ring], "a band that gets ready within that half second rings once (\(connecting))")
+
+        let found = SessionRig()
+        found.link()
+        found.session.ring(name: "Find my band", timeout: 25)
+        found.clock.advance(3)
+        overBefore(found)
+        found.clock.advance(5)
+        check(found.session.ringing && found.calls == [ring], "a call that is over doesn't stop the band ringing to be found")
+        found.session.stopRinging()
+        found.clock.advance(3)
+        check(found.calls == [ring, idle, missed], "its card comes after that (\(found.calls))")
+    }
+
+    do { // calls close to each other
+        let rig = SessionRig()
+        rig.link()
+        rings(rig)
+        rig.clock.advance(20)
+        let first = rig.clock.now
+        rangOut(rig)
+        rig.clock.advance(1)
+        rings(rig)
+        rig.clock.advance(10)
+        check(rig.calls == [ring, idle, ring], "the card of a missed call doesn't come while the band rings again (\(rig.calls))")
+        rig.session.callAnswered()
+        rig.clock.advance(1200)
+        check(rig.calls == [ring, idle, ring, talk], "nor during the call (\(rig.calls))")
+        rig.session.callEnded(missed: false)
+        rig.clock.advance(3)
+        check(rig.calls == [ring, idle, ring, talk, idle, missed] && rig.callMessages.last == card(first),
+              "it comes after it, however long that was, with its own time (\(rig.calls))")
+        let declined = told {
+            $0.link()
+            rings($0)
+            $0.clock.advance(20)
+            rangOut($0)
+            rings($0)
+            $0.clock.advance(5)
+            $0.say(SapService.call, [1])
+        }
+        check(declined == [ring, idle, ring, idle, missed], "or once the band was told to be quiet (\(declined))")
     }
 
     do { // the phone's clock is set back

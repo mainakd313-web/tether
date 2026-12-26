@@ -2,7 +2,7 @@
 // comes without a text or without a sender.
 import Foundation
 
-/// Messages waiting for the band. In memory only: at most 20, each kept 10 minutes, oldest dropped first.
+/// Messages waiting for the band. In memory only: at most `capacity`, each kept 10 minutes, oldest dropped first.
 /// BandManager sends them in order as soon as the band is ready again, before a sync starts.
 public struct Outbox {
     public struct Item: Equatable {
@@ -29,15 +29,17 @@ public struct Outbox {
         /// title is then what there is to read, under the app's name.
         public init(message: String, from sender: String, app: ForwardedApp, at: Date) {
             let chat = app.category == "msg"
-            let title = sender.isEmpty || (message.isEmpty && !chat) ? app.displayName : sender
-            var text = message
+            // Where a picture was, there may be a character that stands for it and that the band can't draw.
+            var text = message.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = sender.isEmpty || (text.isEmpty && !chat) ? app.displayName : sender
             if text.isEmpty { text = chat ? "Sent an attachment" : sender }
             if text.isEmpty { text = "New notification" }
             self.init(title: title, text: text, app: app, at: at, fromShortcut: true)
         }
     }
 
-    public static let capacity = 20
+    /// More than a busy group writes in those 10 minutes. The band shows that many in about 8 seconds.
+    public static let capacity = 50
     public static let lifetime: TimeInterval = 10 * 60
 
     /// Oldest first.
@@ -47,7 +49,7 @@ public struct Outbox {
 
     public var count: Int { items.count }
 
-    /// Adds a message in time order. Returns the dropped ones: expired, then the oldest while more than 20 wait.
+    /// Adds a message in time order. Returns the dropped ones: expired, then the oldest while too many wait.
     @discardableResult
     public mutating func add(_ item: Item, now: Date) -> [Item] {
         var dropped = expire(now: now)
@@ -77,5 +79,37 @@ public struct Outbox {
 
     public mutating func removeAll() {
         items.removeAll()
+    }
+}
+
+/// Tells a message that comes twice from two that say the same. A text comes twice when both shortcuts bring it, and any
+/// message when its shortcut ran twice. Three pictures in a row, or "ok" once more, are new messages.
+public struct RecentMessages {
+    /// Through the other shortcut the same message comes a little later.
+    public static let window: TimeInterval = 30
+    /// The same words again through the same shortcut are a new message, unless they come as quickly as this.
+    public static let repeatWindow: TimeInterval = 3
+
+    /// What the messages said is only kept as a number.
+    private var seen: [(words: Int, app: ForwardedApp, at: Date)] = []
+
+    public init() {}
+
+    /// Whether this one is on the band already. Remembers it when it isn't.
+    public mutating func isDuplicate(_ item: Outbox.Item, now: Date) -> Bool {
+        var hasher = Hasher()
+        hasher.combine(item.title)
+        hasher.combine(item.text)
+        let words = hasher.finalize()
+        seen.removeAll { Elapsed.seconds(since: $0.at, now: now) > Self.window }
+        for other in seen where other.words == words {
+            if other.app == item.app {
+                if Elapsed.seconds(since: other.at, now: now) < Self.repeatWindow { return true }
+            } else if other.app == .messages || item.app == .messages {
+                return true
+            }
+        }
+        seen.append((words: words, app: item.app, at: now))
+        return false
     }
 }

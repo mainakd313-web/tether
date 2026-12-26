@@ -114,7 +114,7 @@ final class BandManager: NSObject, ObservableObject {
     private var syncWaiters: [UUID: (HealthSync.Outcome) -> Void] = [:]
     private var outbox = Outbox()
     private var outboxTimer: DispatchWorkItem?
-    private var recentMessages: [(key: Int, at: Date)] = []
+    private var recentMessages = RecentMessages()
     private var sendTimeOverride: Date?
     private var messagesInFlight = 0
     private var holds: [Hold: UIBackgroundTaskIdentifier] = [:]
@@ -145,7 +145,6 @@ final class BandManager: NSObject, ObservableObject {
     private static let testWindow: TimeInterval = 60
     /// A test notification that comes back later than that still passes, up to this long after.
     private static let lateTestWindow: TimeInterval = 10 * 60
-    private static let duplicateWindow: TimeInterval = 30
     /// The longest a message waits for the band to be ready before it goes to the Outbox.
     private static let readyWait: TimeInterval = 10
     /// Shortcuts gives its action 15 seconds in all.
@@ -944,8 +943,8 @@ final class BandManager: NSObject, ObservableObject {
             return
         }
         let item = Outbox.Item(message: text, from: from, app: app, at: Date())
-        if isDuplicate(item) {
-            log("message: the same one came again within 30 s; shown once")
+        if recentMessages.isDuplicate(item, now: item.at) {
+            log("message: the same one came again; shown once")
             return
         }
         _ = await deliverMessage(item)
@@ -1086,20 +1085,6 @@ final class BandManager: NSObject, ObservableObject {
         outboxTimer = work
         let delay = max(1, Outbox.lifetime - Date().timeIntervalSince(oldest.at) + 1)
         DispatchQueue.main.asyncAfter(wallDeadline: .now() + delay, execute: work)
-    }
-
-    /// The same app, title and text within 30 s: a shortcut that ran twice for one message.
-    private func isDuplicate(_ item: Outbox.Item) -> Bool {
-        let now = Date()
-        var hasher = Hasher()
-        hasher.combine(item.app)
-        hasher.combine(item.title)
-        hasher.combine(item.text)
-        let key = hasher.finalize()
-        recentMessages.removeAll { Elapsed.seconds(since: $0.at, now: now) > Self.duplicateWindow }
-        if recentMessages.contains(where: { $0.key == key }) { return true }
-        recentMessages.append((key: key, at: now))
-        return false
     }
 
     private func record(_ state: DeliveryState, for item: Outbox.Item) {
@@ -1290,6 +1275,7 @@ final class BandManager: NSObject, ObservableObject {
 
     func callRinging() {
         log("call: ringing")
+        holdWhileRinging()   // the band rings half a second later
         // While the band isn't ready the session keeps the call and rings for it as soon as it is.
         if !session.callRinging(name: "Incoming call") { reachBand() }
     }
@@ -1297,16 +1283,16 @@ final class BandManager: NSObject, ObservableObject {
     func callAnswered() {
         log("call: answered")
         session.callAnswered()
+        endRingHoldSoon()
     }
 
     func callEnded(missed: Bool) {
         log("call: ended\(missed ? ", missed" : "")")
-        session.callEnded(missed: missed, name: "Missed call")
+        // iOS may tell a Tether that slept of the whole call at once, long after it: nobody knows when it was then.
+        session.callEnded(missed: missed, name: "Missed call", lateName: "Missed call earlier")
         // The missed call goes to the band 2 s later, also when the band had stopped ringing long before.
-        if missed {
-            holdWhileRinging()
-            endRingHoldSoon()
-        }
+        if missed { holdWhileRinging() }
+        endRingHoldSoon()
     }
 
     /// The band rings until it hears that it should stop, so Tether has to stay awake to tell it.

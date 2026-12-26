@@ -5,6 +5,7 @@ import Fit3Kit
 
 func runChecksBand() {
     checkOutbox()
+    checkRepeatedMessages()
     checkMessageWords()
     checkRelayStatus()
     checkRelayTest()
@@ -53,11 +54,32 @@ private func checkOutbox() {
           "a message waits its 10 minutes in full")
     box.removeAll()
     var dropped: [String] = []
-    for index in 0..<23 {
+    for index in 0..<53 {
         dropped += box.add(message("\(index)", at: noon.addingTimeInterval(Double(index))), now: noon).map(\.text)
     }
-    check(dropped == ["0", "1", "2"] && box.count == Outbox.capacity && box.items.last?.text == "22",
-          "at most 20 wait, and the oldest are given up first")
+    check(dropped == ["0", "1", "2"] && box.count == 50 && box.items.last?.text == "52",
+          "at most 50 wait, and the oldest are given up first")
+}
+
+/// What came twice shows once, and what was written twice shows twice.
+private func checkRepeatedMessages() {
+    /// Which of these messages show: the text, the app it came from, and when it came.
+    func shown(_ messages: [(String, ForwardedApp, Double)]) -> [Double] {
+        var recent = RecentMessages()
+        return messages.filter { text, app, second in
+            let at = noon.addingTimeInterval(second)
+            return !recent.isDuplicate(message(text, at: at, app: app), now: at)
+        }.map(\.2)
+    }
+    check(shown([("hi", .messages, 0), ("hi", .other, 0.4)]) == [0], "a text through both shortcuts shows once")
+    check(shown([("hi", .other, 0), ("hi", .messages, 8)]) == [0], "whichever comes first")
+    check(shown([("hi", .whatsapp, 0), ("hi", .whatsapp, 0.8)]) == [0], "and so does one whose shortcut ran twice")
+    check(shown([("", .whatsapp, 0), ("", .whatsapp, 5), ("", .whatsapp, 10)]) == [0, 5, 10], "three pictures show three times")
+    check(shown((0..<15).map { ("ok", .messages, Double($0) * 20) }).count == 15, "the same word every 20 s shows every time")
+    check(shown([("ok", .messages, 0), ("ok", .other, 0.4), ("ok", .messages, 12), ("ok", .other, 12.4)]) == [0, 12],
+          "a word written twice shows twice, also through both shortcuts")
+    check(shown([("ok", .whatsapp, 0), ("ok", .telegram, 1)]) == [0, 1], "the same word in two chat apps is two messages")
+    check(shown([("ok", .messages, 0), ("ok", .other, 31)]) == [0, 31], "half a minute later it's a new one in any case")
 }
 
 private func checkMessageWords() {
@@ -71,6 +93,9 @@ private func checkMessageWords() {
           "without a sender it shows the app's name")
     check(item("", "Anna", .messages) == ["Anna", "Sent an attachment"], "a picture in a chat is an attachment")
     check(item("", "", .messages) == ["Messages", "Sent an attachment"], "and so is one without a sender")
+    check(item("\u{FFFC}", "Anna", .messages) == ["Anna", "Sent an attachment"]
+          && item("\u{FFFC} Look at this", "Anna", .messages) == ["Anna", "Look at this"],
+          "the character that stands for a picture doesn't reach the band")
     check(item("", "Buy milk", .other) == ["iPhone", "Buy milk"],
           "a reminder that is only a title shows the title as its text")
     check(item("", "Anna", .gmail) == ["Gmail", "Anna"], "a mail without a text isn't an attachment")
