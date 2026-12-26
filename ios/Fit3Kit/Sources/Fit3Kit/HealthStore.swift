@@ -588,7 +588,8 @@ public final class HealthStore {
     // MARK: Backup
 
     /// The health data and the kept sleep detail as they are now, for a backup. What is dated more than a day ahead,
-    /// recorded while the iPhone's clock was wrong, stays out: restoring refuses a file with such a time in it.
+    /// recorded while the iPhone's clock was wrong, stays out: build 41 refuses a file with such a time in it, and
+    /// `TetherBackup.decode` reads one without it.
     public func backupHealth(now: Date) -> HealthBackup {
         let limit = Self.ms(now) + Self.day, lastDay = localTime.day(limit)
         func past(_ ms: Int64) -> Bool { ms <= limit }

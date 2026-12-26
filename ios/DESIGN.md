@@ -115,12 +115,17 @@ field, white light split into its spectrum behind the glass (see Glass below):
   7 kept. The day's file is written again once a night or a workout has come in, at most once an hour, because
   the band hands each over only once and the first of the day is made before the night. While there's nothing
   to back up, nothing is written. Before the first backup in a folder, and the first after the health data here
-  began from nothing, the newest daily one there is copied to "… <date and time> earlier.json"; if that fails,
-  nothing is written. Those files, and any other in the folder, are never replaced or removed. The Restore card
-  names the one that has data this iPhone lacks, until it's restored.
+  began from nothing, the newest daily one there is copied to "… <date and time> earlier.json", with any others
+  it takes to bring back every day, night and workout; if that fails, nothing is written. A daily one beyond the
+  newest 7 is opened before it goes: when it has something the new one lacks (the iPhone was put back to an
+  earlier state, or build 41 or an older one was installed again), what brings that back is copied the same way
+  first, and one that can't be read stays. Those files, and any other in the folder, are never replaced or
+  removed. The Restore card names the one with the most data this iPhone lacks, until it's restored.
 - Restoring checks the whole file first (size, kind, version, how many entries, every time, day, number and
-  text, and a profile that can be read) and makes the picture again from its pixels. With daily backups on, what
-  was on the iPhone is saved first, in a file of its own: "… <date and time> before restoring.json". Restoring
+  text, and a profile that can be read) and makes the picture again from its pixels. The limits let through
+  whatever the health data takes from the band. What is dated more than a day after the backup was made is left
+  out: builds 34 to 41 wrote that while a clock was ahead. With daily backups on, what was on the iPhone is saved
+  first, in a file of its own: "… <date and time> before restoring.json". Restoring
   adds to what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
   The profile, goals and picture are replaced. The question before it counts only what the iPhone still keeps
   (400 days), and says so when the nights are too old for anything but the weekly reports.
