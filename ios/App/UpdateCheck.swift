@@ -1,6 +1,7 @@
 // Tells the owner when a newer Tether build is on GitHub, so they know to install it again with siboot.
 // One small request to GitHub's public releases API, at most every 30 minutes, when the app comes to the
-// front. Nothing about the owner, the phone or the band is sent.
+// front. Nothing about the owner, the phone or the band is sent. It also knows until when this install opens.
+import Fit3Kit
 import Foundation
 
 @MainActor
@@ -26,9 +27,9 @@ final class UpdateCheck: ObservableObject {
         Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
     }
 
-    /// When this install stops opening: the end of the provisioning profile siboot signed it with, 7 days
-    /// after the install for a free Apple Account. nil when the app carries none, as in the simulator.
-    static let signedUntil: Date? = {
+    /// The end of the provisioning profile siboot signed this install with, 7 days after the install for a free
+    /// Apple Account. nil when the app carries none, as in the simulator.
+    static let profileEnd: Date? = {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let data = try? Data(contentsOf: url),
               let start = data.range(of: Data("<?xml".utf8)),
@@ -39,10 +40,33 @@ final class UpdateCheck: ObservableObject {
         return profile["ExpirationDate"] as? Date
     }()
 
-    /// This install ends within 2 days, or has ended: time to renew it.
-    static func endsSoon(now: Date = Date()) -> Bool {
-        signedUntil.map { $0.timeIntervalSince(now) < 2 * 24 * 3600 } ?? false
+    /// Until when this install opens, as far as Tether knows: the end of its profile, or the later one the helper told
+    /// after siboot's Refresh, which leaves the profile inside the app as it was.
+    static var end: InstallEnd? {
+        InstallEnd(inside: profileEnd, told: UserDefaults.standard.object(forKey: toldKey) as? Date)
     }
+    static var signedUntil: Date? { end?.until }
+    static func endState(now: Date = Date()) -> InstallEnd.State? { end?.state(now: now, startedAt: startedAt) }
+    /// Time to renew it: it ends within 2 days, or ended while Tether was running.
+    static func endsSoon(now: Date = Date()) -> Bool { [.soon, .over].contains(endState(now: now)) }
+    private static let toldKey = "update.toldEnd"
+
+    /// Takes the end the helper tells. True when it is later than the one Tether knew.
+    func tell(_ text: String?, now: Date = Date()) -> Bool {
+        guard let told = InstallEnd.told(text, now: now), let known = Self.signedUntil,
+              told.timeIntervalSince(known) > 60 else { return false }
+        objectWillChange.send()
+        UserDefaults.standard.set(told, forKey: Self.toldKey)
+        return true
+    }
+
+    /// When iOS started Tether, which it does only while the install's profile is good.
+    static let startedAt: Date = {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0, info.kp_proc.p_un.__p_starttime.tv_sec > 0 else { return Date() }
+        return Date(timeIntervalSince1970: TimeInterval(info.kp_proc.p_un.__p_starttime.tv_sec))
+    }()
 
     private static let releaseAPI = URL(string: "https://api.github.com/repos/mainakd313-web/tether/releases/latest")!
     private static let checkedKey = "update.checkedAt"

@@ -52,7 +52,9 @@ TETHER = "app.tether.fit3"
 # The newest build, and the copy of it on the host of Tether's web page, for networks that block GitHub's downloads.
 LINKS = ("https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa",
          "https://mainakd313-web.github.io/tether/Tether.ipa")
-OPEN = "tether-fit3://siboot?done=1"
+# Opens Tether when all is well, with the moment until which it opens now (Unix seconds; 1 when that is not known): the
+# Refresh of siboot leaves the app as it is, so Tether cannot see its new end by itself.
+OPEN = "tether-fit3://siboot?done=%d"
 # Where siboot is published (its update.py, bases): jsDelivr where raw.githubusercontent.com is blocked.
 SIBOOT_FROM = os.environ.get("SIBOOT_BASE") or " ".join(
     ["https://raw.githubusercontent.com/FrizzleM/siboot/main"] +
@@ -672,8 +674,9 @@ def steps():
         renew(e)
         short = str(e)
     have = mine(state())
-    until = have[0].get("expires") if have else 0
-    until = " It opens until %s." % when(until) if isinstance(until, int) and until > time.time() else ""
+    end = have[0].get("expires") if have else 0
+    known = isinstance(end, int) and end > time.time()
+    until = " It opens until %s." % when(end) if known else ""
     if short:
         result.update(good=True, title="Tether is renewed", lines=[
             "The Tether on this iPhone goes on for 7 more days.%s" % until,
@@ -689,7 +692,7 @@ def steps():
             "Tap your Apple Account there, then Trust.",
             "Open Tether from the Home Screen."], steps_title="One more step")
     else:
-        result.update(open=True)
+        result.update(open=OPEN % (end if known else 1))
         result["lines"].append("Tether opens by itself now. If not, open it from the Home Screen.")
 
 
@@ -753,15 +756,15 @@ def finish():
          result.get("detail") or "", result["good"])
     if result.get("open"):
         time.sleep(1)
-        if not open_tether():
+        if not open_tether(result["open"]):
             say("Open Tether from the Home Screen.")
 
 
-def open_tether():
+def open_tether(address):
     """Brings Tether to the front with the openurl command of a-Shell; whether it came. iOS may take a moment to know
     the app it has just installed."""
     for _ in range(2):
-        if run("openurl", OPEN) is None:
+        if run("openurl", address) is None:
             return False
         for _ in range(20):
             before = time.time()

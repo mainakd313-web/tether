@@ -260,7 +260,10 @@ def wrong(scenario, r):
         bad.append("last page: %s" % (titles[-1] if titles else None))
     if r["pages"] and words not in r["pages"][-1]:
         bad.append("not on the last page: %s" % words)
-    if (r["opened"][:1] == ["tether-fit3://siboot?done=1"]) != opens or len(r["opened"]) > 1:
+    # It tells Tether until when it opens now: siboot installed or refreshed it a moment ago, for 7 days.
+    told = [re.fullmatch(r"tether-fit3://siboot\?done=(\d+)", o) for o in r["opened"]]
+    if len(told) != (1 if opens else 0) or not all(
+            m and 0 <= time.time() + 7 * 86400 - int(m.group(1)) < 300 for m in told):
         bad.append("opened: %s" % r["opened"])
     if not r["kept"]:
         bad.append("the helper was not kept")

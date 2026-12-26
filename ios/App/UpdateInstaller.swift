@@ -3,8 +3,8 @@
 // runs by itself: an ashellmini: link runs the command it carries, as if it were typed (a-Shell's SceneDelegate,
 // openURLContexts). The line runs Tether's helper (tools/siboot/tether.sh), the same one as the button on Tether's
 // web page. It comes from that page, so a fix to it reaches this build too. It brings siboot up to date, has it fetch
-// Tether, turn on HealthKit for it and install it, then opens tether-fit3://siboot?done=1. When it stops, its page in
-// a-Shell mini says why and what to do.
+// Tether, turn on HealthKit for it and install it, then opens tether-fit3://siboot?done=<until when Tether opens now>.
+// When it stops, its page in a-Shell mini says why and what to do.
 //
 // a-Shell runs one command at a time, and iOS stops it while another app is in front. So the line carries the moment
 // of the tap: a second tap waits behind the first run and is skipped once that run went well, and one that waited too
@@ -112,19 +112,30 @@ final class UpdateInstaller: ObservableObject {
         }
     }
 
-    /// tether-fit3://siboot?done=1, opened by the helper once siboot installed Tether again. Any app can open such an
-    /// address, so nothing is said unless Tether was waiting for an install or this one is new.
+    /// tether-fit3://siboot?done=1767340000, opened by the helper once siboot installed Tether again or, when that
+    /// failed, refreshed it: until when Tether opens now, 1 when the helper can't tell. Any app can open such an
+    /// address, so nothing is said unless Tether was waiting for an install, this one is new, or it opens for longer.
     func opened(_ url: URL) {
         guard url.scheme?.lowercased() == "tether-fit3", url.host?.lowercased() == "siboot" else { return }
         let waiting = handoff != nil
         endHandoff()
-        if compareInstall() || waiting { say() }
+        let new = compareInstall()
+        let done = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "done" }?.value
+        let longer = UpdateCheck.shared.tell(done)
+        if longer, let until = UpdateCheck.signedUntil {
+            // Refreshed, not installed: the same Tether goes on, perhaps one that has said its news already.
+            said = false
+            updatedTo = nil
+            Logbook.shared.add("install: renewed without a new install, opens until \(Self.logDay(until))")
+            Reminders.refreshInstall()
+        }
+        if new || waiting || longer { say() }
     }
 
     /// Whether this install is another one than Tether last opened as: a later end, or another build.
     private func compareInstall() -> Bool {
         if let isNew { return isNew }
-        guard let until = UpdateCheck.signedUntil else { return false }
+        guard let until = UpdateCheck.profileEnd else { return false }
         let known = defaults.double(forKey: Self.untilKey), had = defaults.integer(forKey: Self.buildKey)
         let build = UpdateCheck.installedBuild
         let new = until.timeIntervalSince1970 > known + 60 || build != had
