@@ -52,8 +52,8 @@ final class MusicService: ObservableObject {
     /// What the band's buttons did last, for the Band tab: "Paused", "Next track", "Volume up".
     @Published private(set) var lastAction: String?
     @Published private(set) var lastActionAt: Date?
-    /// Why the last button press did nothing; nil when it worked.
-    @Published private(set) var problem: String?
+    /// Why the last button press did nothing; nil when it worked, and once it isn't true any more.
+    @Published private(set) var failure: MusicFailure?
 
     var allowed: Bool { access == .authorized }
     /// The band's buttons reach every app, not only Music.
@@ -74,6 +74,8 @@ final class MusicService: ObservableObject {
     private var screenOpen = false
     private var watchUntil = Date.distantPast
     private var watching = false
+    /// Button presses so far, so a press can tell that another came after it.
+    private var presses = 0
 
     // MARK: Hooks
 
@@ -146,8 +148,11 @@ final class MusicService: ObservableObject {
     }
 
     /// Tells the band what changed since it was last told: the player, the track, playing or paused, the
-    /// volume. Does nothing while the band isn't connected.
+    /// volume. While the band isn't connected, it only looks whether the last failure is over.
     func syncIfChanged() {
+        if let failure, failure.isOver(playing: nowPlaying().playback == .playing, hasAccess: allowed) {
+            self.failure = nil
+        }
         guard BandManager.shared.isReady else { return }
         startObserving()
         let now = nowPlaying()
@@ -236,27 +241,30 @@ final class MusicService: ObservableObject {
         }
         let wasPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
         guard MediaRemote.send(command) else {
-            fail("iOS didn't take the band's button. Try it again with Tether open.")
+            fail(.notTaken)
             return
         }
-        // The player takes a moment to change, then the band hears what happened.
+        presses += 1
+        let mine = presses
+        // The player takes a moment to change, longer when its app has to start first. Then the band hears what
+        // happened.
         Task { @MainActor in
             var playing = wasPlaying
-            for wait in [400, 900] {
+            for wait in [400, 900, 1500, 2000] {
                 try? await Task.sleep(for: .milliseconds(wait))
                 playing = AVAudioSession.sharedInstance().isOtherAudioPlaying
                 syncIfChanged()
-                if action != .playPause || playing != wasPlaying { break }
+                if action.isDone(playing: playing, wasPlaying: wasPlaying) { break }
+                guard mine == presses else { return }      // another press came: that one tells how it ended
             }
-            switch action {
-            case .playPause where playing == wasPlaying:
-                fail("Nothing started or stopped. Play something on your iPhone once; then the band can pause and resume it.")
-            case .playPause, .stop:
-                done(playing ? "Playing" : "Paused")
-            case .next:
-                done("Next track")
-            case .previous:
-                done("Previous track")
+            if action.isDone(playing: playing, wasPlaying: wasPlaying) {
+                switch action {
+                case .playPause, .stop: done(playing ? "Playing" : "Paused")
+                case .next: done("Next track")
+                case .previous: done("Previous track")
+                }
+            } else {
+                fail(.nothingChanged)
             }
             if screenOpen { watch(for: 300) }
         }
@@ -265,7 +273,7 @@ final class MusicService: ObservableObject {
     /// Without MediaRemote: Apple's Music app only, with Apple Music access.
     private func pressInMusic(_ action: MediaCodec.RemoteAction) {
         guard allowed else {
-            fail("The band's music buttons need Apple Music access. Tap Music on the Band tab to allow it.")
+            fail(.needsAccess)
             return
         }
         let player = MPMusicPlayerController.systemMusicPlayer
@@ -280,21 +288,21 @@ final class MusicService: ObservableObject {
         case .playPause:
             // Starting Music would cut off the app that's playing.
             if AVAudioSession.sharedInstance().isOtherAudioPlaying {
-                fail("Another app is playing, and this iPhone lets Tether control only Apple's Music app.")
+                fail(.otherApp)
                 return
             }
             guard player.nowPlayingItem != nil else {
-                fail("The Music app has nothing to play. Choose a song in Music first.")
+                fail(.nothingToPlay)
                 return
             }
             player.play()
             done("Playing")
         case .next:
-            guard player.nowPlayingItem != nil else { fail("The Music app has nothing to skip."); return }
+            guard player.nowPlayingItem != nil else { fail(.nothingToSkip); return }
             player.skipToNextItem()
             done("Next track")
         case .previous:
-            guard player.nowPlayingItem != nil else { fail("The Music app has nothing to skip."); return }
+            guard player.nowPlayingItem != nil else { fail(.nothingToSkip); return }
             player.skipToPreviousItem()
             done("Previous track")
         }
@@ -375,13 +383,13 @@ final class MusicService: ObservableObject {
         let steps = min(max(target, 0), Self.volumeSteps)
         Task { @MainActor in
             guard await setSystemVolume(Float(steps) / Float(Self.volumeSteps)) else {
-                fail("iOS didn't let Tether change the volume.")
+                fail(.volume)
                 return
             }
             try? await Task.sleep(for: .milliseconds(300))
             if steps != current && currentVolume == current {
                 // The slider moved but the iPhone kept its volume: iOS can refuse while Tether is closed.
-                fail("iOS didn't let Tether change the volume. It may work with Tether open.")
+                fail(.volumeWhileClosed)
             } else {
                 done(label)
             }
@@ -413,13 +421,14 @@ final class MusicService: ObservableObject {
     private func done(_ action: String) {
         lastAction = action
         lastActionAt = Date()
-        problem = nil
+        failure = nil
         log("music: \(action.lowercased()) from the band")
     }
 
-    private func fail(_ text: String) {
-        problem = text
-        log("music: \(text)")
+    private func fail(_ reason: MusicFailure.Reason) {
+        let failed = MusicFailure(reason, at: Date(), wasPlaying: nowPlaying().playback == .playing)
+        failure = failed
+        log("music: \(failed.text)")
     }
 
     private func log(_ line: String) { Logbook.shared.add(line) }

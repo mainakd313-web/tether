@@ -1,5 +1,6 @@
 // Tether for iPhone. Keeps the band's daily goals (steps, active time, activity calories) the same as Profile's:
 // sends them when they change in Tether, and takes the band's own when they were set on the band more recently.
+// GoalLedger decides which of them count; this class keeps what it needs from one start to the next.
 // Used on the main queue only, like the Bluetooth link.
 import Foundation
 import Fit3Kit
@@ -13,52 +14,58 @@ final class GoalSync {
     private static let recordKey = "goal.recordId"
     /// The change the band took.
     private static let sentKey = "goal.sentRevision"
-    private static let stepsKey = "goal.steps", activeMinutesKey = "goal.activeMinutes", caloriesKey = "goal.calories"
-    /// Sends of one change the band doesn't answer before Tether stops trying until its next start.
-    private static let maxTries = 3
+    /// When each goal was last changed, in Tether or on the band, under the goal's own key.
+    private static let editedKey = "goal.editedAt"
+    /// The goals as they were after the last change, to see which of them the next one changes.
+    private static let seenKey = "goal.seen"
+    /// A band was chosen and hasn't answered Profile's goals yet.
+    private static let newBandKey = "goal.newBand"
 
     private let defaults: UserDefaults
-    private var inFlight: (revision: Double, goals: ActivityGoals)?
-    /// The goals the band is known to have since Tether started: the last it took, or the last it reported.
-    private var bandGoals: ActivityGoals?
-    private var tries: (revision: Double, count: Int)?
-    private var refused: Double?
+    private var ledger: GoalLedger
     private var settle = 0
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        // Goals set in Profile before Tether sent goals to the band go to the band once.
-        if defaults.object(forKey: Self.revisionKey) == nil,
-           [Self.stepsKey, Self.activeMinutesKey, Self.caloriesKey].contains(where: { defaults.object(forKey: $0) != nil }) {
-            markChanged()
-        }
+        let edited = defaults.dictionary(forKey: Self.editedKey) ?? [:]
+        var editedAt: [GoalLedger.Kind: Double] = [:]
+        for kind in GoalLedger.Kind.allCases { editedAt[kind] = edited[Self.key(kind)] as? Double }
+        let seen = defaults.data(forKey: Self.seenKey)
+        ledger = GoalLedger(revision: defaults.object(forKey: Self.revisionKey) as? Double,
+                            recordId: defaults.string(forKey: Self.recordKey).flatMap(UUID.init(uuidString:)),
+                            sentRevision: defaults.object(forKey: Self.sentKey) as? Double,
+                            editedAt: editedAt,
+                            seen: seen.flatMap { try? JSONDecoder().decode(ActivityGoals.self, from: $0) },
+                            isNewBand: defaults.bool(forKey: Self.newBandKey),
+                            hasGoals: GoalLedger.Kind.allCases.contains {
+                                defaults.object(forKey: Self.key($0)) != nil
+                            },
+                            now: Date())
+        if ledger.revision != nil { keep() }
     }
 
     /// Profile's goals, inside what the band takes.
     var goals: ActivityGoals {
-        func value(_ key: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
-            min(max(defaults.object(forKey: key) as? Int ?? fallback, range.lowerBound), range.upperBound)
+        func value(_ kind: GoalLedger.Kind, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+            min(max(defaults.object(forKey: Self.key(kind)) as? Int ?? fallback, range.lowerBound), range.upperBound)
         }
-        return ActivityGoals(steps: value(Self.stepsKey, 6000, GoalCodec.stepsRange),
-                             activeMinutes: value(Self.activeMinutesKey, 90, GoalCodec.activeMinutesRange),
-                             calories: value(Self.caloriesKey, 500, GoalCodec.caloriesRange))
+        return ActivityGoals(steps: value(.steps, 6000, GoalCodec.stepsRange),
+                             activeMinutes: value(.activeMinutes, 90, GoalCodec.activeMinutesRange),
+                             calories: value(.calories, 500, GoalCodec.caloriesRange))
     }
 
     /// The change the band still has to take, if Tether may send it now.
     var pending: (goals: ActivityGoals, revision: Date, recordId: UUID)? {
-        guard let revision = defaults.object(forKey: Self.revisionKey) as? Double else { return nil }
-        if let sent = defaults.object(forKey: Self.sentKey) as? Double, sent >= revision { return nil }
-        if refused == revision { return nil }
-        if let tries, tries.revision == revision, tries.count >= Self.maxTries { return nil }
-        let id = defaults.string(forKey: Self.recordKey).flatMap(UUID.init(uuidString:)) ?? newRecord()
-        return (goals, Date(timeIntervalSince1970: revision), id)
+        guard let change = ledger.pending else { return nil }
+        return (goals, change.revision, change.recordId)
     }
 
     /// The goals changed in Profile, or a backup put them back: send them to the band once the edits settle.
     /// Goals the band already has (just taken from it, say) aren't a change.
     func changed() {
-        if let bandGoals, bandGoals == goals { return }
-        markChanged()
+        ledger.edited(goals, now: Date())
+        keep()
+        guard ledger.pending != nil else { return }
         settle += 1
         let token = settle
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -69,52 +76,53 @@ final class GoalSync {
 
     /// The change made at `revision` went to the band.
     func sent(_ goals: ActivityGoals, revision: Date) {
-        let stamp = revision.timeIntervalSince1970
-        inFlight = (stamp, goals)
-        let count = tries?.revision == stamp ? (tries?.count ?? 0) + 1 : 1
-        tries = (stamp, count)
+        ledger.sent(goals, revision: revision)
+        keep()
     }
 
     /// The band's answer to the goals sent last.
     func answered(_ ok: Bool) {
-        guard let flight = inFlight else { return }
-        inFlight = nil
-        if ok {
-            defaults.set(flight.revision, forKey: Self.sentKey)
-            bandGoals = flight.goals
-        } else {
-            refused = flight.revision
-        }
+        ledger.answered(ok)
+        keep()
     }
 
-    /// Goals the band reports, taken when they were set on the band after the last change in Tether. True when
+    /// Goals the band reports, each taken when it was set on the band after its last change in Tether. True when
     /// Profile's goals changed.
     func bandReported(_ observations: [GoalCodec.Observation]) -> Bool {
-        guard let newest = observations.map(\.updated).max() else { return false }
-        let stamp = newest.timeIntervalSince1970
-        if let revision = defaults.object(forKey: Self.revisionKey) as? Double, stamp <= revision { return false }
-        for observation in observations {
-            switch observation.kind {
-            case .steps: defaults.set(observation.value, forKey: Self.stepsKey)
-            case .activeMinutes: defaults.set(observation.value, forKey: Self.activeMinutesKey)
-            case .calories: defaults.set(observation.value, forKey: Self.caloriesKey)
-            }
+        let before = goals
+        let after = ledger.reported(observations, to: before, now: Date())
+        for kind in GoalLedger.Kind.allCases where after[kind] != before[kind] {
+            defaults.set(after[kind], forKey: Self.key(kind))
         }
-        defaults.set(stamp, forKey: Self.revisionKey)
-        defaults.set(stamp, forKey: Self.sentKey)
-        bandGoals = goals
-        return true
+        keep()
+        return after != before
     }
 
-    private func markChanged() {
-        defaults.set(Date().timeIntervalSince1970, forKey: Self.revisionKey)
-        newRecord()
+    /// A band was chosen, a new one or the same after a reset: it gets Profile's goals at its first sync, and the ones
+    /// it comes with don't replace them.
+    func bandForgotten() {
+        ledger.bandForgotten(goals, now: Date())
+        keep()
     }
 
-    @discardableResult
-    private func newRecord() -> UUID {
-        let id = UUID()
-        defaults.set(id.uuidString, forKey: Self.recordKey)
-        return id
+    /// Where Profile keeps a goal.
+    private static func key(_ kind: GoalLedger.Kind) -> String {
+        switch kind {
+        case .steps: return "goal.steps"
+        case .activeMinutes: return "goal.activeMinutes"
+        case .calories: return "goal.calories"
+        }
+    }
+
+    /// Saves what the ledger needs at the next start. Setting nil removes a key.
+    private func keep() {
+        var edited: [String: Double] = [:]
+        for (kind, time) in ledger.editedAt { edited[Self.key(kind)] = time }
+        defaults.set(ledger.revision, forKey: Self.revisionKey)
+        defaults.set(ledger.recordId?.uuidString, forKey: Self.recordKey)
+        defaults.set(ledger.sentRevision, forKey: Self.sentKey)
+        defaults.set(edited, forKey: Self.editedKey)
+        defaults.set(ledger.seen.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.seenKey)
+        defaults.set(ledger.isNewBand, forKey: Self.newBandKey)
     }
 }
