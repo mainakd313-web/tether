@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         } else {
             BandManager.shared.start(relaunchedForBluetooth: application.applicationState == .background)
         }
+        SimHealth.readBackIfAsked()
         CallMonitor.shared.start()
         KeepAlive.shared.reconcile()
         BackgroundRefresh.schedule()

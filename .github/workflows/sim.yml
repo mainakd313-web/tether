@@ -44,6 +44,7 @@ jobs:
           name: tether-app
           path: |
             ${{ runner.temp }}/tether-app.zip
+            ${{ runner.temp }}/tether-app-41.zip
             ${{ runner.temp }}/tether-tests-26.6.zip
           retention-days: 3
       - name: Publish
@@ -101,6 +102,8 @@ jobs:
             gh api repos/holzschu/a-shell/actions/artifacts/17846678353/zip > ashell-mini.zip ||
               curl -fsSL -o ashell-mini.zip https://nightly.link/holzschu/a-shell/actions/artifacts/17846678353.zip
             tools/sim/with-ashell.sh ashell-mini.zip "$RUNNER_TEMP/out"
+          elif [ "${{ matrix.name }}" = update ]; then
+            tools/sim/update.sh "$RUNNER_TEMP/out"
           else
             tools/sim/run.sh "$RUNNER_TEMP/out" ${{ matrix.tests }}
           fi

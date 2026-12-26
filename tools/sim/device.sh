@@ -28,6 +28,9 @@ rm -rf "$products/Debug-iphonesimulator/Tether.app"
 ditto -x -k "$RUNNER_TEMP/built/tether-app.zip" "$products/Debug-iphonesimulator"
 chmod +x "$products/seed-program/Seed"
 "$products/seed-program/Seed" "$RUNNER_TEMP/seed" 2>&1 | tail -3
+if [ "$part" = india ]; then TZ=Asia/Kolkata "$products/seed-program/Seed" "$RUNNER_TEMP/seed-india" 2>&1 | tail -3; fi
+if [ "$part" = germany ]; then TZ=Europe/Berlin "$products/seed-program/Seed" "$RUNNER_TEMP/seed-germany" 2>&1 | tail -3; fi
+if [ "$part" = apple-health ]; then "$products/seed-program/Seed" "$RUNNER_TEMP/seed-more" more 2>&1 | tail -3; fi
 if [ "$part" = states-data ]; then
   for kind in stale nap first year; do "$products/seed-program/Seed" "$RUNNER_TEMP/seed-$kind" $kind 2>&1 | tail -3 & done
   wait

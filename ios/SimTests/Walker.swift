@@ -13,6 +13,16 @@ final class Walker {
 
     static let env = ProcessInfo.processInfo.environment
 
+    /// Where the person lives: the formats of their region, their time zone, and the made-up data of a life there.
+    struct Place {
+        let locale: String
+        let zone: String
+        let data: String
+        static let india = Place(locale: "en_IN", zone: "Asia/Kolkata", data: "india")
+        static let germany = Place(locale: "en_DE", zone: "Europe/Berlin", data: "germany")
+    }
+    var place: Place?
+
     init(_ prefix: String) {
         self.prefix = prefix
         folder = URL(fileURLWithPath: Walker.env["SHOTS"] ?? "/tmp/tether-shots", isDirectory: true)
@@ -28,9 +38,15 @@ final class Walker {
         if band { env["SIM_BAND"] = "1" }
         if profile { env["SIM_PROFILE"] = "1" }
         env.merge(more) { $1 }
-        app.launchEnvironment = real ? [:] : env
-        app.launchArguments = largeText
+        var arguments = largeText
             ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+        if let place {
+            env["TZ"] = place.zone
+            if seed, let path = Walker.env["SEED"] { env["SIM_SEED"] = path + "-" + place.data }
+            arguments += ["-AppleLocale", place.locale]
+        }
+        app.launchEnvironment = real ? more : env
+        app.launchArguments = arguments
         app.launch()
         pause(2)
         alerts()
@@ -156,6 +172,47 @@ final class Walker {
         var sum = 0
         for i in 0..<a.count { sum += abs(Int(a[i]) - Int(b[i])) }
         return Double(sum) / Double(a.count)
+    }
+
+    // MARK: Apple Health
+
+    /// Apple Health's own sheet: everything on, then Allow.
+    func allowHealth() {
+        let places = [app, XCUIApplication(bundleIdentifier: "com.apple.HealthPrivacyService"),
+                      XCUIApplication(bundleIdentifier: "com.apple.Health")]
+        for (word, exact) in [("Turn On All", false), ("Allow", true)] {
+            var done = false
+            for turn in 0..<14 where !done {
+                pause(1)
+                for place in places where place.state != .notRunning && place.state != .unknown {
+                    let match = NSPredicate(format: exact ? "label == %@" : "label CONTAINS[c] %@", word)
+                    let found = place.descendants(matching: .any).matching(match).allElementsBoundByIndex
+                        .filter { $0.exists && $0.frame.height > 8 && $0.frame.height < 120 }
+                    guard let one = found.last else { continue }
+                    if turn == 0 { picture("health-sheet") }
+                    let frame = one.frame
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+                    note("tapped \(word) at \(Int(frame.midX)),\(Int(frame.midY))")
+                    done = true
+                    break
+                }
+            }
+            pause(1)
+            picture("health-sheet-\(word)")
+            if !done { note("MISSING on Apple Health's sheet: \(word)") }
+        }
+    }
+
+    /// Waits until some text on the screen contains these words.
+    @discardableResult
+    func wait(for words: String, _ seconds: Double = 60) -> Bool {
+        let match = NSPredicate(format: "label CONTAINS[c] %@", words)
+        let found = app.staticTexts.matching(match).firstMatch.waitForExistence(timeout: seconds)
+        if !found {
+            note("NOT SEEN within \(Int(seconds)) s: \(words)")
+            picture("not-seen-\(words)")
+        }
+        return found
     }
 
     // MARK: Finding and tapping

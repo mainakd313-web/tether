@@ -27,6 +27,11 @@ targets:
     dependencies:
       - package: Fit3Kit
         product: Fit3Kit
+    # Branch sim only: on an iPhone siboot adds this.
+    entitlements:
+      path: Generated/Sim.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     info:
       path: Generated/Info.plist
       properties:

@@ -13,6 +13,12 @@ final class Tour: XCTestCase {
     func testLargeText() { today("large", large: true) }
     func testLargeTextHealth() { health("large", large: true) }
     func testLargeTextBand() { band("large", large: true) }
+    /// The owner's own time zone, half an hour off the full ones, with their region's formats; then a 24-hour clock.
+    func testIndia() { today("india", in: .india) }
+    func testIndiaHealth() { health("india", in: .india) }
+    func testIndiaBand() { band("india", in: .india) }
+    func testGermany() { today("germany", in: .germany) }
+    func testGermanyHealth() { health("germany", in: .germany) }
 
     /// Today at the largest text size, down and up again a few times: where Tether once hung.
     func testLargeTodayScroll() {
@@ -26,9 +32,10 @@ final class Tour: XCTestCase {
         w.alive("scrolling Today")
     }
 
-    private func today(_ prefix: String, large: Bool = false) {
+    private func today(_ prefix: String, large: Bool = false, in place: Walker.Place? = nil) {
         continueAfterFailure = true
         let w = Walker("\(prefix)-today")
+        w.place = place
         w.start(largeText: large)
         w.pages("today")
         w.top()
@@ -54,9 +61,10 @@ final class Tour: XCTestCase {
         w.visit("Watch face", as: "watch-face")
     }
 
-    private func health(_ prefix: String, large: Bool = false) {
+    private func health(_ prefix: String, large: Bool = false, in place: Walker.Place? = nil) {
         continueAfterFailure = true
         let w = Walker("\(prefix)-health")
+        w.place = place
         w.start(largeText: large)
         w.tab("Health")
         w.pages("health", most: 14)
@@ -103,9 +111,10 @@ final class Tour: XCTestCase {
         w.alive("health")
     }
 
-    private func band(_ prefix: String, large: Bool = false) {
+    private func band(_ prefix: String, large: Bool = false, in place: Walker.Place? = nil) {
         continueAfterFailure = true
         let w = Walker("\(prefix)-band")
+        w.place = place
         w.start(largeText: large)
         w.tab("Band")
         w.pages("band")
@@ -240,6 +249,124 @@ final class Tour: XCTestCase {
                 w.back()
             }
         }
+    }
+
+    // MARK: Apple Health, and the update from build 41
+
+    private func appleHealthPage(_ w: Walker) {
+        w.tab("Band")
+        if w.tap("Help and data") { w.tap("Apple Health") }
+        w.pause(1)
+    }
+
+    /// The app reads back what it wrote into Apple Health, and writes down how it compares (App/SimHealth.swift).
+    private func readBack(_ w: Walker, _ name: String) {
+        w.start(seed: false, clean: false, with: ["SIM_HEALTH": "on", "SIM_READ_HEALTH": name])
+        w.wait(for: "Read back", 40)
+        w.picture("read-back-\(name)")
+    }
+
+    /// Turns the copy into Apple Health on, copies again, copies when there's more, stops, and turns it on again.
+    func testAppleHealth() {
+        continueAfterFailure = true
+        let w = Walker("apple-health")
+        w.start(with: ["SIM_HEALTH": "off"])
+        appleHealthPage(w)
+        w.picture("before")
+        w.tap("Copy to Apple Health")
+        w.allowHealth()
+        w.wait(for: "Last copied", 120)
+        w.pages("copied", most: 2)
+        readBack(w, "1-first")
+        appleHealthPage(w)
+        for _ in 0..<2 {
+            w.tap("Copy now")
+            w.pause(6)
+        }
+        w.wait(for: "Last copied", 90)
+        w.picture("copied-again")
+        readBack(w, "2-again")
+        // A nap, some more steps, and a last night whose times the band corrected.
+        w.start(clean: false, data: "more", with: ["SIM_HEALTH": "on"])
+        appleHealthPage(w)
+        w.tap("Copy now")
+        w.pause(6)
+        w.wait(for: "Last copied", 90)
+        readBack(w, "3-more")
+        appleHealthPage(w)
+        w.tap("Stop")
+        w.pause(1)
+        w.picture("stop")
+        w.tap("Stop copying")
+        w.pause(1)
+        w.picture("stopped")
+        w.tap("Copy to Apple Health")
+        w.wait(for: "Last copied", 120)
+        readBack(w, "4-on-again")
+    }
+
+    /// Build 41, the one the owner has, with its settings and data (tools/sim/update.sh): its Apple Health copy too.
+    func testBuild41() {
+        continueAfterFailure = true
+        let w = Walker("build41")
+        w.start(clean: false, real: true)
+        w.pages("today", most: 3)
+        w.tab("Health")
+        w.pages("health", most: 3)
+        w.tab("Band")
+        w.pages("band", most: 3)
+        w.top()
+        if w.tap("Help and data"), w.tap("Apple Health") {
+            w.pause(1)
+            w.tap("Copy to Apple Health")
+            w.allowHealth()
+            w.wait(for: "Last copied", 120)
+            w.pages("apple-health", most: 2)
+        }
+    }
+
+    /// The new version put over it, and started as on an iPhone: nothing may be missing, and nothing twice.
+    func testUpdated() {
+        continueAfterFailure = true
+        let w = Walker("updated")
+        w.start(clean: false, real: true)
+        w.pages("today", most: 6)
+        for (words, name) in [("Activity", "steps"), ("Sleep", "sleep")] {
+            w.top()
+            if w.tap(words) { w.pages(name, most: 4); w.back() }
+        }
+        w.tab("Health")
+        w.pages("health", most: 8)
+        w.top()
+        if w.tap("Health status") { w.pages("profile", most: 8); w.back() }
+        w.tab("Band")
+        w.pages("band", most: 5)
+        w.top()
+        if w.tap("Notifications") { w.pages("notifications", most: 3); w.back() }
+        w.top()
+        if w.tap("Watch face") { w.pages("faces", most: 3); w.back() }
+        w.top()
+        if w.tap("Help and data") { w.pages("help", most: 3); w.back() }
+        readBackReal(w, "1-as-build-41-left-it")
+        w.tab("Band")
+        if w.tap("Help and data"), w.tap("Apple Health") {
+            w.pages("apple-health", most: 2)
+            w.top()
+            w.tap("Copy now")
+            w.pause(8)
+            w.wait(for: "Last copied", 120)
+            w.picture("apple-health-copied")
+        }
+        readBackReal(w, "2-after-the-update")
+        // Once more from the start: what the first start wrote has to open too.
+        w.start(clean: false, real: true)
+        w.pages("today-again", most: 2)
+    }
+
+    private func readBackReal(_ w: Walker, _ name: String) {
+        w.start(clean: false, real: true, with: ["SIM_READ_HEALTH": name])
+        w.wait(for: "Read back", 40)
+        w.picture("read-back-\(name)")
     }
 
     /// What iOS itself finds wrong for people who see or tap badly: words cut off, things without a name, too little

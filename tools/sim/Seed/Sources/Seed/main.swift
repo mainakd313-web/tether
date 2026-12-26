@@ -1,8 +1,9 @@
 // Fills a health store with four weeks of made-up data, for pictures of the app in the simulator. Nothing in it is
 // anybody's: every number comes from the small generator below, which gives the same ones each time.
-//   Seed <folder> [stale | nap | first | year]
-// stale: all of it ended 3 days ago. nap: no night today, only a nap. first: only the last few hours. year: 400 days,
-// each day's data put in on that day, so the store folds the older ones as it does on an iPhone.
+//   Seed <folder> [stale | nap | first | more | year]
+// stale: all of it ended 3 days ago. nap: no night today, only a nap. first: only the last few hours. more: a nap today
+// besides the night, which began ten minutes earlier than without it. year: 400 days, each day's data put in on that
+// day, so the store folds the older ones as it does on an iPhone.
 import Fit3Kit
 import Foundation
 
@@ -67,8 +68,9 @@ for back in stride(from: kind == "year" ? 399 : kind == "first" ? 0 : 27, throug
         }
     }
     // The night that ended this morning, with its stages and blood oxygen.
-    let isNap = kind == "nap" && back == 0
+    let isNap = kind == "nap" && back == 0, isMore = kind == "more" && back == 0
     let bed = isNap ? nowMs - 95 * minute : at(calendar.date(byAdding: .day, value: -1, to: day)!, 23, rolls.pick(0...55))
+        - (isMore ? 10 * minute : 0)
     let wake = isNap ? nowMs - 40 * minute : at(day, 6, rolls.pick(10...58))
     if wake < nowMs, back != 9, kind != "first" {
         let id = "night-\(back)"
@@ -90,9 +92,13 @@ for back in stride(from: kind == "year" ? 399 : kind == "first" ? 0 : 27, throug
         _ = store.addSleepStages(stages, now: now)
         vitals = []
         for i in 0..<(isNap ? 0 : 5) {
-            let t = bed + Int64(i + 1) * 70 * minute
+            let t = bed + Int64(i + 1) * 70 * minute + (isMore ? 10 * minute : 0)
             vitals.append(VitalRecord(type: HealthCodec.DataType.spo2, start: t, end: t, value: rolls.pick(94...99)))
         }
+    }
+    if isMore, nowMs - 95 * minute > wake + 120 * minute {
+        vitals.append(VitalRecord(type: HealthCodec.DataType.sleep, start: nowMs - 95 * minute, end: nowMs - 40 * minute,
+                                  value: nil, uuid: "nap-0"))
     }
     _ = store.addVitals(vitals, now: now)
 
