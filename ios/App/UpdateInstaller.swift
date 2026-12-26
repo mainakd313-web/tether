@@ -22,7 +22,7 @@ final class UpdateInstaller: ObservableObject {
 
     /// When an install was last handed to a-Shell mini, until Tether was installed again or it's too old to wait for.
     @Published private(set) var handoff: Date?
-    /// Shows the Version pop-up over the app (ContentView): the reminder that this install ends was tapped.
+    /// Shows the Version pop-up over the app (ContentView). Every way to it sets this, so there is only ever one.
     @Published var showVersion = false
 
     /// How long a hand-off is waited for. The helper skips a tap older than this (tools/siboot/tether.py, STALE).
