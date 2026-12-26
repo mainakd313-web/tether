@@ -77,8 +77,10 @@ private func shortLastPieceChecks() {
     do { // a whole message of that length
         let rig = SessionRig()
         let now = rig.nowMs
-        let readings = (0..<8).map { i in
-            Made.heart(now - Int64(9 - i) * Made.hour, value: 71, low: 64, high: 88, minutes: i == 2 || i == 6 ? 10 : 0)
+        let readings = (0..<8).map { (i: Int) -> [UInt8] in
+            let at: Int64 = now - Int64(9 - i) * Made.hour
+            let isHourly = i == 2 || i == 6
+            return Made.heart(at, value: 71, low: 64, high: 88, minutes: isHourly ? 10 : 0)
         }
         let heart = Made.batch(0x31, Made.records(10, readings), at: now)
         let night = Made.batch(0x32, Made.night(from: now - 8 * Made.hour, to: now - 10 * Made.minute), at: now)

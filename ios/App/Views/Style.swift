@@ -2,6 +2,7 @@
 // The look comes from the band itself: vivid colour glowing on a true-black screen. Dark mode is true black,
 // like the Fit3's AMOLED; light mode is cool paper. Cards are Liquid Glass over a still glow of the data
 // colours. Otherwise data colours are for data only.
+import Fit3Kit
 import SwiftUI
 import UIKit
 

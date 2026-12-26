@@ -111,11 +111,13 @@ private enum TodayChecks {
     static func ownCounts() {
         // Nine days of steps, and the band worn to bed on the last three nights.
         let today = ist("2026-12-26 00:00"), now = today + 20 * hour, s = store()
-        s.addStepBins((1...9).flatMap { walk(today - $0 * day + 10 * hour, 5) }, now: date(now))
-        s.addVitals((1...3).flatMap { back in
-            [sleep(today - back * day - hour, today - back * day + 6 * hour, "night \(back)"),
-             pulse(today - back * day + 3 * hour, 55)]
-        }, now: date(now))
+        let walks = (1...9).flatMap { (back: Int64) -> [StepBin] in walk(today - back * day + 10 * hour, 5) }
+        let nights = (1...3).flatMap { (back: Int64) -> [VitalRecord] in
+            let midnight = today - back * day
+            return [sleep(midnight - hour, midnight + 6 * hour, "night \(back)"), pulse(midnight + 3 * hour, 55)]
+        }
+        s.addStepBins(walks, now: date(now))
+        s.addVitals(nights, now: date(now))
         let usual = HealthAdvisor.normals(s, now: date(now))
         check(usual.days[.steps] == 9 && usual.days[.sleep] == 3 && usual.days[.restingHeart] == 3,
               "each number counts its own days and nights: \(usual.days)")
@@ -126,9 +128,11 @@ private enum TodayChecks {
     static func paceOfTheDay() {
         // 30 steps to the bathroom on most nights but not last night, and a walk of 3,000 at 10.
         let today = ist("2026-12-26 00:00"), s = store()
-        s.addStepBins((1...14).flatMap { back in
-            [steps(today - back * day + 3 * hour, 30)] + walk(today - back * day + 10 * hour, 3)
-        }, now: date(today))
+        let bins = (1...14).flatMap { (back: Int64) -> [StepBin] in
+            let midnight = today - back * day
+            return [steps(midnight + 3 * hour, 30)] + walk(midnight + 10 * hour, 3)
+        }
+        s.addStepBins(bins, now: date(today))
         func usualByNow(at time: Int64) -> Double? {
             s.markSynced(date(today + time))
             let normal = HealthAdvisor.normals(s, now: date(today + time)).normals.first { $0.metric == .steps }

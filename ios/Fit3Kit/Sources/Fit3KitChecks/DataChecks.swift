@@ -1079,7 +1079,8 @@ private enum DataCheckSuite {
         for (id, from) in zones {
             let local = HealthStore(fileURL: nil, timeZone: zone(id))
             let begin = ms(from)
-            let minutes = (0..<(3 * 24 * 60 / 7)).map { bin(begin + Int64($0) * 7 * minute, 1) }
+            let count = 3 * 24 * 60 / 7
+            let minutes = (0..<count).map { (i: Int) -> StepBin in bin(begin + Int64(i) * 7 * minute, 1) }
             local.addStepBins(minutes, now: date(begin + 3 * day + hour))
             var expected: [String: Int] = [:]
             for b in minutes { expected[local.dayKey(date(b.start)), default: 0] += 1 }
