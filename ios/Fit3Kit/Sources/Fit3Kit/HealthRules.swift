@@ -1,6 +1,6 @@
 // Tether for iPhone. Rules behind what Today and the health screens count and say, apart from the screens so they can
 // be checked: the average of a week's steps, what a day's sleep is called, each sleep stage's share, what a night can't
-// tell and why, and from when on the pace of the day means anything.
+// tell and why, from when on the pace of the day means anything, and which days a chart of readings spans.
 import Foundation
 
 public enum HealthRules {
@@ -50,7 +50,7 @@ public enum HealthRules {
         night.awakeMinutes == nil ? nil : night.awakenings
     }
 
-    /// The time spent in one stage.
+    /// The time spent in one stage, or awake.
     public struct StageShare: Equatable, Sendable {
         /// The band's code for the stage (`HealthCodec.SleepStageKind`).
         public let kind: Int
@@ -59,7 +59,8 @@ public enum HealthRules {
         public let percent: Int?
     }
 
-    /// Deep, light and REM sleep and the time awake, in that order; empty without stages.
+    /// Deep, light and REM sleep and the time awake, in that order; empty without stages. The gap between two parts of
+    /// a night is time awake too, as it is in the night's efficiency and in its list of wake-ups.
     public static func stageShares(_ night: HealthStore.SleepNight) -> [StageShare] {
         typealias Kind = HealthCodec.SleepStageKind
         guard let stages = night.stages, stages.asleep + stages.awake > 0 else { return [] }
@@ -67,7 +68,7 @@ public enum HealthRules {
         return [StageShare(kind: Kind.deep, minutes: stages.deep, percent: shares.deep),
                 StageShare(kind: Kind.light, minutes: stages.light, percent: shares.light),
                 StageShare(kind: Kind.rem, minutes: stages.rem, percent: shares.rem),
-                StageShare(kind: Kind.awake, minutes: stages.awake, percent: nil)]
+                StageShare(kind: Kind.awake, minutes: night.awakeMinutes ?? stages.awake, percent: nil)]
     }
 
     /// The line under a sleep's numbers: what its efficiency means, and that the stages are an estimate or why there
@@ -85,6 +86,18 @@ public enum HealthRules {
                          + "minute.")
         }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
+    // MARK: Readings
+
+    /// What the chart of the last `days` days spans, for readings taken at these times, in the order of the clock. It
+    /// ends with the day and not at this moment: a chart names a day only when it shows that day to its end. After a
+    /// flight the clock of a reading can lie a few hours outside these days, and the chart makes room for it.
+    public static func chartSpan(_ times: [Date], days: Int, now: Date,
+                                 _ calendar: Calendar) -> (start: Date, end: Date) {
+        let start = now.addingTimeInterval(-Double(days) * 86_400)
+        let newest = max(now, times.last ?? now)
+        return (min(start, times.first ?? start), calendar.dateInterval(of: .day, for: newest)?.end ?? newest)
     }
 
     // MARK: Syncing

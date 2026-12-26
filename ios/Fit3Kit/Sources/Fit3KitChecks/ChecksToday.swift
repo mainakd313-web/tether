@@ -1,6 +1,7 @@
 // Tether for iPhone. Checks for what Today and the health screens show, run by main.swift: the average of a week's
 // steps, what a day's sleep is called, what a night leaves out when nothing tells it and why, each sleep stage's share,
-// the days and nights each number has to go on, from when on the pace of the day counts, and the words after a sync.
+// the days and nights each number has to go on, from when on the pace of the day counts, the days a chart of readings
+// spans, and the words after a sync.
 // Synthetic data only: made-up times and values, nothing taken from a real band.
 import Foundation
 import Fit3Kit
@@ -10,6 +11,8 @@ func runChecksToday() {
     TodayChecks.sleepNames()
     TodayChecks.nightsWithoutARecord()
     TodayChecks.stageShares()
+    TodayChecks.nightInTwoParts()
+    TodayChecks.chartSpans()
     TodayChecks.ownCounts()
     TodayChecks.paceOfTheDay()
     TodayChecks.wordsAfterASync()
@@ -236,6 +239,51 @@ private enum TodayChecks {
             let answer = HealthAdvisor.answer("How much \(question) sleep did I get?", store: s, now: now)
             check(answer.contains("\(share) of your sleep"), "and so does Ask, asked for one stage: \(answer)")
         }
+    }
+
+    static func nightInTwoParts() {
+        // Asleep from 23:00, awake in bed at 0:30, up from 1:00 to 2:00, then asleep until 6:00.
+        let s = store(), now = date(ist("2026-12-26 20:00")), start = ist("2026-12-25 23:00")
+        func stage(_ id: String, _ from: Int64, _ to: Int64, _ kind: Int) -> SleepStageRecord {
+            SleepStageRecord(sleepId: id, start: start + from * minute, end: start + to * minute, kind: kind)
+        }
+        s.addVitals([sleep(start, start + 120 * minute, "first"),
+                     sleep(start + 180 * minute, start + 420 * minute, "second")], now: now)
+        s.addSleepStages([stage("first", 0, 90, Kind.deep), stage("first", 90, 120, Kind.awake),
+                          stage("second", 180, 420, Kind.light)], now: now)
+        guard let night = s.latestSleep() else {
+            check(false, "the made-up night is there")
+            return
+        }
+        let minutes = HealthRules.stageShares(night).map(\.minutes)
+        check(minutes == [90, 240, 0, 90] && night.awakeMinutes == 90 && night.efficiency == 79,
+              "the hour between the parts is time awake in the list of stages, as in the efficiency: \(minutes)")
+        check(night.wakes.map(\.minutes) == [90] && minutes.reduce(0, +) == night.inBedMinutes,
+              "and in the wake-ups, so the list adds up to the time in bed")
+    }
+
+    // MARK: Readings
+
+    static func chartSpans() {
+        func calendar(_ zone: String) -> Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: zone) ?? .current
+            return calendar
+        }
+        let now = ist("2026-12-26 09:41"), india = calendar("Asia/Kolkata")
+        let week = HealthRules.chartSpan([date(now - 6 * day), date(now - hour)], days: 7, now: date(now), india)
+        check(week.start == date(now - 7 * day) && week.end == date(ist("2026-12-27 00:00")),
+              "the chart of the last 7 days ends with today, so today has its name under it")
+        let empty = HealthRules.chartSpan([], days: 30, now: date(ist("2026-12-26 00:00")), india)
+        check(empty.start == date(ist("2026-11-26 00:00")) && empty.end == date(ist("2026-12-27 00:00")),
+              "at midnight and without a reading too")
+        let flown = HealthRules.chartSpan([date(now - 7 * day - 3 * hour), date(ist("2026-12-27 02:30"))], days: 7,
+                                          now: date(now), india)
+        check(flown.start == date(now - 7 * day - 3 * hour) && flown.end == date(ist("2026-12-28 00:00")),
+              "readings whose clock lies outside these days after a flight are on the chart, with their day")
+        let night = date(ms("2026-10-25T01:30:00+02:00"))
+        let long = HealthRules.chartSpan([], days: 7, now: night, calendar("Europe/Berlin"))
+        check(long.end == date(ms("2026-10-26T00:00:00+01:00")), "the day the clocks go back has 25 hours")
     }
 
     // MARK: Syncing
