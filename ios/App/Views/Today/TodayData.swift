@@ -421,15 +421,15 @@ enum HealthReader {
         s.hours = todaySteps.hours
         s.week = period(Array(monthDays.suffix(7)))
         s.month = period(monthDays)
-        s.heart = store.heartRate.map { latest($0, store: store) }
+        s.heart = store.latestHeart(now: now).map { latest($0, store: store) }
         s.heartToday = heartDay(store, day: today)
         s.nights = nights
         s.sleepWeek = sleepBars(nights, keys: weekKeys, store: store, now: now)
-        s.oxygen = store.spo2.map { latest($0, store: store) }
+        s.oxygen = store.latestSpo2(now: now).map { latest($0, store: store) }
         s.oxygenWeek = series(store.spo2Readings(now: now, days: 7), store: store, now: now, days: 7)
         s.oxygenMonth = series(store.spo2Readings(now: now, days: historyDays), store: store, now: now,
                                days: historyDays)
-        s.stress = store.stress.map { latest($0, store: store) }
+        s.stress = store.latestStress(now: now).map { latest($0, store: store) }
         s.stressWeek = series(store.stressReadings(now: now, days: 7), store: store, now: now, days: 7)
         s.stressMonth = series(store.stressReadings(now: now, days: historyDays), store: store, now: now,
                                days: historyDays)

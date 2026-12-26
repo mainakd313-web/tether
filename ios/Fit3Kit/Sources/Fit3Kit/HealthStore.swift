@@ -709,6 +709,18 @@ public final class HealthStore {
     public var heartRate: Reading? { data.heartRate }
     public var stress: Reading? { data.stress }
     public var spo2: Reading? { data.spo2 }
+
+    /// The latest heart rate, stress and blood oxygen at `now`. One that lies ahead of it was measured while the
+    /// iPhone's date was set ahead by hand: until its time, or until a new one comes, the newest before now stands in.
+    public func latestHeart(now: Date) -> Reading? { Self.latest(data.heartRate, or: data.heart, now: now) }
+    public func latestStress(now: Date) -> Reading? { Self.latest(data.stress, or: data.stressLog, now: now) }
+    public func latestSpo2(now: Date) -> Reading? { Self.latest(data.spo2, or: data.spo2Log, now: now) }
+
+    private static func latest(_ kept: Reading?, or log: [Int: Reading], now: Date) -> Reading? {
+        let limit = ms(now) + 5 * minute
+        guard let kept, kept.at > limit else { return kept }
+        return log.filter { Int64($0.key) <= limit }.max { $0.key < $1.key }?.value
+    }
     public var lastSync: Date? { data.lastSync.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
     public var lastAsked: Date? { data.lastAsked.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
     public var lastFullSync: Date? { data.lastFullSync.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }

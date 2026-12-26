@@ -49,6 +49,9 @@ final class UpdateInstaller: ObservableObject {
         defaults.removeObject(forKey: "appleHealth.handoff")
         if let at = defaults.object(forKey: Self.handoffKey) as? Date, Elapsed.seconds(since: at) < Self.wait {
             handoff = at
+        } else {
+            // One noted while the iPhone's date was ahead would be waited for again once that date comes.
+            defaults.removeObject(forKey: Self.handoffKey)
         }
     }
 

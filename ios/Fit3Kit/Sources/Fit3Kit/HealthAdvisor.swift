@@ -755,7 +755,7 @@ public enum HealthAdvisor {
             stepsToday = stepsNow
             let restingNow = store.restingHeart(todayKey)
             restingToday = restingNow
-            latestHeart = store.heartRate
+            latestHeart = store.latestHeart(now: now)
             stress = store.stressReadings(now: now, days: 30)
             spo2 = store.spo2Readings(now: now, days: 30)
             let zone = store.timeZone ?? .autoupdatingCurrent

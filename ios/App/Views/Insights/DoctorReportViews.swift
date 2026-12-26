@@ -698,11 +698,7 @@ private enum DoctorReportWords {
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
     /// A time given in minutes after noon the day before, as the iPhone shows times: "23:10" or "11:10 PM".
-    static func clock(_ offset: Int) -> String {
-        let time = DoctorReport.clock(offset)
-        let date = Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: Date()) ?? Date()
-        return date.formatted(date: .omitted, time: .shortened)
-    }
+    static func clock(_ offset: Int) -> String { HabitWords.clock(offset) }
 
     /// Kilometres, or miles where the iPhone's region uses them, to one decimal place.
     static func distance(_ metres: Double) -> String {
