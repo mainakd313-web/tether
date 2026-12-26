@@ -1,7 +1,7 @@
 // Tether's diagnostics log: the latest lines for the Log screen, and a file the person can share.
-// It records what Tether and the band said to each other, never the text of messages or what the band
-// measured. The file stays on this iPhone: it's left out of backups and can't be read before the first
-// unlock after a restart.
+// It records what Tether and the band said to each other, never the text of messages, what the band measured
+// or its serial number. The file stays on this iPhone: it's left out of backups and can't be read before the
+// first unlock after a restart.
 import Fit3Kit
 import Foundation
 
@@ -108,8 +108,9 @@ final class Logbook: ObservableObject {
         protectFile()
     }
 
-    /// Earlier builds wrote the start of every health message into the file, readings included. Takes them out, once.
-    /// A file that can't be read yet, before the first unlock after a restart, waits for the next launch.
+    /// Earlier builds wrote the start of every health message into the file, readings included, and the band's
+    /// serial number. Takes them out, once. A file that can't be read yet, before the first unlock after a restart,
+    /// waits for the next launch.
     private func removeReadings() {
         let key = "log.withoutReadings"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
