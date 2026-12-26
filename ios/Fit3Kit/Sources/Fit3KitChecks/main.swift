@@ -15,6 +15,13 @@ func check(_ condition: @autoclosure () throws -> Bool, _ name: String, line: In
 }
 func h(_ s: String) -> [UInt8] { [UInt8](hex: s)! }
 
+// LIFE_SEEDS=100-199: only the random lives of ChecksLife.swift, and other ones than every build tries.
+if ProcessInfo.processInfo.environment["LIFE_SEEDS"] != nil {
+    runLifeChecks()
+    print("\(passed) passed, \(failures) failed")
+    exit(failures == 0 ? 0 : 1)
+}
+
 // --- SAP transport -------------------------------------------------------
 let watchInfo = try SapCodec.encodeSingle(service: SapService.oobe, message: SapCodec.watchInfoRequest, transportMtu: 500)
 check(watchInfo == h("000dc5c10040010101040200000005000e60ea"), "watchInfo frame matches live PC vector (got \(watchInfo.hex))")
@@ -723,6 +730,7 @@ runChecksMedia()
 runChecksProtocol()
 runChecksToday()
 runInstallChecks()
+runLifeChecks()
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
