@@ -53,14 +53,14 @@ func runSleepHabitsChecks() {
     check(habits.bedtime?.typical == 680 && habits.bedtime?.early == 660 && habits.bedtime?.late == 700
           && habits.bedtime?.spread == 20 && habits.bedtime?.regularity == .steady, "the usual bedtime, and how steady it is")
     check(habits.wake?.typical == 1140 && habits.wake?.spread == 0 && habits.wake?.regularity == .steady, "the usual wake-up")
-    check(habits.balance == -120 && habits.balanceNights == 7 && habits.balanceText == "2 h 0 min short of your goal"
+    check(habits.balance == -120 && habits.balanceNights == 7 && habits.balanceText == "2 h short of your goal"
           && habits.balanceSpan == "over the last 7 nights", "sleep owed over the last 7 nights")
     check(habits.naps == 1 && habits.napMinutes == 45 && habits.nights.first { $0.naps == 1 }?.day == "2026-12-18",
           "the naps of the last two weeks")
     check(habits.shortNights?.short == 4 && habits.shortNights?.other == 21 && habits.shortUnder == 420,
           "short nights in the last 30 days, before today")
     check(habits.shortNightLines == [
-        "4 of your 25 nights in the last 30 days were short, under 7 h 0 min.",
+        "4 of your 25 nights in the last 30 days were short, under 7 h.",
         "After them your resting heart rate averaged 66 bpm, against 60 bpm after the others.",
         "You took 4,000 steps the next day on average, against 8,000 after the others.",
     ], "what the days after short nights looked like")

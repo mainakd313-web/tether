@@ -677,10 +677,8 @@ private enum DoctorReportWords {
     /// "7 December 2026", in the iPhone's own order.
     static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.wide).year()) }
 
-    /// "7 h 40 min", or "45 min".
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
-    }
+    /// "7 h 40 min", "8 h" or "45 min".
+    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
     /// "1 night", "14 nights".
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }

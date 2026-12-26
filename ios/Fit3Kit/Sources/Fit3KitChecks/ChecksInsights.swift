@@ -256,16 +256,16 @@ private enum InsightsChecks {
                "What's my normal heart rate?")
         expect("Last night you got 4 h 30 min of light sleep, 64% of your sleep (45 to 60% is usual for adults).",
                "How much light sleep did I get?", "Is my light sleep normal?")
-        expect("Last night you got 1 h 0 min of deep sleep, 14% of your sleep (13 to 23% is usual for adults).",
+        expect("Last night you got 1 h of deep sleep, 14% of your sleep (13 to 23% is usual for adults).",
                "How much deep sleep do I get?", "What's my usual deep sleep?")
         expect("Last night you got 1 h 30 min of REM sleep, 21% of your sleep (20 to 25% is usual for adults).",
                "How much REM did I get?")
-        expect("Last night you got 1 h 0 min of deep sleep (14%), 1 h 30 min of REM sleep (22%) and "
+        expect("Last night you got 1 h of deep sleep (14%), 1 h 30 min of REM sleep (22%) and "
                + "4 h 30 min of light sleep (64%).",
                "What were my sleep stages last night?", "How much deep and REM sleep did I get?")
         expect("steps so far today", "Did I walk more than usual?", "Am I walking more this week?",
                "How many steps today?")
-        expect("Last night you slept 7 h 0 min", "How did I sleep last night?", "Am I getting enough rest?",
+        expect("Last night you slept 7 h, from ", "How did I sleep last night?", "Am I getting enough rest?",
                "Why am I tired?", "Did I sleep more than usual?")
         expect("Over your last 28 days: Sleep: usually", "What's normal for me?", "What's usual for me?")
         expect("I can answer questions", "Tell me a joke")
@@ -280,13 +280,13 @@ private enum InsightsChecks {
             check(!asked.contains { hasLogDate(answer($0, at)) }, "no answer writes a date the way the log does")
         }
         let times = "from \(clock(today)) to \(clock(today + 7 * hour))"
-        check(answer("How did I sleep last night?", now).hasPrefix("Last night you slept 7 h 0 min, \(times)"),
+        check(answer("How did I sleep last night?", now).hasPrefix("Last night you slept 7 h, \(times)"),
               "last night's times are in the iPhone's own style")
         check(answer("How did I sleep last night?", date(today + 2 * day + 10 * hour))
-                .hasPrefix("On your last recorded night, ending \(dayName(0)), you slept 7 h 0 min, \(times)"),
+                .hasPrefix("On your last recorded night, ending \(dayName(0)), you slept 7 h, \(times)"),
               "an older night is named by the day it ended on")
         check(answer("How much deep sleep do I get?", date(today + day + 10 * hour))
-                .hasPrefix("On your last night with stages, ending \(dayName(0)), you got 1 h 0 min of deep sleep"),
+                .hasPrefix("On your last night with stages, ending \(dayName(0)), you got 1 h of deep sleep"),
               "so is an older night with stages")
         let early = clock(today + 3 * hour + 10 * minute), pulse = answer("What's my pulse?", now)
         check(pulse.contains("The latest reading was 56 bpm at \(early). "),

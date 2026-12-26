@@ -165,7 +165,7 @@ private enum CoreChecks {
         steady(s, last: today, days: 14, now: today + 18 * hour, nightsOff: [0])
         s.addVitals([sleep(today + 14 * hour, today + 15 * hour, "nap")], now: now)
         let brief = HealthAdvisor.brief(s, now: now)
-        check(!brief.summary.contains { $0.contains("1 h 0 min") } && brief.status.items.first?.value == nil,
+        check(!brief.summary.contains { $0.contains("1 h") } && brief.status.items.first?.value == nil,
               "a nap isn't called last night, and doesn't count against the sleep goal")
         let habits = SleepHabits.make(s, now: now, goal: 420)
         check(habits.nights.count == 13 && habits.naps == 1 && habits.napMinutes == 60 && habits.bedtime?.spread == 0

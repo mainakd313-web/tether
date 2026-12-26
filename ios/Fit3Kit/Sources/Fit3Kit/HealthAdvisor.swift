@@ -235,7 +235,7 @@ public enum HealthAdvisor {
             let share = Double(night.minutes) / Double(sleepGoal)
             items.append(HealthStatus.Item(part: .sleep, score: sleepScore(minutes: night.minutes, goal: sleepGoal),
                                            value: minutes(night.minutes),
-                                           detail: "Last night, \(percent(share)) of your \(goalText(sleepGoal)) goal"))
+                                           detail: "Last night, \(percent(share)) of your \(minutes(sleepGoal)) goal"))
         } else {
             items.append(HealthStatus.Item(part: .sleep, score: nil, value: nil,
                                            detail: "Wear your band to bed and sync in the morning."))
@@ -295,7 +295,7 @@ public enum HealthAdvisor {
         if let weakest, weakest.score < 70 {
             switch weakest.part {
             case .sleep:
-                return "Short sleep is pulling your status down. Aim for \(goalText(goals.sleepMinutes)) tonight."
+                return "Short sleep is pulling your status down. Aim for \(minutes(goals.sleepMinutes)) tonight."
             case .activity:
                 return "Yesterday was quieter than your step goal. Try to fit in a walk today."
             case .heart:
@@ -313,11 +313,6 @@ public enum HealthAdvisor {
 
     /// "63%".
     static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
-
-    /// "8 h", "7 h 30 min".
-    static func goalText(_ total: Int) -> String {
-        total >= 60 && total % 60 == 0 ? "\(total / 60) h" : minutes(total)
-    }
 
     static func summary(_ f: Facts) -> [String] {
         var lines: [String] = []
@@ -630,10 +625,8 @@ public enum HealthAdvisor {
         }
     }
 
-    /// "1 h 5 min", "45 min".
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
-    }
+    /// "1 h 5 min", "2 h", "45 min".
+    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
     /// 12,480.
     static func grouped(_ n: Int) -> String {

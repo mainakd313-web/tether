@@ -88,7 +88,7 @@ func runWeekReportChecks() {
     let monday = Date(timeIntervalSince1970: TimeInterval(today - 3 * day + 10 * hour) / 1000)
     let firstDay = WeekReport.make(store, now: monday, firstWeekday: 2, goals: goals)
     check(firstDay.summary.averageSteps == nil && firstDay.summary.averageSleep == 480
-          && firstDay.sleepChange == "1 h 0 min more a night than the same days last week" && firstDay.daysSoFar == 1,
+          && firstDay.sleepChange == "1 h more a night than the same days last week" && firstDay.daysSoFar == 1,
           "on a week's first day only last night counts so far")
 
     let quiet = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))

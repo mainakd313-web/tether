@@ -253,7 +253,7 @@ private struct ProfileGoalsCard: View {
                      text: "\(Format.number(calories)) kcal")
                 ProfileDivider()
                 goal("Sleep", value: $profiles.profile.sleepGoalMinutes, range: UserProfile.sleepGoalRange, step: 15,
-                     text: ProfileText.goal(profiles.profile.sleepGoalMinutes))
+                     text: Format.minutes(profiles.profile.sleepGoalMinutes))
             }
             Text("Today's rings and charts use these goals, and your health status measures your steps and sleep "
                  + "against them. Tether sends your steps, active time and calorie goals to your band too.")
@@ -489,10 +489,5 @@ private enum ProfileText {
     /// "70", "70.5".
     static func kilograms(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...1)))
-    }
-
-    /// "8 h", "7 h 30 min".
-    static func goal(_ minutes: Int) -> String {
-        minutes >= 60 && minutes % 60 == 0 ? "\(minutes / 60) h" : Format.minutes(minutes)
     }
 }

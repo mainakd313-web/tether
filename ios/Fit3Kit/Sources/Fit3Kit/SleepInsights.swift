@@ -73,8 +73,9 @@ public enum SleepInsights {
         whole > 0 ? Int((Double(part) * 100 / Double(whole)).rounded()) : 0
     }
 
-    /// "1 h 5 min", "45 min": as the app writes durations.
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
+    /// "1 h 5 min", "2 h", "45 min": how Tether writes a length of time in every text.
+    public static func minutes(_ total: Int) -> String {
+        guard total >= 60 else { return "\(total) min" }
+        return total % 60 == 0 ? "\(total / 60) h" : "\(total / 60) h \(total % 60) min"
     }
 }

@@ -290,10 +290,8 @@ enum Format {
             .formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0...1))))
     }
 
-    /// "7 h 20 min", "45 min".
-    static func minutes(_ total: Int) -> String {
-        total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
-    }
+    /// "7 h 20 min", "8 h", "45 min".
+    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
     /// "7h 20m", "45m": for tight spaces such as chart labels.
     static func shortDuration(_ total: Int) -> String {

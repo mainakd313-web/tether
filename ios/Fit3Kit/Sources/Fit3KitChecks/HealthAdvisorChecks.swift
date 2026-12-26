@@ -39,7 +39,7 @@ func runHealthAdvisorChecks() {
           "your normal steps, and what you usually have by now")
     check(brief.normal(.restingHeart)?.status == .above && brief.normal(.deepSleep) == nil,
           "today's resting heart rate is above your normal; no deep sleep normal without stages")
-    check(brief.summary.first?.hasPrefix("Last night you slept 5 h 0 min, 2 h 30 min less than your normal of 7 h 30 min") == true,
+    check(brief.summary.first?.hasPrefix("Last night you slept 5 h, 2 h 30 min less than your normal of 7 h 30 min") == true,
           "the summary compares last night with your normal")
     check(brief.summary.contains { $0.hasPrefix("3,600 steps so far today, about what you usually have by now") },
           "the summary compares today's steps with the same time on other days")
@@ -50,7 +50,7 @@ func runHealthAdvisorChecks() {
     check(!brief.alerts.contains { $0.contains("three nights running") }, "one short night isn't flagged as a run")
 
     func answer(_ q: String) -> String { HealthAdvisor.answer(q, store: store, now: now) }
-    check(answer("How did I sleep last night?").hasPrefix("Last night you slept 5 h 0 min"), "a sleep question")
+    check(answer("How did I sleep last night?").hasPrefix("Last night you slept 5 h, "), "a sleep question")
     check(answer("What's normal for me?").hasPrefix("Over your last 28 days:"), "a question about your normal")
     check(answer("Am I walking more this week?").contains("averaged 7,800 steps a day, the same as the week before"),
           "a steps question compares this week with the last")
@@ -64,7 +64,7 @@ func runHealthAdvisorChecks() {
     // The health status round the profile picture.
     let status = brief.status
     check(status.items.map(\.part) == [.sleep, .activity, .heart], "the health status has its three parts in order")
-    check(status.items[0].score == 63 && status.items[0].value == "5 h 0 min"
+    check(status.items[0].score == 63 && status.items[0].value == "5 h"
           && status.items[0].detail == "Last night, 63% of your 8 h goal", "sleep counts last night against the sleep goal")
     check(status.items[1].score == 100 && status.items[1].value == "7,800 steps"
           && status.items[1].detail == "Yesterday, 130% of your 6,000 step goal",

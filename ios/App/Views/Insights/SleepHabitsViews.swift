@@ -35,7 +35,7 @@ enum HabitWords {
         "\(usual.regularity.name). \(range(usual))."
     }
 
-    /// "2 h 0 min short of your goal over the last 7 nights."
+    /// "2 h short of your goal over the last 7 nights."
     static func balance(_ habits: SleepHabits) -> String? {
         habits.balanceText.map { WeekWords.sentence("\($0) \(habits.balanceSpan).") }
     }
