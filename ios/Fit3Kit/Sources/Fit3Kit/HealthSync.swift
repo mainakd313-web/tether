@@ -336,14 +336,12 @@ public final class HealthSync {
                 keptUnread += 1
                 log("could not read a \(name) " + (firstPart ? "batch" : "part of a batch") +
                     " (\(payload.count) bytes); kept a copy as it came" + (firstPart ? " and confirmed it, so the band moves on" : ""))
-            } else if firstPart {
-                // No copy and nothing read: confirmed, it would be gone. The band keeps it until a copy can be kept.
+            } else {
+                // No copy: confirmed, what couldn't be read would be gone. The band keeps it until a copy can be kept.
                 unread += 1
                 confirm = false
-                log("could not read a \(name) batch (\(payload.count) bytes) or keep a copy (\(store.lastError ?? "no detail")); " +
-                    "not confirmed, so the band keeps it")
-            } else {
-                log("could not read a \(name) part of a batch or keep a copy (\(store.lastError ?? "no detail")); the rest of it was skipped")
+                log("could not read a \(name) " + (firstPart ? "batch" : "part of a batch") +
+                    " (\(payload.count) bytes) or keep a copy (\(store.lastError ?? "no detail")); not confirmed, so the band keeps it")
             }
         }
         // A sleep or workout record read only in part (a field Tether doesn't know cut it short) or that Tether

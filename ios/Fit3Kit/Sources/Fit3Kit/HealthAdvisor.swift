@@ -21,7 +21,7 @@ public struct HealthNormal: Equatable, Identifiable {
     }
 
     public let metric: Metric
-    /// The latest value: last night, today so far, or today's lowest heart rate.
+    /// The latest value: last night, today so far, or today's resting heart rate.
     public let latest: Double?
     /// What the latest value is: "last night", "so far today".
     public let latestLabel: String
@@ -482,7 +482,7 @@ public enum HealthAdvisor {
             parts.append("The latest reading was \(latest.value) bpm at \(f.clock(latest.at)).")
         }
         if parts.isEmpty { return "Your band hasn't sent heart rate readings yet." }
-        parts.append("Resting heart rate here is the lowest 10-minute average of the day, usually while you sleep.")
+        parts.append("Resting heart rate here is the lowest 10-minute average while you slept.")
         return parts.joined(separator: " ")
     }
 
@@ -583,6 +583,7 @@ public enum HealthAdvisor {
         let today: String
         let yesterday: String
         let weekAgo: String
+        /// The nights still kept in full, oldest first, without the days that only had a nap.
         let nights: [HealthStore.SleepNight]
         /// The night that ended today, if there is one.
         let lastNight: HealthStore.SleepNight?
@@ -607,7 +608,7 @@ public enum HealthAdvisor {
             yesterday = store.dayKey(daysBack: 1, from: now)
             weekAgo = store.dayKey(daysBack: 7, from: now)
             let start = store.dayKey(daysBack: HealthAdvisor.normalDays, from: now)
-            let allNights = store.sleepNights()
+            let allNights = store.sleepNights().filter(\.isNight)
             nights = allNights
             let last = allNights.last { $0.day == todayKey }
             lastNight = last
@@ -616,7 +617,8 @@ public enum HealthAdvisor {
             pastDays = past
             let stepsNow = days.last?.steps ?? 0
             stepsToday = stepsNow
-            let restingNow = store.heartDay(todayKey).resting
+            let restDays = store.restDays()
+            let restingNow = restDays[todayKey]?.resting
             restingToday = restingNow
             latestHeart = store.heartRate
             stress = store.stressReadings(now: now, days: 30)
@@ -657,7 +659,7 @@ public enum HealthAdvisor {
                                             typicalByNow: usual))
             }
             daysOfData = Set(stepDays.map(\.day) + earlier.map(\.day)).count
-            let restingDays = past.compactMap { store.heartDay($0.day).resting }.map(Double.init)
+            let restingDays = past.compactMap { restDays[$0.day]?.resting }.map(Double.init)
             if let n = HealthAdvisor.normal(restingDays, minWidth: 4) {
                 normals.append(HealthNormal(metric: .restingHeart, latest: restingNow.map(Double.init),
                                             latestLabel: "today", typical: n.typical, low: n.low, high: n.high,

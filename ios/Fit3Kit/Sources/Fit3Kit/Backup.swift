@@ -13,16 +13,23 @@ public struct HealthBackup {
     /// True when it holds no steps, readings, sleep or workouts.
     public var isEmpty: Bool {
         snapshot.bins.isEmpty && snapshot.days.isEmpty && snapshot.heart.isEmpty && snapshot.stressLog.isEmpty
-            && snapshot.spo2Log.isEmpty && snapshot.episodes.isEmpty && snapshot.workouts.isEmpty
+            && snapshot.spo2Log.isEmpty && snapshot.episodes.isEmpty && snapshot.restDays.isEmpty
+            && snapshot.workouts.isEmpty
     }
 
     /// Days with steps, nights with sleep and workouts, to show what a backup holds.
     public func counts(calendar: Calendar) -> (stepDays: Int, nights: Int, workouts: Int) {
-        var keys = HealthStore.DayKeys(calendar)
+        let clock = LocalTime(snapshot.zones, current: calendar.timeZone)
+        var keys = HealthStore.DayKeys(clock)
         var days = Set(snapshot.days.filter { $0.value.steps > 0 }.keys)
         for (start, bin) in snapshot.bins where bin.c > 0 { days.insert(keys.key(Int64(start))) }
-        let nights = Set(snapshot.episodes.map { keys.key($0.end) }).count
-        return (days.count, nights, snapshot.workouts.count)
+        var nights = Set(snapshot.restDays.keys)
+        for sleep in HealthStore.sleeps(snapshot.episodes, clock) {
+            guard let start = sleep.map(\.start).min(), let end = sleep.map(\.end).max(),
+                  HealthStore.isNight(start: start, end: end, clock) else { continue }
+            nights.insert(clock.day(end))
+        }
+        return (days.count, nights.count, snapshot.workouts.count)
     }
 }
 
@@ -115,6 +122,7 @@ public struct TetherBackup {
         guard fileVersion <= version else { throw Problem.newerVersion }
         let file: File
         do {
+            if let strict = HealthStore.Snapshot.strict { decoder.userInfo[strict] = true }
             file = try decoder.decode(File.self, from: raw)
         } catch {
             throw Problem.damaged(describe(error))
@@ -301,6 +309,14 @@ private struct Checker {
             try span(st.start, st.end, upTo: 2 * HealthStore.day, "a sleep stage")
             try number(st.kind, 0...10_000_000, "a sleep stage's kind")
         }
+        try count(s.restDays.count, 500, "nights in numbers")
+        for (key, night) in s.restDays {
+            guard Self.isDay(key) else { throw fail("a night isn't on a real day") }
+            try span(night.start, night.end, upTo: 3 * HealthStore.day, "a night in numbers")
+            try number(night.minutes, 0...10_000, "a night's minutes")
+            if let score = night.score { try number(score, 0...1_000, "a night's score") }
+            if let resting = night.resting { try number(resting, 0...10_000, "a night's heart rate") }
+        }
         try count(s.workouts.count, HealthStore.keepWorkouts, "workouts")
         var workoutIds = Set<String>()
         for w in s.workouts {
@@ -310,6 +326,12 @@ private struct Checker {
         if let t = s.lastSync { try time(t, "the last sync") }
         if let t = s.lastAsked { try time(t, "the last data request") }
         if let t = s.lastFullSync { try time(t, "the last full sync") }
+        try count(s.zones.count, LocalTime.keep, "time zones")
+        for entry in s.zones {
+            try time(entry.from, "a time zone")
+            guard TimeZone(identifier: entry.zone) != nil else { throw fail("a time zone isn't a real one") }
+        }
+        if let t = s.clearedBefore { try time(t, "the last deletion") }
     }
 
     func workout(_ w: Workout) throws {
@@ -331,7 +353,7 @@ private struct Checker {
     }
 
     func details(_ all: [String: HealthStore.DetailEntry]) throws {
-        try count(all.count, 60, "nights of sleep detail")
+        try count(all.count, HealthStore.keepDetails, "nights of sleep detail")
         for (key, entry) in all {
             try text(key, "a night's detail")
             if let id = entry.sleepId { try text(id, "a night's detail") }

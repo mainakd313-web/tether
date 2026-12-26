@@ -39,11 +39,11 @@ public enum SleepInsights {
             out.append("REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, close to the usual \(remUsual).")
         }
 
-        let inBed = max(night.inBedMinutes, 1)
-        if stages.awake * 100 >= inBed * 15 {
-            let longest = night.blocks.filter { $0.kind == HealthCodec.SleepStageKind.awake }.map(\.minutes).max() ?? 0
-            out.append("You lay awake or restless for \(minutes(stages.awake)), \(share(stages.awake, of: inBed))% of the night; "
-                       + "the longest stretch was \(minutes(longest)).")
+        let inBed = max(night.inBedMinutes, 1), awake = night.awakeMinutes ?? 0
+        if awake * 100 >= inBed * 15 {
+            let line = "You lay awake or restless for \(minutes(awake)), \(share(awake, of: inBed))% of the night"
+            let longest = night.wakes.map(\.minutes).max()
+            out.append(line + (longest.map { "; the longest stretch was \(minutes($0))." } ?? "."))
         }
 
         let earlier = nights.filter { $0.day < night.day && ($0.stages?.asleep ?? 0) > 0 }.suffix(7)

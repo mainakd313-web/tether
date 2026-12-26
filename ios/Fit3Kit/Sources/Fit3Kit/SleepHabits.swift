@@ -57,8 +57,7 @@ public struct SleepHabits: Equatable, Sendable {
         }
     }
 
-    /// Days after short nights against days after the others: the resting heart rate of the day the night
-    /// ended, which takes in the night's end, and that day's steps.
+    /// Short nights against the others: the resting heart rate of the night, and the steps of the day it ended.
     public struct ShortNights: Equatable, Sendable {
         public let short: Int
         public let other: Int
@@ -136,15 +135,18 @@ public struct SleepHabits: Equatable, Sendable {
 extension SleepHabits {
     /// The habits as of `now`, against a sleep goal of `goal` minutes.
     public static func make(_ store: HealthStore, now: Date, goal: Int = UserProfile.defaultSleepGoal) -> SleepHabits {
-        let cal = store.makeCalendar()
+        let clock = store.localTime
         let today = store.dayKey(now)
-        let all = store.sleepNights().filter { $0.day <= today && $0.minutes > 0 }
+        let sleeps = store.sleepNights().filter { $0.day <= today && $0.minutes > 0 }
+        let all = sleeps.filter(\.isNight)
 
         let since = store.dayKey(daysBack: habitDays - 1, from: now)
+        // A day without a night has its naps too: its longest sleep is one.
+        let napDays = sleeps.filter { $0.day >= since && !$0.isNight }
         let nights: [Night] = all.filter { $0.day >= since }.compactMap { night in
             guard let noon = store.date(ofDay: night.day) else { return nil }
-            return Night(day: night.day, date: noon, bedtime: clockOffset(night.start, day: night.day, cal),
-                         wake: clockOffset(night.end, day: night.day, cal), minutes: night.minutes, naps: night.naps.count,
+            return Night(day: night.day, date: noon, bedtime: clockOffset(night.start, day: night.day, clock),
+                         wake: clockOffset(night.end, day: night.day, clock), minutes: night.minutes, naps: night.naps.count,
                          napMinutes: night.napMinutes)
         }
 
@@ -153,20 +155,22 @@ extension SleepHabits {
         let balance = week.isEmpty ? nil : week.reduce(0) { $0 + $1.minutes - goal }
 
         return SleepHabits(nights: nights, bedtime: usual(nights.map(\.bedtime)), wake: usual(nights.map(\.wake)),
-                           balance: balance, balanceNights: week.count, naps: nights.reduce(0) { $0 + $1.naps },
-                           napMinutes: nights.reduce(0) { $0 + $1.napMinutes },
+                           balance: balance, balanceNights: week.count,
+                           naps: nights.reduce(0) { $0 + $1.naps } + napDays.reduce(0) { $0 + 1 + $1.naps.count },
+                           napMinutes: nights.reduce(0) { $0 + $1.napMinutes } + napDays.reduce(0) { $0 + $1.totalMinutes },
                            shortNights: shortNights(store, nights: all, now: now, today: today, goal: goal), goal: goal)
     }
 
-    /// Minutes after noon the day before `day`, by the clock, so a change of clocks overnight doesn't shift the
-    /// times: 720 is midnight, 1140 seven in the morning of `day`.
-    static func clockOffset(_ ms: Int64, day: String, _ cal: Calendar) -> Int {
+    /// Minutes after noon the day before `day`, by the clock where the iPhone was then, so neither a flight nor a
+    /// change of clocks overnight shifts the times: 720 is midnight, 1140 seven in the morning of `day`.
+    static func clockOffset(_ ms: Int64, day: String, _ clock: LocalTime) -> Int {
+        let cal = clock.calendar(at: ms)
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
         let parts = cal.dateComponents([.hour, .minute], from: date)
-        let clock = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         let key = HealthStore.dayKey(date, cal)
-        if key == day { return clock + 720 }
-        return key < day ? clock - 720 : clock + 2160
+        if key == day { return minutes + 720 }
+        return key < day ? minutes - 720 : minutes + 2160
     }
 
     /// The middle of the times, the range most fall in and how far they stray; nil before 7 nights.

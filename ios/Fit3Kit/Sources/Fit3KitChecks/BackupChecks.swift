@@ -1,5 +1,5 @@
 // Tether for iPhone. Checks for backups (TetherBackup), run by main.swift: a backup written and read back
-// gives the same data, restoring replaces what was there, and a file that isn't a backup as Tether wrote it
+// gives the same data, restoring adds to what's there, and a file that isn't a backup as Tether wrote it
 // is refused as a whole. Synthetic data only: made-up days, nothing taken from a real band.
 import Foundation
 import Fit3Kit
@@ -61,8 +61,9 @@ func runBackupChecks() {
         other.addStepBins([StepBin(start: today - 5 * day + 9 * hour, count: 999, walk: 999, run: 0, distance: 800,
                                    calories: 40, duration: 60_000)], now: now)
         let before = other.changes
-        check(other.restore(back.health, now: now) && other.daySummaries() == store.daySummaries()
-              && other.changes > before, "restoring replaces what was there, and counts as a change")
+        check(other.restore(back.health, now: now) && other.daySummary("2026-12-15").steps == 999
+              && other.daySummaries().filter { $0.key != "2026-12-15" } == store.daySummaries()
+              && other.changes > before, "restoring adds to what was there, and counts as a change")
 
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tether-backup-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
