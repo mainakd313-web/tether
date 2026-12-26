@@ -1,13 +1,15 @@
 // Sleep: one night at a time, last night first. Time asleep, time in bed, efficiency, the night against your
 // usual, the stages through the night (the band's, or Tether's estimate), the time in each stage, notes on
-// them, when you woke up, and the last 7 nights.
+// them, when you woke up, and the last 7 nights. A day without a night shows its nap, which isn't compared
+// with your nights.
 import Charts
+import Fit3Kit
 import SwiftUI
 
 struct SleepDetailView: View {
     @ObservedObject var model: TodayModel
-    /// When the chosen night started; nil means the last night.
-    @State private var chosen: Date?
+    /// The day of the chosen night, "YYYY-MM-DD"; nil means the last night.
+    @State private var chosen: String?
 
     var body: some View {
         let snapshot = model.snapshot
@@ -18,8 +20,8 @@ struct SleepDetailView: View {
         } content: {
             if let index {
                 SleepNightContent(night: nights[index], week: snapshot.sleepWeek,
-                                  usual: usualRows(snapshot, night: nights[index], isLast: index == nights.count - 1),
-                                  normalDays: snapshot.normalDays)
+                                  usual: usualRows(snapshot, night: nights[index]),
+                                  usualNights: snapshot.usualDays(.sleep))
             } else {
                 HealthEmptyState(systemName: "bed.double.fill", title: "No sleep yet",
                                  message: "Wear your band tonight to see your sleep here.", tint: Palette.sleep)
@@ -29,8 +31,8 @@ struct SleepDetailView: View {
     }
 
     /// The night's time asleep and deep sleep against your usual.
-    private func usualRows(_ snapshot: TodaySnapshot, night: SleepNightDetail, isLast: Bool) -> [UsualRow] {
-        let name = isLast ? "Last night" : "This night"
+    private func usualRows(_ snapshot: TodaySnapshot, night: SleepNightDetail) -> [UsualRow] {
+        let name = HealthRules.nightName(day: night.day, today: snapshot.today)
         var rows: [UsualRow] = []
         if let normal = snapshot.normal(.sleep) {
             rows.append(UsualRow(name: "Time asleep", normal: normal, value: Double(night.asleepMinutes), valueName: name))
@@ -43,7 +45,7 @@ struct SleepDetailView: View {
     }
 
     private func chosenIndex(_ nights: [SleepNightDetail]) -> Int? {
-        if let chosen, let index = nights.firstIndex(where: { $0.start == chosen }) { return index }
+        if let chosen, let index = nights.firstIndex(where: { $0.day == chosen }) { return index }
         return nights.isEmpty ? nil : nights.count - 1
     }
 }
@@ -53,7 +55,7 @@ private struct SleepHeader: View {
     let nights: [SleepNightDetail]
     let index: Int?
     let today: String
-    @Binding var chosen: Date?
+    @Binding var chosen: String?
 
     var body: some View {
         if let index {
@@ -75,7 +77,7 @@ private struct SleepHeader: View {
 
     private func pick(_ index: Int) {
         guard nights.indices.contains(index) else { return }
-        withMotion(Motion.snappy) { chosen = nights[index].start }
+        withMotion(Motion.snappy) { chosen = nights[index].day }
     }
 }
 
@@ -84,16 +86,19 @@ private struct SleepNightContent: View {
     let week: [SleepBar]
     /// The night against your usual; empty before a week of nights.
     let usual: [UsualRow]
-    let normalDays: Int
+    /// Nights with your band so far, for a usual.
+    let usualNights: Int
 
     var body: some View {
-        HealthStatsCard(title: "Summary", items: summary, note: note)
+        HealthStatsCard(title: "Summary", items: summary, note: night.note)
             .scrollReveal()
-        UsualRangeCard(rows: usual, tint: Palette.sleep,
-                       waiting: "After a week of nights with your band, Tether learns your usual sleep and shows "
-                           + "where each night stands.",
-                       daysOfData: normalDays)
-            .scrollReveal()
+        if night.isNight {
+            UsualRangeCard(rows: usual, tint: Palette.sleep,
+                           waiting: "After a week of nights with your band, Tether learns your usual sleep and shows "
+                               + "where each night stands.",
+                           daysOfData: usualNights, unit: "nights")
+                .scrollReveal()
+        }
         if !night.naps.isEmpty {
             SleepNapsCard(night: night)
                 .scrollReveal()
@@ -110,10 +115,14 @@ private struct SleepNightContent: View {
             SleepNotesCard(notes: night.notes, estimated: night.estimated)
                 .scrollReveal()
         }
-        SleepWakesCard(night: night)
-            .scrollReveal()
-        SleepWeekCard(bars: week, chosenDay: night.day)
-            .scrollReveal()
+        if let awakenings = night.awakenings {
+            SleepWakesCard(awakenings: awakenings, wakes: night.wakes)
+                .scrollReveal()
+        }
+        if week.contains(where: { $0.minutes > 0 }) {
+            SleepWeekCard(bars: week, chosenDay: night.day)
+                .scrollReveal()
+        }
     }
 
     private var summary: [HealthStat] {
@@ -124,19 +133,10 @@ private struct SleepNightContent: View {
         if let score = night.score {
             items.append(HealthStat(label: "Sleep score", value: "\(score)", tint: Palette.sleep))
         }
-        items.append(HealthStat(label: "Times awake", value: "\(night.awakenings)"))
-        return items
-    }
-
-    private var note: String? {
-        var lines: [String] = []
-        if night.efficiency != nil { lines.append("Efficiency is how much of your time in bed you were asleep.") }
-        if night.stages.isEmpty {
-            lines.append("There are no sleep stages for this night: Tether doesn't have the band's minute-by-minute record of it.")
-        } else if night.estimated {
-            lines.append("The stages are Tether's estimate, so they won't match your band's screen minute for minute.")
+        if let awakenings = night.awakenings {
+            items.append(HealthStat(label: "Times awake", value: "\(awakenings)"))
         }
-        return lines.isEmpty ? nil : lines.joined(separator: " ")
+        return items
     }
 }
 
@@ -156,7 +156,8 @@ private struct SleepStagesCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             SleepStagesChart(night: night)
-                .accessibilityLabel("Sleep stages through the night, from \(Format.clock(night.start)) to \(Format.clock(night.end)).")
+                .accessibilityLabel("Sleep stages through the \(night.isNight ? "night" : "nap"), "
+                    + "from \(Format.clock(night.start)) to \(Format.clock(night.end)).")
         }
     }
 }
@@ -184,15 +185,16 @@ private struct SleepStagesChart: View {
         .frame(height: 190)
     }
 
-    /// The night, stretched to any stage that runs past its ends.
+    /// The night from bedtime on, as long as it was, stretched to any stage that runs past its ends.
     private var span: ClosedRange<Date> {
         let start = Swift.min(night.start, night.segments.first?.start ?? night.start)
-        let end = Swift.max(night.end, night.segments.map { $0.end }.max() ?? night.end)
+        let wake = night.start.addingTimeInterval(TimeInterval(night.inBedMinutes) * 60)
+        let end = Swift.max(wake, night.segments.map { $0.end }.max() ?? wake)
         return start...Swift.max(end, start.addingTimeInterval(60))
     }
 }
 
-/// Minutes and share of the night in each stage.
+/// Minutes in each stage, and each stage's share of the time asleep.
 private struct SleepStageListCard: View {
     let stages: [SleepStageShare]
     let estimated: Bool
@@ -226,12 +228,18 @@ private struct SleepStageRow: View {
             if !typeSize.isAccessibilitySize {
                 Spacer(minLength: 8)
             }
-            Text(verbatim: "\(Format.minutes(share.minutes)), \(share.percent)%")
+            Text(verbatim: time)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
         .font(.body)
         .accessibilityElement(children: .combine)
+    }
+
+    /// "1 h 12 min, 17%"; the time awake has no share, because the shares are of the time asleep.
+    private var time: String {
+        let minutes = Format.minutes(share.minutes)
+        return share.percent.map { "\(minutes), \($0)%" } ?? minutes
     }
 }
 
@@ -264,16 +272,15 @@ private struct SleepNotesCard: View {
     }
 }
 
-// MARK: - Waking up
+// MARK: - Naps
 
-/// How often you woke up, and when: "Awake at 2:14 AM for 6 min".
 /// The day's other sleeps: an afternoon nap, an evening sleep. The band sends each one when it ends.
 private struct SleepNapsCard: View {
     let night: SleepNightDetail
 
     var body: some View {
         Card(tint: Palette.sleep) {
-            Text(night.naps.count == 1 ? "Nap" : "Naps").font(.cardTitle)
+            Text(title).font(.cardTitle)
             Text("\(Format.minutes(night.totalMinutes)) asleep in all")
                 .font(.headline)
             ForEach(night.naps) { nap in
@@ -289,17 +296,27 @@ private struct SleepNapsCard: View {
             }
         }
     }
+
+    /// On a day without a night the longest nap is the screen's own, and these come beside it.
+    private var title: String {
+        if night.isNight { return night.naps.count == 1 ? "Nap" : "Naps" }
+        return night.naps.count == 1 ? "Another nap" : "More naps"
+    }
 }
 
+// MARK: - Waking up
+
+/// How often you woke up, and when: "Awake at 2:14 AM for 6 min".
 private struct SleepWakesCard: View {
-    let night: SleepNightDetail
+    let awakenings: Int
+    let wakes: [SleepWake]
 
     var body: some View {
         Card(tint: Palette.sleep) {
             Text("Times awake").font(.cardTitle)
-            Text(HealthWords.wakeUps(night.awakenings))
+            Text(HealthWords.wakeUps(awakenings))
                 .font(.headline)
-            ForEach(night.wakes) { wake in
+            ForEach(wakes) { wake in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Circle()
                         .fill(Palette.sleepAwake)
@@ -347,7 +364,7 @@ private struct SleepWeekChart: View {
     let chosenDay: String
 
     var body: some View {
-        let showsChosen = bars.contains { $0.day == chosenDay }
+        let showsChosen = bars.contains { $0.day == chosenDay && $0.minutes > 0 }
         Chart(bars) { bar in
             BarMark(x: .value("Night", bar.date, unit: .day), y: .value("Hours", Double(bar.minutes) / 60))
                 .foregroundStyle(by: .value("Stage", bar.label))
@@ -361,7 +378,8 @@ private struct SleepWeekChart: View {
                 AxisGridLine().foregroundStyle(Palette.hairline)
                 AxisValueLabel {
                     if let hours = value.as(Double.self) {
-                        Text("\(Int(hours)) h")
+                        let minutes = Int((hours * 60).rounded())
+                        Text(minutes == 0 ? "0h" : Format.shortDuration(minutes))
                     }
                 }
                 .font(.caption)

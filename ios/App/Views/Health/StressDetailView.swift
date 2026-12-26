@@ -32,16 +32,19 @@ struct StressDetailView: View {
 
 private struct StressHeader: View {
     let latest: VitalLatest?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let latest {
             let level = StressLevel(value: latest.value)
-            let measured = HealthWords.measured(latest.at)
-            HealthHero(caption: "Latest",
-                       detail: HealthWords.isStale(latest.at) ? measured + ". Measure on your band for a new reading." : measured) {
-                HStack(alignment: .center, spacing: 12) {
-                    HealthNumber(value: latest.value, tint: Palette.stress)
-                    Chip(text: level.word, tint: level.tint)
+            let stale = HealthWords.isStale(latest.at)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            HealthHero(caption: "Latest", detail: HealthWords.measured(latest)) {
+                layout {
+                    HealthNumber(value: latest.value, tint: stale ? .secondary : Palette.stress)
+                    Chip(text: level.word, tint: stale ? .secondary : level.tint)
                 }
             }
         } else {
@@ -80,11 +83,17 @@ private struct StressLevelsCard: View {
 private struct StressLevelRow: View {
     let level: StressLevel
     let range: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center))
+        layout {
             Chip(text: level.word, tint: level.tint)
-            Spacer(minLength: 8)
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+            }
             Text(range)
                 .font(.subheadline)
                 .monospacedDigit()

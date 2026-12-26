@@ -27,19 +27,32 @@ final class TiltSource: ObservableObject {
     private var resting: Double?
     private var smoothed = 0.0
     private var observers: [NSObjectProtocol] = []
+    /// Tether is in front, as iOS last announced it. The app's own state can't be asked instead: when iOS announces
+    /// that Tether is about to leave the front, it still reads active.
+    private var front: Bool
 
     private init() {
-        let names: [Notification.Name] = [
-            UIApplication.didBecomeActiveNotification,
-            UIApplication.willResignActiveNotification,
-            .NSProcessInfoPowerStateDidChange,
-            UIAccessibility.reduceMotionStatusDidChangeNotification,
+        front = UIApplication.shared.applicationState == .active
+        // What each notice says about being in front. The last two say nothing about it.
+        let notices: [(name: Notification.Name, front: Bool?)] = [
+            (UIApplication.didBecomeActiveNotification, true),
+            (UIApplication.willResignActiveNotification, false),
+            (UIApplication.didEnterBackgroundNotification, false),
+            (Notification.Name.NSProcessInfoPowerStateDidChange, nil),
+            (UIAccessibility.reduceMotionStatusDidChangeNotification, nil),
         ]
-        for name in names {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.update() }
+        let center = NotificationCenter.default
+        for notice in notices {
+            let isFront = notice.front
+            observers.append(center.addObserver(forName: notice.name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.heard(front: isFront) }
             })
         }
+    }
+
+    private func heard(front: Bool?) {
+        if let front { self.front = front }
+        update()
     }
 
     /// A glint came on screen.
@@ -55,7 +68,7 @@ final class TiltSource: ObservableObject {
     }
 
     private var wanted: Bool {
-        users > 0 && motion.isDeviceMotionAvailable && UIApplication.shared.applicationState == .active
+        users > 0 && front && motion.isDeviceMotionAvailable
             && !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 

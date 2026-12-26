@@ -1,6 +1,6 @@
 // Your usual, on the screens of steps, heart rate and sleep: the middle of your last 4 weeks, the range 8 in
 // 10 days fell in, and where the day or night on screen sits in it. Tether's rules (HealthAdvisor in Fit3Kit)
-// work it out on the iPhone. Before a week of days, the card says what it will show.
+// work it out on the iPhone. Before a week of days or nights, the card says what it will show.
 import Fit3Kit
 import SwiftUI
 
@@ -24,8 +24,10 @@ struct UsualRangeCard: View {
     let tint: Color
     /// What the card says before there's a usual.
     let waiting: String
-    /// Past days with data so far; a usual needs `HealthAdvisor.minNormalDays` of them.
+    /// Past days or nights with the number so far; a usual needs `HealthAdvisor.minNormalDays` of them.
     let daysOfData: Int
+    /// "nights" where the number comes from the night.
+    var unit = "days"
 
     var body: some View {
         Card(tint: tint) {
@@ -38,7 +40,7 @@ struct UsualRangeCard: View {
                 let needed = HealthAdvisor.minNormalDays
                 if daysOfData < needed {
                     ScoreBar(fraction: Double(daysOfData) / Double(needed), tint: tint)
-                    Text("\(daysOfData) of \(needed) days so far")
+                    Text("\(daysOfData) of \(needed) \(unit) so far")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -64,13 +66,19 @@ struct UsualRangeCard: View {
 private struct UsualRowView: View {
     let row: UsualRow
     let tint: Color
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let head = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            head {
                 Text(row.name)
                     .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 8)
+                }
                 if let chip {
                     Chip(text: chip.text, tint: chip.tint)
                 }
@@ -99,7 +107,7 @@ private struct UsualRowView: View {
         let range = normal.metric == .steps ? normal.rangeText + " steps" : normal.rangeText
         var text = "Usually \(normal.text(normal.typical))\(each), most \(isSleep ? "nights" : "days") \(range)."
         if let value = row.value {
-            if row.byNow, let usual = normal.typicalByNow {
+            if row.byNow, let usual = HealthRules.usualByNow(normal) {
                 text += " By this time of day you usually have \(normal.text(usual)); today so far \(normal.text(value))."
             } else {
                 text += " \(row.valueName): \(normal.text(value))."
@@ -108,10 +116,11 @@ private struct UsualRowView: View {
         return text
     }
 
-    /// Where the shown value stands: today's steps against what's usual by now, anything else against the range.
+    /// Where the shown value stands: today's steps against what's usual by now, once that's enough to compare with;
+    /// anything else against the range.
     private var status: HealthNormal.Status? {
         guard let value = row.value else { return nil }
-        if row.byNow { return normal.status }
+        if row.byNow { return HealthRules.usualByNow(normal) == nil ? nil : normal.status }
         return normal.standing(value)
     }
 

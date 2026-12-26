@@ -92,18 +92,21 @@ struct ActivityRings: View {
     }
 }
 
-/// Distance, calories, active time and floors in a row; two by two, or one under another, when the text
-/// is too big for a row.
+/// Distance, calories, active time and floors in a row, each as wide as its text; two by two, or one under
+/// another, when that is too wide for a row.
 private struct ActivityMetrics: View {
     let activity: ActivityDay
 
     var body: some View {
         let items = Self.items(activity)
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 0) {
                 ForEach(items) { item in
                     cell(item)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize()
+                    if item.id != items.last?.id {
+                        Spacer(minLength: 8)
+                    }
                 }
             }
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 12) {

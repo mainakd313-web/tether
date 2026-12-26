@@ -106,16 +106,23 @@ struct HealthHero<Number: View>: View {
     }
 }
 
-/// A hero number that counts up when it first shows, with its unit beside it.
+/// A hero number that counts up when it first shows, with its unit beside it, or under it at the largest text
+/// sizes. A number too wide for the page shrinks rather than breaks.
 struct HealthNumber: View {
     let value: Int
     var unit: String? = nil
     let tint: Color
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+        layout {
             RollingNumber(value: value, font: nil, tint: tint)
                 .numberFont(size: 56)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
             if let unit {
                 Text(unit)
                     .font(.system(.title3, design: .rounded, weight: .semibold))
@@ -137,7 +144,8 @@ struct HealthNoNumber: View {
     }
 }
 
-/// ‹ Today ›: steps back through the days, or nights, the store keeps.
+/// ‹ Today ›: steps back through the days, or nights, the store keeps. At the largest text sizes the day stands
+/// above the buttons, so that it has the whole width.
 struct HealthDaySwitcher: View {
     let title: String
     let canGoBack: Bool
@@ -145,38 +153,62 @@ struct HealthDaySwitcher: View {
     var unit = "day"
     let onBack: () -> Void
     let onForward: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 28, height: 28)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 10) {
+                    name
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 12) {
+                        back
+                        Spacer(minLength: 12)
+                        forward
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    back
+                    name
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    forward
+                }
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .disabled(!canGoBack)
-            .accessibilityLabel("Previous \(unit)")
-
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity)
-                .contentTransition(.opacity)
-                .accessibilityAddTraits(.isHeader)
-
-            Button(action: onForward) {
-                Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .disabled(!canGoForward)
-            .accessibilityLabel("Next \(unit)")
         }
         .sensoryFeedback(.selection, trigger: title)
+    }
+
+    private var name: some View {
+        Text(title)
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .contentTransition(.opacity)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var back: some View {
+        step("chevron.left", action: onBack)
+            .disabled(!canGoBack)
+            .accessibilityLabel("Previous \(unit)")
+    }
+
+    private var forward: some View {
+        step("chevron.right", action: onForward)
+            .disabled(!canGoForward)
+            .accessibilityLabel("Next \(unit)")
+    }
+
+    private func step(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
     }
 }
 
@@ -237,15 +269,23 @@ struct HealthRangeCard: View {
     let level: String
     let levelTint: Color
     let advice: String
+    /// An old reading is grey, and so is its level.
+    var stale = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let head = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center))
         Card(tint: tint) {
-            HStack {
+            head {
                 Text(title).font(.cardTitle)
-                Spacer(minLength: 8)
-                Chip(text: level, tint: levelTint)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 8)
+                }
+                Chip(text: level, tint: stale ? .secondary : levelTint)
             }
-            RangeBar(value: Double(value), scale: scale, normal: typical, tint: tint, unit: unit)
+            RangeBar(value: Double(value), scale: scale, normal: typical, tint: stale ? .secondary : tint, unit: unit)
             HStack {
                 Text("\(Int(scale.lowerBound))\(unit)")
                 Spacer()
@@ -262,17 +302,19 @@ struct HealthRangeCard: View {
     }
 }
 
-/// Small values in a two-column grid, for a screen's stats card, with an optional line under them.
+/// Small values in a two-column grid, or one under another at the largest text sizes, for a screen's stats card,
+/// with an optional line under them.
 struct HealthStatsCard: View {
     let title: String
     let items: [HealthStat]
     var note: String? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let column = GridItem(.flexible(), spacing: 14, alignment: .leading)
         Card {
             Text(title).font(.cardTitle)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .leading),
-                                GridItem(.flexible(), alignment: .leading)],
+            LazyVGrid(columns: typeSize.isAccessibilitySize ? [column] : [column, column],
                       alignment: .leading, spacing: 14) {
                 ForEach(items) { item in
                     Metric(value: item.value, label: item.label, tint: item.tint)
