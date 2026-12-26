@@ -32,34 +32,74 @@ public struct HealthBackup {
         return newest < clock.day(HealthStore.ms(now) - HealthStore.keepHistoryDays * HealthStore.day)
     }
 
-    /// What a restore of it at `now` would bring: its days with steps, nights and workouts, as one set.
-    fileprivate func items(calendar: Calendar, now: Date) -> Set<String> {
-        let all = contents(calendar, now: now)
-        return Set(all.days.map { "steps \($0)" }).union(all.nights.map { "night \($0)" })
-            .union(all.workouts.map { "workout \($0)" })
+    /// Takes out what was recorded while a clock was wrong: what is dated more than a day after `created` (Unix ms),
+    /// and the raw detail of a night the band dated before 2000. Builds 34 to 41 wrote that into their backups; later
+    /// ones leave it out themselves (`HealthStore.backupHealth`). A time that no band's clock can show stays, and the
+    /// checks refuse it.
+    fileprivate mutating func leaveOutWrongDates(created: Int64) {
+        let limit = created + HealthStore.day, last = HealthCodec.bandTime([0xFF, 0xFF, 0xFF, 0xFF])
+        func fits(_ ms: Int64) -> Bool { ms <= limit || ms > last }
+        snapshot.bins = snapshot.bins.filter { fits(Int64($0.key)) }
+        snapshot.floors = snapshot.floors.filter { fits(Int64($0.key)) }
+        snapshot.heart = snapshot.heart.filter { fits(Int64($0.key)) }
+        snapshot.stressLog = snapshot.stressLog.filter { fits(Int64($0.key)) }
+        snapshot.spo2Log = snapshot.spo2Log.filter { fits(Int64($0.key)) }
+        for latest in [\.heartRate, \.stress, \.spo2] as [WritableKeyPath<HealthStore.Snapshot, HealthStore.Reading?>] {
+            if let at = snapshot[keyPath: latest]?.at, !fits(at) { snapshot[keyPath: latest] = nil }
+        }
+        snapshot.episodes.removeAll { !fits($0.end) }
+        snapshot.stages.removeAll { !fits($0.end) }
+        snapshot.workouts.removeAll { !fits($0.end) }
+        for time in [\.lastSync, \.lastAsked, \.lastFullSync] as [WritableKeyPath<HealthStore.Snapshot, Int64?>] {
+            if let at = snapshot[keyPath: time], !fits(at) { snapshot[keyPath: time] = nil }
+        }
+        details = details.filter { fits($0.value.at) && $0.value.at >= Checker.earliest }
     }
 
-    /// The days with steps, the days with a night ("YYYY-MM-DD") and the ids of the workouts.
-    private func contents(_ calendar: Calendar,
-                          now: Date?) -> (days: Set<String>, nights: Set<String>, workouts: Set<String>) {
+    /// What a backup holds, to count it and to compare two of them. Days are "YYYY-MM-DD".
+    fileprivate struct Contents {
+        /// The days with steps.
+        var days: Set<String>
+        /// The nights kept in full: the ids of their sleeps, each with the day it counts for.
+        var sleeps: [String: String] = [:]
+        /// The days of the older nights, which are only a few numbers.
+        var oldNights: Set<String>
+        /// The ids of the workouts.
+        var workouts: Set<String> = []
+
+        var nights: Set<String> { oldNights.union(sleeps.values) }
+
+        /// How much of this `other` lacks. A day can have two long sleeps, so those kept in full are told apart by
+        /// their ids, up to the day `other` holds as a few numbers.
+        func more(than other: Contents) -> Int {
+            let lacking = sleeps.filter { other.sleeps[$0.key] == nil && !other.oldNights.contains($0.value) }
+            return days.subtracting(other.days).count + lacking.count + oldNights.subtracting(other.nights).count
+                + workouts.subtracting(other.workouts).count
+        }
+    }
+
+    fileprivate func contents(_ calendar: Calendar, now: Date?) -> Contents {
         let clock = LocalTime(snapshot.zones, current: calendar.timeZone)
         var keys = HealthStore.DayKeys(clock)
-        var days = Set(snapshot.days.filter { $0.value.steps > 0 }.keys)
-        for (start, bin) in snapshot.bins where bin.c > 0 { days.insert(keys.key(Int64(start))) }
-        var nights = Set(snapshot.restDays.keys)
+        var out = Contents(days: Set(snapshot.days.filter { $0.value.steps > 0 }.keys),
+                           oldNights: Set(snapshot.restDays.keys))
+        for (start, bin) in snapshot.bins where bin.c > 0 { out.days.insert(keys.key(Int64(start))) }
         for sleep in HealthStore.sleeps(snapshot.episodes, clock) {
             guard let start = sleep.map(\.start).min(), let end = sleep.map(\.end).max(),
                   HealthStore.isNight(start: start, end: end, clock) else { continue }
-            nights.insert(clock.day(end))
+            let day = clock.day(end)
+            for part in sleep { out.sleeps[part.id] = day }
         }
         var workouts = snapshot.workouts
         if let now {
             let ms = HealthStore.ms(now), first = clock.day(ms - HealthStore.keepDays * HealthStore.day)
-            days = days.filter { $0 >= first }
-            nights = nights.filter { $0 >= first }
+            out.days = out.days.filter { $0 >= first }
+            out.sleeps = out.sleeps.filter { $0.value >= first }
+            out.oldNights = out.oldNights.filter { $0 >= first }
             workouts.removeAll { $0.end < ms - HealthStore.keepWorkoutDays * HealthStore.day }
         }
-        return (days, nights, Set(workouts.map(\.id)))
+        out.workouts = Set(workouts.map(\.id))
+        return out
     }
 }
 
@@ -153,7 +193,7 @@ public struct TetherBackup {
         }
         guard let fileVersion = header.version, fileVersion >= 1 else { throw Problem.damaged("it has no version") }
         guard fileVersion <= version else { throw Problem.newerVersion }
-        let file: File
+        var file: File
         do {
             if let strict = HealthStore.Snapshot.strict { decoder.userInfo[strict] = true }
             file = try decoder.decode(File.self, from: raw)
@@ -161,6 +201,11 @@ public struct TetherBackup {
             throw Problem.damaged(describe(error))
         }
         let check = Checker(now: now)
+        try check.time(file.created, "the backup")
+        var health = HealthBackup(snapshot: file.health, details: file.sleepDetail)
+        health.leaveOutWrongDates(created: file.created)
+        file.health = health.snapshot
+        file.sleepDetail = health.details
         try check.file(file)
         var photo: Data?
         if let text = file.photo {
@@ -171,8 +216,7 @@ public struct TetherBackup {
             photo = bytes
         }
         return TetherBackup(created: Date(timeIntervalSince1970: TimeInterval(file.created) / 1000), app: file.app,
-                            health: HealthBackup(snapshot: file.health, details: file.sleepDetail),
-                            profile: file.profile.cleaned(now: now), goals: file.goals, photo: photo)
+                            health: health, profile: file.profile.cleaned(now: now), goals: file.goals, photo: photo)
     }
 
     /// Where decoding stopped, for the log. Keys from the file are cut short.
@@ -213,7 +257,7 @@ public struct TetherBackup {
     /// Whether the folder may hold the only copy of something the iPhone no longer has: before this install's first
     /// backup there (Tether was deleted and installed again, or this is a new iPhone), and after the health data here
     /// began from nothing (`HealthStore.beganAfresh`) since the last one. The next backup would take the place of one
-    /// from the same day, and a week of them would push out all the others.
+    /// from the same day, and the person wouldn't hear that there's something to restore.
     public static func mustKeepEarlier(last: Date?, beganAfresh: Int64?) -> Bool {
         guard let last else { return true }
         return beganAfresh.map { $0 > HealthStore.ms(last) } ?? false
@@ -221,20 +265,23 @@ public struct TetherBackup {
 
     /// The daily backups that were in a folder before, to keep under names Tether never replaces or removes.
     public struct Earlier {
-        /// The files to write before anything else: their names and contents. Empty when nothing has to be kept, or
-        /// when it is already.
+        /// The files to write before anything else is written or removed: their names and contents. Empty when nothing
+        /// has to be kept, or when it is already.
         public var copies: [(name: String, contents: Data)] = []
         /// When the backups kept in the folder were made that have to be restored to bring back every day with steps,
         /// night and workout the iPhone lacks, the one that brings the most first.
         public var missing: [Date] = []
     }
 
-    /// Which of the daily backups in a folder to keep: the newest with something in it. If a newer one can't be opened
-    /// (it's damaged, or from a newer Tether), that one is kept as well. Nil when a file can't be read, as while iCloud
-    /// Drive can't fetch it: then nothing may be written there yet.
+    /// Which of the daily backups in a folder to keep: the newest that this install didn't write, and any others needed
+    /// to bring back every day with steps, night and workout in the folder. Tether may have been installed again more
+    /// than once, with days of backups in between. If one newer than those can't be opened (it's damaged, or from a
+    /// newer Tether), that one is kept as well. Nil when the newest can't be read, as while iCloud Drive can't fetch
+    /// it: then nothing may be written there yet. An older one that can't be read is looked at again before it goes
+    /// (`clearing`).
     /// - Parameters:
     ///   - names: the files in the folder.
-    ///   - new: the backup that's about to be written.
+    ///   - new: the backup that's about to be written, or has just been.
     ///   - own: when this install made its last backup, nil without one. Everything in that one is in the new one too,
     ///     unless the health data here began from nothing in between (`beganAfresh`).
     ///   - read: the contents of the file with this name.
@@ -249,44 +296,101 @@ public struct TetherBackup {
             if !names.contains(name) { out.copies.append((name, contents)) }
         }
         let known = mustKeepEarlier(last: own, beganAfresh: beganAfresh) ? nil : own
-        var kept: [TetherBackup] = [], unopened = false
+        var daily: [(contents: Data, backup: TetherBackup, isNewest: Bool)] = [], unopened = false, ownSeen = false
         for name in names.filter({ day(ofDailyName: $0) != nil }).sorted(by: >) {
-            guard let contents = read(name) else { return nil }
+            let isNewest = daily.isEmpty && !ownSeen
+            guard let contents = read(name) else {
+                if isNewest { return nil }
+                continue
+            }
             do {
                 let backup = try decode(contents, now: now)
-                if let known, abs(backup.created.timeIntervalSince(known)) < 1 { break }
-                if backup.isEmpty { continue }
-                keep(contents, as: earlierName(backup.created, calendar: calendar))
-                kept.append(backup)
-                break
-            } catch {
-                guard let problem = error as? Problem, problem != .notABackup, problem != .tooLarge, !unopened else {
-                    continue
+                if let known, abs(backup.created.timeIntervalSince(known)) < 1 {
+                    ownSeen = true
+                } else if !backup.isEmpty {
+                    daily.append((contents, backup, isNewest))
                 }
+            } catch {
+                guard isNewest, !unopened, let problem = error as? Problem, problem != .notABackup,
+                      problem != .tooLarge else { continue }
                 unopened = true
                 keep(contents, as: String(name.dropLast(5)) + " earlier.json")
             }
         }
-        // One kept there before may have more than the newest: Tether may have been installed again more than once.
-        for name in names.filter({ $0.hasPrefix("Tether backup ") && $0.hasSuffix(" earlier.json") }).sorted(by: >) {
-            if let backup = read(name).flatMap({ try? decode($0, now: now) }) { kept.append(backup) }
+        out.missing = needed(daily.map(\.backup) + kept(in: names, now: now, read: read).backups, beside: new.health,
+                             calendar: calendar, now: now)
+        for file in daily where file.isNewest || out.missing.contains(file.backup.created) {
+            keep(file.contents, as: earlierName(file.backup.created, calendar: calendar))
         }
-        out.missing = needed(kept, beside: new, calendar: calendar, now: now)
         return out
     }
 
-    /// When those of the kept backups were made that bring something `new` lacks: the one that brings the most, then
-    /// the one that brings the most of what is still missing, and so on.
-    private static func needed(_ kept: [TetherBackup], beside new: TetherBackup, calendar: Calendar,
+    /// The backups in the folder that were kept before, under names that end in "earlier", and whether each of their
+    /// files could be read.
+    private static func kept(in names: some Sequence<String>, now: Date,
+                             read: (String) -> Data?) -> (backups: [TetherBackup], allRead: Bool) {
+        let files = names.filter { $0.hasPrefix("Tether backup ") && $0.hasSuffix(" earlier.json") }.sorted(by: >)
+        let contents = files.compactMap(read)
+        return (contents.compactMap { try? decode($0, now: now) }, contents.count == files.count)
+    }
+
+    /// When those of the backups were made that bring something `here` lacks: the one that brings the most, then the
+    /// one that brings the most of what is still missing, and so on. What one brings is counted once it's put together
+    /// with the others, as a restore does it: a sleep that ended one evening in a backup may have gone on, and be the
+    /// next day's night by now.
+    private static func needed(_ backups: [TetherBackup], beside here: HealthBackup, calendar: Calendar,
                                now: Date) -> [Date] {
-        var here = new.health.items(calendar: calendar, now: now), out: [Date] = []
-        let all = kept.map { (created: $0.created, items: $0.health.items(calendar: calendar, now: now)) }
-        func added(_ items: Set<String>) -> Int { items.subtracting(here).count }
-        while let most = all.max(by: { added($0.items) < added($1.items) }), added(most.items) > 0 {
-            out.append(most.created)
-            here.formUnion(most.items)
+        var here = here, out: [Date] = []
+        var left = backups.map { (backup: $0, contents: $0.health.contents(calendar, now: now)) }
+        while true {
+            let known = here.contents(calendar, now: now)
+            left.removeAll { $0.contents.more(than: known) == 0 }
+            var most: (index: Int, brings: Int, together: HealthBackup)?
+            for (index, older) in left.enumerated() {
+                var together = here
+                together.snapshot = HealthStore.joined(older.backup.health.snapshot, here.snapshot,
+                                                       current: calendar.timeZone)
+                let brings = together.contents(calendar, now: now).more(than: known)
+                if brings > most?.brings ?? 0 { most = (index, brings, together) }
+            }
+            guard let most else { return out }
+            out.append(left.remove(at: most.index).backup.created)
+            here = most.together
         }
-        return out
+    }
+
+    /// What to do with the daily backups beyond the newest `keep` (`outdated`) once `new` is in the folder: the files
+    /// to remove, and, when one has a day with steps, a night or a workout that `new` lacks, what brings that back
+    /// (`earlier`), with the copies to write first if it isn't kept already. `new` lacks some when the iPhone was put
+    /// back to how it was a week ago, or when Tether was installed again with build 41 or an older one, which didn't
+    /// look at the backups in the folder. One that can't be read stays, and so do all of them while one has more and a
+    /// copy kept before can't be read.
+    public static func clearing(_ names: [String], keep: Int, today: String, beside new: TetherBackup, now: Date,
+                                calendar: Calendar = .current,
+                                read: (String) -> Data?) -> (remove: [String], earlier: Earlier?) {
+        func needed(_ backups: [TetherBackup], beside here: HealthBackup) -> [Date] {
+            Self.needed(backups, beside: here, calendar: calendar, now: now)
+        }
+        var old: [String: Data] = [:], more: [TetherBackup] = []
+        for name in outdated(names, keep: keep, today: today) {
+            guard let contents = read(name) else { continue }
+            old[name] = contents
+            guard let backup = try? decode(contents, now: now) else { continue }
+            if !needed([backup], beside: new.health).isEmpty { more.append(backup) }
+        }
+        guard !more.isEmpty else { return (old.keys.sorted(), nil) }
+        let (before, allRead) = kept(in: names, now: now, read: read)
+        guard allRead else { return ([], nil) }
+        var known = new.health
+        for backup in before {
+            known.snapshot = HealthStore.joined(backup.health.snapshot, known.snapshot, current: calendar.timeZone)
+        }
+        guard !needed(more, beside: known).isEmpty else {
+            return (old.keys.sorted(), Earlier(missing: needed(before, beside: new.health)))
+        }
+        let found = earlier(in: names, than: new, own: new.created, beganAfresh: nil, now: now, calendar: calendar,
+                            read: { old[$0] ?? read($0) })
+        return (found == nil ? [] : old.keys.sorted(), found)
     }
 
     // MARK: File names
@@ -349,8 +453,8 @@ public struct TetherBackup {
 
 // MARK: Checks
 
-/// Every check a backup's contents must pass. The limits sit well above what Tether keeps, so a backup it
-/// wrote always passes, and well inside what could make the app misbehave.
+/// Every check a backup's contents must pass. The limits let through whatever `HealthCodec` and `HealthStore` take from
+/// the band, so a backup Tether wrote always passes, and stay well inside what could make the app misbehave.
 private struct Checker {
     /// 1 January 2000, as for workouts.
     static let earliest: Int64 = 946_684_800_000
@@ -417,7 +521,6 @@ private struct Checker {
 
     func file(_ f: TetherBackup.File) throws {
         try text(f.app, "the app's version")
-        try time(f.created, "the backup")
         try health(f.health)
         try details(f.sleepDetail)
         guard f.goals.isValid else { throw fail("a goal is out of range") }
@@ -438,8 +541,8 @@ private struct Checker {
         for (key, total) in s.days {
             guard Self.isDay(key) else { throw fail("a day isn't a real day") }
             try number(total.steps, 0...10_000_000, "a day's steps")
-            try real(total.distance, 0...10_000_000, "a day's distance")
-            try real(total.calories, 0...1_000_000, "a day's calories")
+            try real(total.distance, 0...1_000_000_000, "a day's distance")
+            try real(total.calories, 0...100_000_000, "a day's calories")
             try number(total.active, 0...1_000_000_000, "a day's active time")
             try real(total.floors, 0...100_000, "a day's floors")
         }
@@ -469,13 +572,14 @@ private struct Checker {
         for st in s.stages {
             try text(st.sleepId, "a sleep stage's night")
             try span(st.start, st.end, upTo: 2 * HealthStore.day, "a sleep stage")
-            try number(st.kind, 0...10_000_000, "a sleep stage's kind")
+            try number(st.kind, Int(Int32.min)...Int(Int32.max), "a sleep stage's kind")
         }
         try count(s.restDays.count, 500, "nights in numbers")
         for (key, night) in s.restDays {
             guard Self.isDay(key) else { throw fail("a night isn't on a real day") }
-            try span(night.start, night.end, upTo: 3 * HealthStore.day, "a night in numbers")
-            try number(night.minutes, 0...10_000, "a night's minutes")
+            // Sleeps that follow each other without a gap count as one night.
+            try span(night.start, night.end, upTo: 40 * HealthStore.day, "a night in numbers")
+            try number(night.minutes, 0...60_000, "a night's minutes")
             if let score = night.score { try number(score, 0...1_000, "a night's score") }
             if let resting = night.resting { try number(resting, 0...10_000, "a night's heart rate") }
         }
@@ -498,20 +602,19 @@ private struct Checker {
 
     func workout(_ w: Workout) throws {
         try text(w.id, "a workout's id")
-        try number(w.kind, 0...10_000_000, "a workout's kind")
+        try number(w.kind, 0...Int(Int32.max), "a workout's kind")
         try span(w.start, w.end, upTo: 48 * HealthStore.hour, "a workout")
-        if let v = w.activeMs { try number(v, 0...(48 * 3_600_000), "a workout's moving time") }
+        if let v = w.activeMs { try number(v, 0...(7 * 86_400_000), "a workout's moving time") }
         if let v = w.distance { try real(v, 0...10_000_000, "a workout's distance") }
         if let v = w.steps { try number(v, 0...10_000_000, "a workout's steps") }
         for v in [w.maxSpeed, w.meanSpeed].compactMap({ $0 }) { try real(v, 0...1_000, "a workout's speed") }
         for v in [w.maxCadence, w.meanCadence, w.maxHeart, w.minHeart].compactMap({ $0 }) {
             try number(v, 0...10_000, "a workout's cadence or heart rate")
         }
-        // A sample about every 10 seconds of moving: 48 hours is 17,280.
-        try count(w.at.count, 20_000, "workout samples")
-        for v in w.at { try number(v, 0...1_000_000, "a workout sample's time") }
+        try count(w.at.count, 100_000, "workout samples")
+        for v in w.at { try number(v, 0...3_000_000, "a workout sample's time") }
         for v in w.heart { try number(v, 0...10_000, "a workout sample's heart rate") }
-        for v in w.metres { try number(v, 0...10_000_000, "a workout sample's distance") }
+        for v in w.metres { try number(v, 0...100_000_000, "a workout sample's distance") }
     }
 
     func details(_ all: [String: HealthStore.DetailEntry]) throws {
@@ -520,9 +623,11 @@ private struct Checker {
             try text(key, "a night's detail")
             if let id = entry.sleepId { try text(id, "a night's detail") }
             try time(entry.at, "a night's detail")
-            // A night is about 20 KB.
-            guard entry.data.utf8.count <= 2_000_000, let bytes = Data(base64Encoded: entry.data),
-                  bytes.count <= 1_500_000 else { throw fail("a night's detail can't be read") }
+            // A night is about 20 KB, but the batch it came in is kept whole, with weeks of other data at times.
+            guard entry.data.utf8.count <= (LargeDataReceiver.maxBytes / 3 + 1) * 4,
+                  let bytes = Data(base64Encoded: entry.data), bytes.count <= LargeDataReceiver.maxBytes else {
+                throw fail("a night's detail can't be read")
+            }
         }
     }
 }
