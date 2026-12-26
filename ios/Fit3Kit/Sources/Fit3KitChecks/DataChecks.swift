@@ -428,7 +428,7 @@ private enum DataCheckSuite {
         let stamp = aside.first.flatMap { Int($0.dropFirst("health.json.bad-".count)) }
         check(!damaged.loadFailed && damaged.daySummaries().isEmpty && damaged.lastError != nil,
               "a corrupt file starts an empty store and says why")
-        check(aside.count == 1 && !exists(damagedURL), "the corrupt file is moved aside (\(names(damagedDir)))")
+        check(aside.count == 1 && (try? Data(contentsOf: damagedURL)) != garbage, "the corrupt file is moved aside (\(names(damagedDir)))")
         check(stamp.map { $0 >= before && $0 <= after } == true, "as health.json.bad-<unix time>")
         check(aside.first.flatMap { try? Data(contentsOf: damagedDir.appendingPathComponent($0)) } == garbage,
               "with its bytes untouched")
@@ -443,7 +443,7 @@ private enum DataCheckSuite {
             let oddURL = oddDir.appendingPathComponent("health.json")
             try? Data(text.utf8).write(to: oddURL)
             let odd = HealthStore(fileURL: oddURL, timeZone: utc)
-            check(!odd.loadFailed && odd.daySummaries().isEmpty && !exists(oddURL) &&
+            check(!odd.loadFailed && odd.daySummaries().isEmpty && (try? Data(contentsOf: oddURL)) != Data(text.utf8) &&
                   names(oddDir).contains { $0.hasPrefix("health.json.bad-") }, "\(label) is kept aside and the store starts empty")
             remove(oddDir)
         }

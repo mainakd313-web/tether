@@ -117,6 +117,8 @@ public final class HealthStore {
         var zones: [LocalTime.Entry] = []
         /// When the person deleted the health data: what the band recorded before that stays out.
         var clearedBefore: Int64?
+        /// When Tether last began with an empty store because its file couldn't be used.
+        var startedAfresh: Int64?
 
         init() {}
 
@@ -155,6 +157,7 @@ public final class HealthStore {
             lastFullSync = try c.decodeIfPresent(Int64.self, forKey: .lastFullSync)
             zones = try c.decodeIfPresent([LocalTime.Entry].self, forKey: .zones) ?? []
             clearedBefore = try c.decodeIfPresent(Int64.self, forKey: .clearedBefore)
+            startedAfresh = try c.decodeIfPresent(Int64.self, forKey: .startedAfresh)
         }
     }
 
@@ -414,11 +417,14 @@ public final class HealthStore {
     private func load() {
         detailVersion += 1
         guard let url = fileURL else { return }
+        /// The file couldn't be used and is out of the way, under another name.
+        var beganAfresh = false
         switch Self.read(Snapshot.self, at: url) {
         case .loaded(var snapshot):
             if snapshot.version > Snapshot.currentVersion {
                 let kept = Self.moveAside(url)
                 data = Snapshot()
+                beganAfresh = kept != nil
                 lastError = "the health file is from a newer version of Tether; it was kept as \(kept ?? "is")"
             } else {
                 if snapshot.version < Snapshot.currentVersion { Self.migrate(&snapshot, timeZone ?? .autoupdatingCurrent) }
@@ -436,11 +442,19 @@ public final class HealthStore {
         case .corrupt(let why):
             let kept = Self.moveAside(url)
             data = Snapshot()
+            beganAfresh = kept != nil
             loadFailed = false
             lastError = "the health file couldn't be read (\(why)); it was kept as \(kept ?? "is")"
         }
         dirty = false
         changes += 1
+        if beganAfresh {
+            // Written at once, or a start before the next sync would take this for a new install.
+            let why = lastError
+            data.startedAfresh = Self.ms(Date())
+            dirty = true
+            if save() { lastError = why }
+        }
     }
 
     /// Opens the health file again if it couldn't be read before. True when the store can be used.
@@ -584,8 +598,13 @@ public final class HealthStore {
         s.lastAsked = past(s.lastAsked)
         s.lastFullSync = past(s.lastFullSync)
         s.clearedBefore = past(s.clearedBefore)
+        s.startedAfresh = nil
         return HealthBackup(snapshot: s, details: sleepDetailEntries().filter { past($0.value.at) })
     }
+
+    /// When the health data here last began from nothing, Unix ms: the person deleted it, or the health file couldn't
+    /// be used. Nil when it never did. A backup made before that may be the only copy of what came before.
+    public var beganAfresh: Int64? { [data.startedAfresh, data.clearedBefore].compactMap { $0 }.max() }
 
     /// When the newest sleep or workout kept ended, Unix ms. The band hands each of them over only once, so a backup
     /// made before it arrived lacks something no later sync can bring back.
@@ -678,8 +697,10 @@ public final class HealthStore {
 
         out.lastAsked = nil
         out.lastFullSync = nil
-        // Data deleted after the backup was made is wanted back; what was deleted before it stays out.
+        // Data deleted after the backup was made is wanted back; what was deleted before it stays out. Another
+        // backup may still hold more than this one, so when the store here was last empty isn't forgotten.
         out.clearedBefore = backup.clearedBefore
+        out.startedAfresh = [here.startedAfresh, here.clearedBefore].compactMap { $0 }.max()
         return out
     }
 

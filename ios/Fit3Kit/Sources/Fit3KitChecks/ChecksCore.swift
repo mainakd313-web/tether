@@ -26,6 +26,7 @@ func runCoreChecks() {
     CoreChecks.partsOfASleep()
     CoreChecks.timesAhead()
     CoreChecks.shares()
+    CoreChecks.beginningAfresh()
 }
 
 private enum CoreChecks {
@@ -34,6 +35,38 @@ private enum CoreChecks {
     static let day: Int64 = 86_400_000
     static let india = TimeZone(identifier: "Asia/Kolkata") ?? .current
     static let newYork = TimeZone(identifier: "America/New_York") ?? .current
+
+    // MARK: A store that began from nothing
+
+    static func beginningAfresh() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tether-afresh-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let now = ist("2026-12-26 09:00"), started = Int64(Date().timeIntervalSince1970 * 1000)
+
+        for (name, content) in [("damaged", "{\"version\": 2, \"bins\": "), ("newer", "{\"version\": 99}")] {
+            let url = folder.appendingPathComponent("\(name).json")
+            try? Data(content.utf8).write(to: url)
+            let first = store(url)
+            check((first.beganAfresh ?? 0) >= started && first.lastError != nil,
+                  "a \(name) health file: the store says when it began afresh, and why")
+            check((store(url).beganAfresh ?? 0) >= started, "and still says so after another start before any sync")
+            check((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+                .contains { $0.hasPrefix("\(name).json.bad-") } == true, "the \(name) file itself is kept")
+        }
+
+        let new = store(folder.appendingPathComponent("new.json"))
+        check(new.beganAfresh == nil, "a new install never began afresh")
+        _ = new.addStepBins([steps(now - hour, 100)], now: date(now))
+        let full = new.backupHealth(now: date(now))
+        new.clear(now: date(now))
+        check(new.beganAfresh == now, "deleting the health data counts as beginning afresh")
+        check(new.restore(full, now: date(now + minute)) && new.beganAfresh == now,
+              "restoring a backup doesn't forget it, because another backup may hold more")
+        let another = store()
+        check(another.restore(new.backupHealth(now: date(now + minute)), now: date(now + minute)) && another.beganAfresh == nil,
+              "a backup doesn't carry it to another iPhone")
+    }
 
     // MARK: Helpers
 
