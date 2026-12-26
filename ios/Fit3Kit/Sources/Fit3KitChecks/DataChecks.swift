@@ -370,7 +370,7 @@ private enum DataCheckSuite {
         let syncedAt = now + minute
         check(store.markSynced(date(syncedAt)) && HealthStore(fileURL: url, timeZone: india).lastSync == date(syncedAt),
               "markSynced saves at once")
-        store.addSleepDetail([1, 2, 3], info: SleepDetailInfo(uuid: "n1", sleepId: nil, at: now, bytes: 3), now: date(now))
+        store.addSleepDetail([1, 2, 3], info: SleepDetailInfo(uuid: "n1", sleepId: nil, at: now), now: date(now))
         check(exists(detail) && store.sleepDetailCount == 1, "a night's sleep detail goes in its own file")
         check(store.clear(now: date(now)) && !exists(detail), "clear deletes the sleep detail")
         check(store.daySummaries().isEmpty && store.lastSync == nil && store.stress == nil && store.sleepDetailCount == 0,
@@ -454,7 +454,7 @@ private enum DataCheckSuite {
         let withDetail = HealthStore(fileURL: detailDir.appendingPathComponent("health.json"), timeZone: utc)
         try? Data("[1,2".utf8).write(to: detailDir.appendingPathComponent("sleepdetail.json"))
         check(withDetail.sleepDetailCount == 0, "a corrupt sleep detail file reads as empty")
-        let night = SleepDetailInfo(uuid: "n1", sleepId: nil, at: now, bytes: 2)
+        let night = SleepDetailInfo(uuid: "n1", sleepId: nil, at: now)
         check(withDetail.addSleepDetail([9, 9], info: night, now: date(now)) && withDetail.sleepDetail("n1") == [9, 9],
               "a night's detail is stored in place of a corrupt file")
         check(names(detailDir).contains { $0.hasPrefix("sleepdetail.json.bad-") }, "which is kept aside")

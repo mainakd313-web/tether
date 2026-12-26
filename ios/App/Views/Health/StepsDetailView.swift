@@ -12,16 +12,11 @@ enum StepsRange: String, CaseIterable, Identifiable {
 }
 
 struct StepsDetailView: View {
-    @ObservedObject private var model: TodayModel
-    @State private var range: StepsRange
+    @ObservedObject var model: TodayModel
+    @State private var range = StepsRange.day
     /// The day shown on the Day view: 0 is today.
     @State private var daysBack = 0
     @AppStorage("goal.steps") private var goal = 6000
-
-    init(model: TodayModel, range: StepsRange) {
-        _model = ObservedObject(wrappedValue: model)
-        _range = State(initialValue: range)
-    }
 
     var body: some View {
         let snapshot = model.snapshot

@@ -421,7 +421,7 @@ func runBandChecks() {
         bringUp(answered, clock2)
         clock2.advance(10)
         check(sent(wire2).filter { $0.service == SapService.notifications && $0.message == [0x0d] }.count == 1, "answered at once: asked once")
-        check(answered.iconFormat == 3 && answered.iconSizes == [52, 112], "the session keeps the band's icon format and sizes")
+        check(answered.iconFormat == 3, "the session keeps the band's icon format")
         check(wire2.logs.contains("notification icons: format 3, sizes 52 and 112"), "the capability is logged")
     }
 
@@ -650,8 +650,7 @@ func runBandChecks() {
         check(NotificationCodec.parseBandCommand(h("9001060131")) == nil
               && NotificationCodec.parseBandCommand(h("161500160017001801190120012100")) == nil,
               "the band's other notification messages are no commands")
-        check(NotificationCodec.clearAllFromMobileRequest == [0x08] && NotificationCodec.deleteFromMobileRequest(sequence: 7) == [1, 1, 7, 0, 0, 0],
-              "phone-side clear and delete packets")
+        check(NotificationCodec.clearAllFromMobileRequest == [0x08], "the phone's own clear-all")
     }
 
     // MARK: Session: the band's answer to a new notification
@@ -695,7 +694,7 @@ func runBandChecks() {
               "the waiting note is answered as unconfirmed")
         check(wire.phases == [.setup, .ready, .setup] && session.phase == .setup, "the session runs setup again")
         check(!session.health.syncing && wire.outcomes == [.linkLost], "the running sync ends as link lost")
-        check(session.iconFormat == 0 && session.iconSizes.isEmpty, "the icon format is forgotten until the band answers again")
+        check(session.iconFormat == 0, "the icon format is forgotten until the band answers again")
         clock.advance(0.7)
         let again = sent(wire, from: start)
         check(again.contains { $0.service == SapService.oobe && $0.message == SapCodec.watchInfoRequest }
@@ -747,7 +746,7 @@ func runBandChecks() {
         let report = WeatherReport(city: "Testville", region: "", country: "", timeZoneId: "Asia/Kolkata",
                                    updated: clock.now, wmoCode: 2, isDay: true, temperature: 24, feelsLike: 25,
                                    high: 30, low: 18, yesterdayHigh: nil, yesterdayLow: nil, sunrise: nil, sunset: nil,
-                                   hours: [], fahrenheit: false)
+                                   hours: [])
         check(!session.sendWeather(report), "no weather before the band is ready")
         bringUp(session, clock)
         clock.advance(3)

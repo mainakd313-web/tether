@@ -340,17 +340,8 @@ public enum HealthCodec {
 
     // MARK: Records
 
-    static func isSync(_ m: [UInt8], _ type: Int) -> Bool {
-        m.count >= 6 && m[0] == 0x82 && m[2] == seqParam && Int(m[5]) == type
-    }
-
-    /// Type 7: one-minute step intervals, a "more" byte then 12 fixed fields each.
-    public static func parseStepBins(_ m: [UInt8]) -> [StepBin]? {
-        guard m.count >= 8, isSync(m, DataType.steps) else { return nil }
-        return stepRecords(m, from: 6)?.records
-    }
-
-    /// The step records of one type 7 param that starts at `offset`, and where the param ends.
+    /// Type 7: one-minute step intervals, a "more" byte then 12 fixed fields each. The records of one param that starts
+    /// at `offset`, and where the param ends.
     static func stepRecords(_ m: [UInt8], from offset: Int) -> (records: [StepBin], end: Int)? {
         let order: [UInt8] = [5, 1, 2, 3, 16, 17, 18, 19, 20, 21, 22, 23]
         var at = [Int](repeating: 0, count: 24)  // field id -> offset of its value
@@ -439,16 +430,7 @@ public enum HealthCodec {
         }
     }
 
-    static let vitalTypes: Set<Int> = [DataType.heartRate, DataType.sleep, DataType.stress, DataType.spo2]
-
     /// Types 10 (heart rate), 16 (sleep), 19 (stress), 112 (SpO2): length-prefixed records.
-    public static func parseVitals(_ m: [UInt8]) -> [VitalRecord]? {
-        guard m.count >= 12, m[0] == 0x82, m[2] == seqParam else { return nil }
-        let type = Int(m[5])
-        guard vitalTypes.contains(type) else { return nil }
-        return vitalRecords(m, type: type, from: 6)?.records
-    }
-
     /// The records of one vital param that starts at `offset`, where the param ends, and the fields that
     /// cut a record short. Every record carries its length, so a field Tether doesn't know (or one that
     /// runs past its record) only ends that record: the fields before it are kept and the next record is
@@ -558,13 +540,8 @@ public enum HealthCodec {
         }
     }
 
-    /// Type 17: sleep stages, eight fixed fields each, no length prefix.
-    public static func parseSleepStages(_ m: [UInt8]) -> [SleepStageRecord]? {
-        guard m.count >= 6, isSync(m, DataType.sleepStage) else { return nil }
-        return stageRecords(m, from: 6)?.records
-    }
-
-    /// The records of one type 17 param that starts at `offset`, and where the param ends.
+    /// Type 17: sleep stages, eight fixed fields each, no length prefix. The records of one param that starts at
+    /// `offset`, and where the param ends.
     static func stageRecords(_ m: [UInt8], from offset: Int) -> (records: [SleepStageRecord], end: Int)? {
         let widths: [UInt8: Int] = [1: 4, 2: 4, 3: 4, 5: 4, 82: 4, 151: 4, 153: 4, 85: 16]
         var off = offset
@@ -599,12 +576,7 @@ public enum HealthCodec {
     /// Fields seen on a real Fit3 (firmware AZE2): 117 uuid (16 bytes), 5 time, 151, 153, 83 the uuid of
     /// the type 16 night it belongs to (16 bytes), 173 the data (4-byte length, about 42 bytes a minute).
     /// nil when the layout differs.
-    public static func parseSleepDetail(_ m: [UInt8]) -> [SleepDetailInfo]? {
-        guard m.count >= 12, isSync(m, DataType.sleepDetail) else { return nil }
-        return detailRecords(m, from: 6)?.records
-    }
-
-    /// The records of one type 139 param that starts at `offset`, and where the param ends.
+    /// The records of one param that starts at `offset`, and where the param ends.
     static func detailRecords(_ m: [UInt8], from offset: Int)
         -> (records: [SleepDetailInfo], data: [Range<Int>?], end: Int)? {
         var off = offset
@@ -648,7 +620,7 @@ public enum HealthCodec {
                     return nil  // unknown field: its width is unknown
                 }
             }
-            out.append(SleepDetailInfo(uuid: uuid, sleepId: sleepId, at: at, bytes: length))
+            out.append(SleepDetailInfo(uuid: uuid, sleepId: sleepId, at: at))
             ranges.append(data)
             off = end
             if more == 0 { return (out, ranges, off) }
@@ -661,12 +633,7 @@ public enum HealthCodec {
     /// (4-byte length) that repeats the floors and the time as one float + u32 pair. Checked against all
     /// 818 floors records in two captures from a real Fit3 (firmware AZE2): the same order every time,
     /// the three times equal, whole floors, and an 8-byte blob equal to fields 16 and 1.
-    public static func parseFloors(_ m: [UInt8]) -> [FloorRecord]? {
-        guard m.count >= 6, isSync(m, DataType.floors) else { return nil }
-        return floorRecords(m, from: 6)?.records
-    }
-
-    /// The records of one type 141 param that starts at `offset`, and where the param ends.
+    /// The records of one param that starts at `offset`, and where the param ends.
     static func floorRecords(_ m: [UInt8], from offset: Int) -> (records: [FloorRecord], end: Int)? {
         var off = offset
         var out: [FloorRecord] = []
@@ -974,13 +941,11 @@ public struct SleepDetailInfo: Equatable {
     public let sleepId: String?
     /// Unix ms.
     public let at: Int64?
-    public let bytes: Int
 
-    public init(uuid: String?, sleepId: String?, at: Int64?, bytes: Int) {
+    public init(uuid: String?, sleepId: String?, at: Int64?) {
         self.uuid = uuid
         self.sleepId = sleepId
         self.at = at
-        self.bytes = bytes
     }
 }
 

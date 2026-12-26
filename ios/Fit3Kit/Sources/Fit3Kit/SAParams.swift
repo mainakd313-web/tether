@@ -1,5 +1,5 @@
 // Tether for iPhone. Helpers for the id/value parameters of Samsung SAMessage packets, shared by the
-// band-feature codecs (settings, tiles, quick panel, apps, weather, goals).
+// band-feature codecs (settings, weather, goals).
 // Port of the parameter helpers in SaMessageCodec.kt from yuriyurin/Fit3-App (GPL-3.0-only). See NOTICE.md.
 import Foundation
 
@@ -9,12 +9,6 @@ public enum SAParams {
     /// A fixed-format request: header (fixed, request, `id`), then the params.
     public static func fixedRequest(_ id: UInt8, _ params: [UInt8]...) -> [UInt8] {
         [id & 0x3f] + params.flatMap { $0 }
-    }
-
-    /// A fixed-format response: header (fixed, response, `id`), then the params. Samsung's plugin sends
-    /// some writes this way (sleep and theatre mode), so the band reads them as state, not as a question.
-    public static func fixedResponse(_ id: UInt8, _ params: [UInt8]...) -> [UInt8] {
-        [0x40 | (id & 0x3f)] + params.flatMap { $0 }
     }
 
     public static func boolParam(_ id: UInt8, _ value: Bool) -> [UInt8] {

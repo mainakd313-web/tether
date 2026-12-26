@@ -38,17 +38,14 @@ func runHealthAdvisorChecks() {
           "numbers are written as the iPhone's region writes them")
 
     let brief = HealthAdvisor.brief(store, now: now)
-    check(brief.normal(.sleep)?.typical == 450 && brief.normal(.sleep)?.days == 14, "your normal sleep from past nights")
-    check(brief.normal(.steps)?.typical == 7_800 && brief.normal(.steps)?.typicalByNow == 4_200,
+    // Your usual, on the screens of steps, heart rate and sleep.
+    let usual = HealthAdvisor.normals(store, now: now)
+    let sleepNormal = usualValue(.sleep, store, now), stepsNormal = usualValue(.steps, store, now)
+    check(sleepNormal?.typical == 450 && usual.days[.sleep] == 14, "your normal sleep from past nights")
+    check(stepsNormal?.typical == 7_800 && stepsNormal?.typicalByNow == 4_200 && usual.days[.steps] == 14,
           "your normal steps, and what you usually have by now")
-    check(brief.normal(.restingHeart)?.status == .above && brief.normal(.deepSleep) == nil,
+    check(usualValue(.restingHeart, store, now)?.status == .above && usualValue(.deepSleep, store, now) == nil,
           "today's resting heart rate is above your normal; no deep sleep normal without stages")
-    check(brief.summary.first?.hasPrefix("Last night you slept 5 h, 2 h 30 min less than your normal of 7 h 30 min") == true,
-          "the summary compares last night with your normal")
-    check(brief.summary.contains { $0.hasPrefix("3,600 steps so far today, about what you usually have by now") },
-          "the summary compares today's steps with the same time on other days")
-    check(brief.summary.contains { $0.hasPrefix("Resting heart rate 72 bpm, above your normal") },
-          "the summary says where today's resting heart rate stands")
     check(brief.alerts.contains { $0.hasPrefix("Your resting heart rate today, 72 bpm, is above your normal") },
           "a resting heart rate well above your normal is flagged")
     check(!brief.alerts.contains { $0.contains("three nights running") }, "one short night isn't flagged as a run")
@@ -78,7 +75,6 @@ func runHealthAdvisorChecks() {
           "a resting heart rate well above your usual scores low")
     check(status.score == 55 && status.level == .fair, "the parts weigh 40, 30 and 30")
     check(status.headline.hasPrefix("Your resting heart rate is up"), "the weakest part leads the headline")
-    check(brief.daysOfData == 14, "days of data for your normal")
     let goals = HealthAdvisor.brief(store, now: now, goals: HealthGoals(steps: 10_000, sleepMinutes: 300)).status
     check(goals.items[0].score == 100 && goals.items[1].score == 78 && goals.score == 63 && goals.level == .good
           && goals.items[0].detail == "Last night, 100% of your 5 h goal", "the goals set the scores")
@@ -86,16 +82,11 @@ func runHealthAdvisorChecks() {
           && HealthStatus.Level(score: 40) == .fair && HealthStatus.Level(score: 39) == .low, "the levels' edges")
 
     let empty = HealthAdvisor.brief(HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC")), now: now)
-    check(empty.normals.isEmpty && empty.summary == ["Wear your band and let it sync to see your day here."]
-          && empty.alerts.isEmpty, "without data the Health tab asks you to wear the band")
+    check(empty.alerts.isEmpty, "without data nothing needs a look")
     check(empty.status.score == nil && empty.status.items.allSatisfy { $0.score == nil && $0.value == nil }
-          && empty.status.headline.hasPrefix("Wear your band") && empty.daysOfData == 0,
+          && empty.status.headline.hasPrefix("Wear your band"),
           "without data there is no health status yet, and each part says how to get it")
 
-    // Your usual, on the screens of steps, heart rate and sleep.
-    let usual = HealthAdvisor.normals(store, now: now)
-    check(usual.normals == brief.normals && usual.daysOfData == 14, "the metric screens get the Health tab's normals")
-    let sleepNormal = brief.normal(.sleep)
     check(sleepNormal?.low == 430 && sleepNormal?.high == 470 && sleepNormal?.standing(300) == .below
           && sleepNormal?.standing(450) == .within && sleepNormal?.standing(500) == .above,
           "any night stands against the usual range")
@@ -119,4 +110,9 @@ func runHealthAdvisorChecks() {
     let quiet = HealthAdvisor.statusHistory(HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC")), now: now)
     check(quiet.days.count == 30 && quiet.average == nil && quiet.best == nil && quiet.levelsText == nil,
           "without data the history has no scores")
+}
+
+/// Your usual for one number, as the screens of steps, heart rate and sleep get it.
+func usualValue(_ metric: HealthNormal.Metric, _ store: HealthStore, _ now: Date) -> HealthNormal? {
+    HealthAdvisor.normals(store, now: now).normals.first { $0.metric == metric }
 }

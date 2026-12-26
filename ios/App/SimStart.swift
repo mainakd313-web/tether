@@ -34,6 +34,7 @@ enum SimStart {
                 try? files.copyItem(atPath: seed + "/" + name, toPath: folder.appendingPathComponent(name).path)
             }
         }
+        if env["SIM_KEEP"] == "1" { defaults.set(true, forKey: "keepAlive.enabled") }
         if env["SIM_PROFILE"] == "1" {
             var profile = UserProfile()
             profile.name = "Sam Example"

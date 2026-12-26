@@ -215,7 +215,6 @@ public final class HealthStore {
         public let end: Int64
         public let kind: Int
         public var id: Int64 { start }
-        public var minutes: Int { Int((Double(end - start) / 60_000).rounded()) }
     }
 
     /// A stretch awake in the middle of a night.
@@ -1893,14 +1892,6 @@ public final class HealthStore {
         earlyCache = (changes, zone, out)
         return out
     }
-
-    /// The sleep that ended on a local day, if the band recorded one.
-    public func sleepNight(_ day: String) -> SleepNight? {
-        sleepNights().first { $0.day == day }
-    }
-
-    /// The most recent day with sleep data.
-    public func latestSleep() -> SleepNight? { sleepNights().last }
 
     private func night(_ sleep: SleepDay, _ bandStages: [String: [Stage]]) -> SleepNight {
         let night = sleep.main

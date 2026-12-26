@@ -70,7 +70,7 @@ EXPECT = {
 }
 
 CURL = """#!/usr/bin/env python3
-import os, shutil, sys
+import os, sys
 args = sys.argv[1:]
 url, out = args[-1], args[args.index("-o") + 1]
 scenario = os.environ["TETHER_SCENARIO"]
@@ -88,7 +88,7 @@ FOREGROUND = """#!/bin/sh
 [ ! -s "$TETHER_OPENED" ]
 """
 BROWSER = """#!/usr/bin/env python3
-import json, os, subprocess, sys, time, urllib.request
+import json, os, sys, time, urllib.request
 what, folder, scenario = sys.argv[1], os.environ["TETHER_PAGES"], os.environ["TETHER_SCENARIO"]
 n = len(os.listdir(folder))
 name = os.path.join(folder, "%03d" % n)

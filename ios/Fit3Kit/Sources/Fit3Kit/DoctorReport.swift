@@ -43,21 +43,17 @@ public struct DoctorReport: Equatable, Sendable {
         public let light: Int
         public let deep: Int
         public let rem: Int
-        public let nights: Int
         /// Tether worked the stages out from the band's minute-by-minute record; the band measured none itself.
         public let estimated: Bool
     }
 
-    /// The lengths a report can cover, in days. Tether keeps heart rate and sleep for 30 days.
-    public static let lengths = [14, 28]
     /// Nights shorter than this many minutes count as short: 6 hours.
     public static let shortNight = 360
     /// Stress readings above this are high, as Tether shows them elsewhere.
     public static let highStress = 66
 
     public let days: Int
-    /// "YYYY-MM-DD" of the first day and the last, which is today.
-    public let firstDay: String
+    /// "YYYY-MM-DD" of the last day, which is today.
     public let lastDay: String
     /// Noon of the first and last day, for labels.
     public let firstDate: Date
@@ -127,12 +123,6 @@ public struct DoctorReport: Equatable, Sendable {
     public var hasData: Bool {
         !resting.isEmpty || !sleep.isEmpty || !spo2.isEmpty || !stress.isEmpty || !steps.isEmpty || !workouts.isEmpty
     }
-
-    /// The hour (0-23) and minute of a time given in minutes after noon the day before.
-    public static func clock(_ offset: Int) -> (hour: Int, minute: Int) {
-        let minutes = ((offset + 720) % 1440 + 1440) % 1440
-        return (minutes / 60, minutes % 60)
-    }
 }
 
 extension DoctorReport {
@@ -174,7 +164,7 @@ extension DoctorReport {
             let rem = staged.reduce(0) { $0 + $1.minutes.rem }
             let shares = SleepInsights.percents([awake, light, deep, rem])
             stages = Stages(awake: shares[0], light: shares[1], deep: shares[2], rem: shares[3],
-                            nights: staged.count, estimated: staged.contains { $0.estimated })
+                            estimated: staged.contains { $0.estimated })
         }
 
         let spo2 = store.spo2Readings(now: now, days: days + 1)
@@ -198,7 +188,7 @@ extension DoctorReport {
                                seconds: $0.seconds, distance: $0.distance, heart: $0.meanHeart) }
 
         return DoctorReport(
-            days: days, firstDay: firstDay, lastDay: today, firstDate: noon(firstDay), lastDate: noon(today),
+            days: days, lastDay: today, firstDate: noon(firstDay), lastDate: noon(today),
             resting: resting, restingAverage: WeekReport.average(restingValues), restingLowest: restingValues.min(),
             restingHighest: restingValues.max(), heartLowest: lowest, heartHighest: highest,
             sleep: nights.map { DayValue(day: $0.day, date: noon($0.day), value: $0.minutes) },

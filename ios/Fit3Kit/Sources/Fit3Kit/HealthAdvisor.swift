@@ -23,14 +23,10 @@ public struct HealthNormal: Equatable, Identifiable {
     public let metric: Metric
     /// The latest value: last night, today so far, or today's resting heart rate.
     public let latest: Double?
-    /// What the latest value is: "last night", "so far today".
-    public let latestLabel: String
     /// The middle of your past days (the median), and the range 8 in 10 of them fell in.
     public let typical: Double
     public let low: Double
     public let high: Double
-    /// How many past days it comes from.
-    public let days: Int
     /// For steps today: what you usually have by this time of day, or by the last sync, as today's steps run up to
     /// that. Nil when it can't be compared with today: before you usually have 100 steps, and when the last sync was
     /// over an hour ago or before midnight.
@@ -144,20 +140,12 @@ public struct HealthStatus: Equatable, Sendable {
 
 /// What the Health tab shows, worked out by Tether's rules from the band's numbers.
 public struct HealthBrief: Equatable {
-    /// Your normal for each number that has at least a week of days behind it.
-    public var normals: [HealthNormal] = []
-    /// Today in a few lines.
-    public var summary: [String] = []
     /// Numbers outside your normal that are worth a look.
     public var alerts: [String] = []
     /// Today's health status, for the ring round the profile picture.
     public var status = HealthStatus()
-    /// Past days in the last 4 weeks with steps or a night's sleep: your normal needs `minNormalDays`.
-    public var daysOfData = 0
 
     public init() {}
-
-    public func normal(_ metric: HealthNormal.Metric) -> HealthNormal? { normals.first { $0.metric == metric } }
 }
 
 /// Reads your health from the band's numbers: your normal over the last 4 weeks, today against it, and
@@ -188,20 +176,17 @@ public enum HealthAdvisor {
     public static func brief(_ store: HealthStore, now: Date, goals: HealthGoals = HealthGoals()) -> HealthBrief {
         let facts = Facts(store, now: now)
         var brief = HealthBrief()
-        brief.normals = facts.normals
-        brief.summary = summary(facts)
         brief.alerts = alerts(facts)
         brief.status = status(facts, goals: goals, flagged: !brief.alerts.isEmpty)
-        brief.daysOfData = facts.daysOfData
         return brief
     }
 
     /// Your normal for each number, without the rest of the brief: for the screens of steps, heart rate and sleep.
-    /// With the past days that have any data, and the past days or nights each number has to go on.
+    /// With the past days or nights each number has to go on.
     public static func normals(_ store: HealthStore, now: Date)
-        -> (normals: [HealthNormal], daysOfData: Int, days: [HealthNormal.Metric: Int]) {
+        -> (normals: [HealthNormal], days: [HealthNormal.Metric: Int]) {
         let facts = Facts(store, now: now)
-        return (facts.normals, facts.daysOfData, facts.days)
+        return (facts.normals, facts.days)
     }
 
     // MARK: The health status
@@ -359,44 +344,6 @@ public enum HealthAdvisor {
         return "\(share < 1 ? min(99, rounded) : rounded)%"
     }
 
-    static func summary(_ f: Facts) -> [String] {
-        var lines: [String] = []
-        if let night = f.lastNight {
-            var line = "Last night you slept \(minutes(night.minutes))"
-            if let normal = f.normal(.sleep) { line += compared(Double(night.minutes), normal, unit: .minutes) }
-            lines.append(line + ".")
-            if let stages = night.stages, stages.asleep > 0 {
-                var stageLine = "Deep sleep \(minutes(stages.deep)), REM sleep \(minutes(stages.rem))"
-                stageLine += night.estimated ? " (Tether's estimate)" : ""
-                if let normal = f.normal(.deepSleep) {
-                    stageLine += "; deep sleep is " + standing(Double(stages.deep), normal)
-                }
-                lines.append(stageLine + ".")
-            }
-        }
-        if f.stepsToday > 0 || f.normal(.steps) != nil {
-            var line = "\(stepCount(f.stepsToday)) so far today"
-            if let usual = f.normal(.steps)?.typicalByNow {
-                let ratio = Double(f.stepsToday) / usual
-                if ratio < 0.8 {
-                    line += ", fewer than the \(grouped(Int(usual.rounded()))) you usually have by now"
-                } else if ratio > 1.2 {
-                    line += ", more than the \(grouped(Int(usual.rounded()))) you usually have by now"
-                } else {
-                    line += ", about what you usually have by now"
-                }
-            }
-            lines.append(line + ".")
-        }
-        if let resting = f.restingToday {
-            var line = "Resting heart rate \(resting) bpm"
-            if let normal = f.normal(.restingHeart) { line += ", " + standing(Double(resting), normal) }
-            lines.append(line + ".")
-        }
-        if lines.isEmpty { lines.append("Wear your band and let it sync to see your day here.") }
-        return lines
-    }
-
     static func alerts(_ f: Facts) -> [String] {
         var out: [String] = []
         if let normal = f.normal(.restingHeart), let resting = f.restingToday, Double(resting) >= normal.high + 3 {
@@ -501,7 +448,7 @@ public enum HealthAdvisor {
         }
         let when = night.day == f.today ? "Last night" : "On your last recorded night, ending \(f.dayName(night.day)),"
         var line = "\(when) you slept \(minutes(night.minutes)), from \(f.clock(night.start)) to \(f.clock(night.end))"
-        if let normal = f.normal(.sleep) { line += compared(Double(night.minutes), normal, unit: .minutes) }
+        if let normal = f.normal(.sleep) { line += compared(Double(night.minutes), normal) }
         parts.append(line + ".")
         if night.awakenings > 0 {
             parts.append("You woke up \(night.awakenings == 1 ? "once" : "\(night.awakenings) times").")
@@ -720,14 +667,12 @@ public enum HealthAdvisor {
 
     // MARK: Words
 
-    enum Unit { case minutes, count, bpm }
-
-    /// ", about your normal of 7 h 5 min" or ", 52 min less than your normal of 7 h 38 min".
-    static func compared(_ value: Double, _ normal: HealthNormal, unit: Unit) -> String {
+    /// A night's minutes: ", about your normal of 7 h 5 min" or ", 52 min less than your normal of 7 h 38 min".
+    static func compared(_ value: Double, _ normal: HealthNormal) -> String {
         let difference = value - normal.typical
         let text = normal.text(normal.typical)
         if value >= normal.low && value <= normal.high && abs(difference) < 20 { return ", about your normal of \(text)" }
-        let amount = unit == .minutes ? minutes(Int(abs(difference).rounded())) : grouped(Int(abs(difference).rounded()))
+        let amount = minutes(Int(abs(difference).rounded()))
         return ", \(amount) \(difference > 0 ? "more" : "less") than your normal of \(text)"
     }
 
@@ -816,8 +761,6 @@ public enum HealthAdvisor {
         let stress: [HealthStore.Reading]
         let spo2: [HealthStore.Reading]
         let normals: [HealthNormal]
-        /// Past days in the window with steps or a night's sleep.
-        let daysOfData: Int
         /// Past days or nights in the window with each of the numbers.
         let days: [HealthNormal.Metric: Int]
         /// A past moment as the iPhone's clock showed it then, in the iPhone's own style: "8:00 PM" or "20:00".
@@ -897,14 +840,12 @@ public enum HealthAdvisor {
             let earlier = allNights.filter { $0.day >= start && $0.day < todayKey }
             if let n = HealthAdvisor.normal(earlier.map { Double($0.minutes) }, minWidth: 40) {
                 normals.append(HealthNormal(metric: .sleep, latest: last.map { Double($0.minutes) },
-                                            latestLabel: "last night", typical: n.typical, low: max(0, n.low),
-                                            high: n.high, days: earlier.count, typicalByNow: nil))
+                                            typical: n.typical, low: max(0, n.low), high: n.high, typicalByNow: nil))
             }
             let staged = earlier.compactMap { $0.stages }.filter { $0.asleep > 0 }
             if let n = HealthAdvisor.normal(staged.map { Double($0.deep) }, minWidth: 15) {
                 normals.append(HealthNormal(metric: .deepSleep, latest: last?.stages.map { Double($0.deep) },
-                                            latestLabel: "last night", typical: n.typical, low: max(0, n.low),
-                                            high: n.high, days: staged.count, typicalByNow: nil))
+                                            typical: n.typical, low: max(0, n.low), high: n.high, typicalByNow: nil))
             }
             let stepDays = past.filter { $0.hasData && $0.day != open }
             if let n = HealthAdvisor.normal(stepDays.map { Double($0.steps) }, minWidth: 1_000) {
@@ -912,16 +853,14 @@ public enum HealthAdvisor {
                 let moment = Date(timeIntervalSince1970: TimeInterval(upTo) / 1000)
                 let byNow = isFresh ? store.steps(on: stepDays.map(\.day), upTo: moment).values.map(Double.init) : []
                 let usual = HealthAdvisor.normal(byNow, minWidth: 0)?.typical ?? 0
-                normals.append(HealthNormal(metric: .steps, latest: Double(stepsNow), latestLabel: "so far today",
-                                            typical: n.typical, low: max(0, n.low), high: n.high, days: stepDays.count,
+                normals.append(HealthNormal(metric: .steps, latest: Double(stepsNow), typical: n.typical,
+                                            low: max(0, n.low), high: n.high,
                                             typicalByNow: usual >= HealthAdvisor.minStepsByNow ? usual : nil))
             }
-            daysOfData = Set(stepDays.map(\.day) + earlier.map(\.day)).count
             let restingDays = past.compactMap { store.restingHeart($0.day) }.map(Double.init)
             if let n = HealthAdvisor.normal(restingDays, minWidth: 4) {
                 normals.append(HealthNormal(metric: .restingHeart, latest: restingNow.map(Double.init),
-                                            latestLabel: "today", typical: n.typical, low: n.low, high: n.high,
-                                            days: restingDays.count, typicalByNow: nil))
+                                            typical: n.typical, low: n.low, high: n.high, typicalByNow: nil))
             }
             self.normals = normals
             days = [.sleep: earlier.count, .deepSleep: staged.count, .steps: stepDays.count, .restingHeart: restingDays.count]

@@ -40,14 +40,6 @@ public enum SAMessage {
         [header(format: formatFixed, type: typeRequest, id: id)] + params.flatMap { $0 }
     }
 
-    public static func byteParam(_ id: Int, _ value: Int) -> [UInt8] {
-        [UInt8(id), UInt8(value)]
-    }
-
-    public static func shortParam(_ id: Int, _ value: Int) -> [UInt8] {
-        [UInt8(id), UInt8(value & 0xff), UInt8((value >> 8) & 0xff)]
-    }
-
     public static func intParam(_ id: Int, _ value: Int32) -> [UInt8] {
         [UInt8(id)] + le(UInt32(bitPattern: value))
     }

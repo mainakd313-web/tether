@@ -15,6 +15,7 @@ PARTS = {
     "large-band": "Tour/testLargeTextBand",
     "india": "Tour/testIndia Tour/testIndiaHealth Tour/testIndiaBand",
     "germany": "Tour/testGermany Tour/testGermanyHealth",
+    "keep": "Tour/testKeepRunning",
     "states-band": "Tour/testBandStates",
     "states-install": "Tour/testInstallStates",
     "states-data": "Tour/testDataStates",

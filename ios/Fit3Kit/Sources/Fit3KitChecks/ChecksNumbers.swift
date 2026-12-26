@@ -62,7 +62,7 @@ private enum NumberChecks {
         s.addVitals([night(0), pulse(0, 63)] + values.enumerated().flatMap { index, value in
             [night(Int64(index) + 1), pulse(Int64(index) + 1, value)]
         }, now: now)
-        let normal = HealthAdvisor.brief(s, now: now).normal(.restingHeart)
+        let normal = usualValue(.restingHeart, s, now)
         check(normal?.high == 63 && normal?.status == .within,
               "a value inside the range on screen isn't above it (\(normal?.rangeText ?? "none"), \(normal?.high ?? 0))")
         check(normal?.standing(64) == .above && normal?.standing(57) == .below, "one outside it is")
@@ -167,13 +167,13 @@ private enum NumberChecks {
     static func reportsOfAnOpenDay() {
         let s = openYesterday(2_500), now = date(today + 10 * hour)
         let week = WeekReport.make(s, now: now, firstWeekday: 1)
-        check(week.summary.averageSteps == 7_800 && week.summary.stepDays == 5
+        check(week.summary.averageSteps == 7_800
               && week.stepsChange == "about the same as the same days last week",
               "the weekly report leaves the day out, and that of the week before (\(week.stepsChange ?? "none"))")
         check(week.summary.nights == 6 && week.previous.nights == 6,
               "the nights up to it count, against as many of last week (\(week.previous.nights))")
         let sunday = WeekReport.make(s, now: date(today + day + 10 * hour), weeksBack: 1, firstWeekday: 1)
-        check(sunday.summary.averageSteps == 7_800 && sunday.summary.stepDays == 5, "so does a week that has ended since")
+        check(sunday.summary.averageSteps == 7_800, "so does a week that has ended since")
 
         let normal = HealthAdvisor.normals(s, now: now)
         check(normal.days[.steps] == 13 && normal.normals.first { $0.metric == .steps }?.low == 7_300,

@@ -41,7 +41,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.
 main { max-width: 34rem; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
 h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85%; margin: 8px 0 10px; }
 .lead { color: var(--muted); margin: 0 0 20px; }
-.part { font-size: 1.5625rem; line-height: 1.15; font-weight: 750; font-stretch: 88%; margin: 40px 0 6px; }
+.part { font-size: 1.5625rem; line-height: 1.15; font-weight: 750; font-stretch: 88%; margin: 44px 0 6px; }
 .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: step; }
 .step {
   counter-increment: step;
@@ -58,13 +58,11 @@ h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85
 .step p, .card p { margin: 0 0 12px; }
 .step p:last-child, .card p:last-child { margin-bottom: 0; }
 .card { background: var(--surface); border-radius: 18px; padding: 18px 18px 20px; margin-top: 14px; }
-.card + .part { margin-top: 44px; }
 .btn {
   display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0 18px;
   border: 0; border-radius: 999px; background: var(--ink); color: var(--paper);
   font: 650 1rem/1 var(--font); text-decoration: none; cursor: pointer;
 }
-.btn:disabled { opacity: 0.4; cursor: default; }
 .btn.go { min-height: 56px; background: var(--go); color: var(--on-go); font-size: 1.125rem; }
 .todo { margin: 0 0 18px; padding: 0; list-style: none; counter-reset: todo; }
 .todo li { counter-increment: todo; position: relative; padding-left: 1.75rem; margin: 0 0 10px; }
@@ -160,7 +158,7 @@ footer p { margin: 0 0 8px; }
     <li class="step"><div>
       <h2>Trust it, then connect your band</h2>
       <p>In Settings, open General, then VPN &amp; Device Management. Tap your Apple Account, then Trust.</p>
-      <p>Open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
+      <p>Open Tether and follow its short guide, which finds your band. Then, in the Band tab, open Notifications and follow the steps, so your texts show on the band.</p>
     </div></li>
   </ol>
 

@@ -69,7 +69,7 @@ private enum TodayChecks {
         s.addVitals([sleep(start, start + 300 * minute, id.hex)], now: now)
         let message = sleepRecordMessage(minutes: madeUpNight(), uuid: [UInt8](repeating: 0x77, count: 16), night: id,
                                          at: start)
-        s.addSleepDetail(message, info: HealthCodec.parseSleepDetail(message)?.first, now: now)
+        s.addSleepDetail(message, info: HealthCodec.parseSyncData(message).sleepDetails.first, now: now)
         return s
     }
 
@@ -140,7 +140,7 @@ private enum TodayChecks {
             s.markSynced(date(today + time))
             let normal = HealthAdvisor.normals(s, now: date(today + time)).normals.first { $0.metric == .steps }
             check(normal != nil, "two weeks of steps have a usual")
-            return normal.flatMap { HealthRules.usualByNow($0) }
+            return normal?.typicalByNow
         }
         check(usualByNow(at: 7 * hour + 30 * minute) == nil,
               "30 usual steps by half past seven say nothing about your pace")

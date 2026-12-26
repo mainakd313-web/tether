@@ -157,6 +157,33 @@ final class Tour: XCTestCase {
         }
     }
 
+    /// "Keep Tether running" with its choice for Low Power Mode: as it comes, switched off, and after a new start.
+    func testKeepRunning() {
+        continueAfterFailure = true
+        for (name, large) in [("keep", false), ("keep-large", true)] {
+            let w = Walker(name)
+            let row = w.app.switches.matching(NSPredicate(format: "label CONTAINS %@", "Pause in Low Power Mode")).firstMatch
+            w.start(largeText: large, with: ["SIM_KEEP": "1"])
+            w.tab("Band")
+            // A tap on the words only brings the row into view; the switch itself is at its right end.
+            guard w.tap("Pause in Low Power Mode", kinds: [.switch]) else { continue }
+            w.picture("as-it-comes")
+            w.note("at first: \(row.value ?? "?"), read out as: \(row.label)")
+            XCTAssertEqual(row.value as? String, "1", "on at first")
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            w.pause(1)
+            w.picture("goes-on")
+            w.note("after a tap: \(row.value ?? "?"), read out as: \(row.label)")
+            XCTAssertEqual(row.value as? String, "0", "off after a tap")
+            w.start(clean: false, largeText: large, with: ["SIM_KEEP": "1"])
+            w.tab("Band")
+            guard w.tap("Pause in Low Power Mode", kinds: [.switch]) else { continue }
+            w.picture("after-a-new-start")
+            w.note("after a new start: \(row.value ?? "?")")
+            XCTAssertEqual(row.value as? String, "0", "still off after a new start")
+        }
+    }
+
     // MARK: States that take a real band, a long wait or a certain day to see
 
     func testBandStates() {

@@ -9,13 +9,8 @@ public enum OobeCodec {
     public static let userAgreementRequest: [UInt8] = [0x84, 0x01, 0x01]
 
     /// Message 3: language, roaming, epoch seconds (ASCII), UTC offset, 24h flag.
-    /// Also used on its own to sync the time.
-    public static func initSettingsRequest(date: Date, timeZone: TimeZone, localeId: Int, hour24: Bool = true) -> [UInt8] {
-        initSettingsRequest(date: date, offset: timeZone.secondsFromGMT(for: date), localeId: localeId, hour24: hour24)
-    }
-
-    /// The same with the offset from UTC in seconds.
-    static func initSettingsRequest(date: Date, offset: Int, localeId: Int, hour24: Bool) -> [UInt8] {
+    /// Also used on its own to sync the time. `offset` is from UTC, in seconds.
+    public static func initSettingsRequest(date: Date, offset: Int, localeId: Int, hour24: Bool) -> [UInt8] {
         precondition((0...0xffff).contains(localeId))
         let absOffset = abs(offset)
         let epoch = Array(String(Int64(date.timeIntervalSince1970.rounded(.down))).utf8)
@@ -74,16 +69,6 @@ public enum BatteryCodec {
         }
         guard let l = level, let c = charging else { return nil }
         return Reading(percent: l, charging: c != 0)
-    }
-}
-
-public enum SettingsCodec {
-    public static let msgLanguage = 1
-    public static let msgFullSettings = 32
-    public static let fullSettingsRequest = SAMessage.fixedRequest(msgFullSettings)
-
-    public static func languagePacket(localeId: Int) -> [UInt8] {
-        SAMessage.fixedRequest(msgLanguage, SAMessage.shortParam(4, localeId))
     }
 }
 

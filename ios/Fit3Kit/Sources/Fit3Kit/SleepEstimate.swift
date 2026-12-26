@@ -21,9 +21,6 @@ import Foundation
 /// - the 4th and 5th aren't used.
 /// The record runs a few minutes past the night's end; those minutes are left out.
 public enum SleepEstimate {
-    /// Bump when the method changes.
-    public static let version = 1
-
     /// Fewer usable minutes than this and there's too little to go on: no estimate.
     static let minUsableMinutes = 30
 
