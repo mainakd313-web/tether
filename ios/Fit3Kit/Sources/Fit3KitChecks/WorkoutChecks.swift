@@ -141,6 +141,11 @@ private enum WorkoutCheckSuite {
         let long = HealthCodec.parseSyncData(batch(seq: 3, [fields(Options(samples: 3000))]))
         check(long.workouts.first?.at.count == 3000 && long.workouts.first?.complete == true,
               "a record over 64 KB, a long workout's, reads")
+        func samplesKept(_ count: Int) -> Int? {
+            HealthCodec.parseSyncData(batch(seq: 3, [fields(Options(samples: count))])).workouts.first?.at.count
+        }
+        check(samplesKept(20_000) == 20_000 && samplesKept(20_001) == 0,
+              "a workout with more than 20,000 samples is kept without its curve")
     }
 
     // MARK: What Tether works out

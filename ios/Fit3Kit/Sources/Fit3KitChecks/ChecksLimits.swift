@@ -34,7 +34,9 @@ private enum LimitChecks {
 
     /// Four weeks cut into 3,000 sleeps of 5 minutes with 15,000 stages, then a real night.
     static func manySleeps() {
-        let s = store(), first = now - 28 * day
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tether-sleeps-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let s = store(file), first = now - 28 * day
         let starts = (0..<3_000).map { first + Int64($0) * 13 * minute }
         s.addVitals(starts.enumerated().map { sleep($1, $1 + 5 * minute, "s\($0)") }, now: date(now))
         check(parts(s).count == 1_000, "at most 1,000 sleeps are kept: \(parts(s).count)")
@@ -57,6 +59,10 @@ private enum LimitChecks {
         check(last?.minutes == 420 && last?.stages?.deep == 120 && last?.stages?.light == 300,
               "last night is there beside them, with its stages: \(String(describing: last?.stages))")
         check(restores(s), "and a backup of all that can be restored")
+        let saved = s.save() ? try? Data(contentsOf: file) : nil
+        let stored = saved.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        check((stored?["stages"] as? [Any])?.count == 10_000,
+              "at most 10,000 stages are stored: \(String(describing: (stored?["stages"] as? [Any])?.count))")
     }
 
     static func manyReadings() {
