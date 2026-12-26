@@ -763,10 +763,15 @@ public final class HealthStore {
     public func clockDate(ms: Int64) -> Date { localTime.shown(ms, in: timeZone ?? .autoupdatingCurrent) }
 
     /// Keeps up with the iPhone's clock: remembers its time zone when it changed, and brings back a deletion that lies
-    /// ahead of `now`, made while the clock was ahead, or it would keep out everything until then.
+    /// ahead of `now`, made while the clock was ahead, or it would keep out everything until then. The same goes for
+    /// when the data here began from nothing: until then every backup would keep one more file beside it.
     private func noteClock(_ now: Int64) {
         if let deleted = data.clearedBefore, deleted > now + 5 * Self.minute {
             data.clearedBefore = now
+            touch()
+        }
+        if let began = data.startedAfresh, began > now + 5 * Self.minute {
+            data.startedAfresh = now
             touch()
         }
         let zone = timeZone ?? .autoupdatingCurrent, known = data.zones
