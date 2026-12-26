@@ -1,6 +1,7 @@
-// Tether for iPhone. The wearer's profile (Fit3Kit's UserProfile) and its picture, kept on this iPhone only:
-// the profile in the app's settings, the picture as a small JPEG in Application Support. Nothing here is sent
-// anywhere, the band included.
+// Tether for iPhone. The wearer's profile (Fit3Kit's UserProfile) and its picture, kept on this iPhone: the
+// profile in the app's settings, the picture as a small JPEG in Application Support. Both are copied into the
+// backups the person turns on, and the profile is printed in a doctor's report they share. Nothing here goes to
+// the band.
 import Fit3Kit
 import ImageIO
 import SwiftUI

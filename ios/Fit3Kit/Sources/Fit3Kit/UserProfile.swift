@@ -1,9 +1,9 @@
 import Foundation
 
-/// The person wearing the band, as they describe themselves in Tether's profile. It stays on the iPhone and is
-/// never sent anywhere, the band included. Tether uses it for the health status (the sleep goal), heart rate
-/// zones (from age, or a maximum the person sets) and body mass index. Everything is optional except the
-/// sleep goal, which has a default.
+/// The person wearing the band, as they describe themselves in Tether's profile. It stays on the iPhone, apart from
+/// the backups they turn on and a doctor's report they share, and never goes to the band. Tether uses it for the
+/// health status (the sleep goal), heart rate zones (from age, or a maximum the person sets) and body mass index.
+/// Everything is optional except the sleep goal, which has a default.
 public struct UserProfile: Codable, Equatable, Sendable {
     public enum Sex: String, Codable, CaseIterable, Sendable {
         case female, male, other

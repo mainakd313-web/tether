@@ -453,7 +453,7 @@ public final class HealthSync {
         }
     }
 
-    /// The stored data was replaced, by a restored backup or a deletion. A sync that is running asked for what was
+    /// The stored data changed at once, by a restored backup or a deletion. A sync that is running asked for what was
     /// missing before that, so it doesn't count as having asked: the next one asks for everything.
     public func dataReplaced() {
         askedAt = nil

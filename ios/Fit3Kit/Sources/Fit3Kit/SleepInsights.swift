@@ -15,8 +15,7 @@ public enum SleepInsights {
     public static func notes(for night: HealthStore.SleepNight, nights: [HealthStore.SleepNight]) -> [String] {
         guard let stages = night.stages, stages.asleep > 0 else { return [] }
         var out: [String] = []
-        let deep = share(stages.deep, of: stages.asleep)
-        let rem = share(stages.rem, of: stages.asleep)
+        let shares = shares(stages), deep = shares.deep, rem = shares.rem
         let deepUsual = "\(usualDeep.lowerBound) to \(usualDeep.upperBound)%"
         let remUsual = "\(usualREM.lowerBound) to \(usualREM.upperBound)%"
 
@@ -67,6 +66,14 @@ public enum SleepInsights {
         let byLoss = parts.indices.sorted { (parts[$0] * 100 % whole, $1) > (parts[$1] * 100 % whole, $0) }
         for index in byLoss.prefix(100 - out.reduce(0, +)) { out[index] += 1 }
         return out
+    }
+
+    /// Each stage's share of the time asleep, in whole percents that add up to 100. The Sleep screen, its notes and Ask
+    /// all take them from here, so one night never shows two shares for the same stage. Of two stages that lost as
+    /// much to rounding, the first gets the point left over.
+    public static func shares(_ stages: HealthStore.StageMinutes) -> (deep: Int, rem: Int, light: Int) {
+        let out = percents([stages.deep, stages.rem, stages.light])
+        return (out[0], out[1], out[2])
     }
 
     static func share(_ part: Int, of whole: Int) -> Int {

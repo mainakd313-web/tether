@@ -466,6 +466,16 @@ public enum HealthAdvisor {
             case .light: return stages.light
             }
         }
+
+        /// Its share of the time asleep, as the Sleep screen shows it.
+        func share(_ stages: HealthStore.StageMinutes) -> Int {
+            let shares = SleepInsights.shares(stages)
+            switch self {
+            case .deep: return shares.deep
+            case .rem: return shares.rem
+            case .light: return shares.light
+            }
+        }
     }
 
     /// The stage the question named, or all three.
@@ -479,8 +489,7 @@ public enum HealthAdvisor {
         var parts: [String] = []
         if let stage {
             let value = stage.minutes(stages), usual = stage.usual
-            let share = SleepInsights.share(value, of: stages.asleep)
-            parts.append("\(when) you got \(minutes(value)) of \(stage.name), \(share)% of your sleep "
+            parts.append("\(when) you got \(minutes(value)) of \(stage.name), \(stage.share(stages))% of your sleep "
                          + "(\(usual.lowerBound) to \(usual.upperBound)% is usual for adults).")
             if staged.count >= 3 {
                 let values = staged.suffix(7).compactMap(\.stages).map(stage.minutes)
@@ -489,8 +498,7 @@ public enum HealthAdvisor {
             }
         } else {
             let all: [Stage] = [.deep, .rem, .light]
-            let shares = SleepInsights.percents(all.map { $0.minutes(stages) })
-            let each = zip(all, shares).map { "\(minutes($0.minutes(stages))) of \($0.name) (\($1)%)" }
+            let each = all.map { "\(minutes($0.minutes(stages))) of \($0.name) (\($0.share(stages))%)" }
             parts.append("\(when) you got \(each[0]), \(each[1]) and \(each[2]).")
         }
         if staged.contains(where: { $0.estimated }) {

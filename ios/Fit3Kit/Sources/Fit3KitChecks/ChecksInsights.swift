@@ -258,7 +258,7 @@ private enum InsightsChecks {
                "How much light sleep did I get?", "Is my light sleep normal?")
         expect("Last night you got 1 h of deep sleep, 14% of your sleep (13 to 23% is usual for adults).",
                "How much deep sleep do I get?", "What's my usual deep sleep?")
-        expect("Last night you got 1 h 30 min of REM sleep, 21% of your sleep (20 to 25% is usual for adults).",
+        expect("Last night you got 1 h 30 min of REM sleep, 22% of your sleep (20 to 25% is usual for adults).",
                "How much REM did I get?")
         expect("Last night you got 1 h of deep sleep (14%), 1 h 30 min of REM sleep (22%) and "
                + "4 h 30 min of light sleep (64%).",

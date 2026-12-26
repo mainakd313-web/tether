@@ -1374,8 +1374,8 @@ final class BandManager: NSObject, ObservableObject {
         log("health data deleted" + (saved ? "" : ", but that couldn't be saved (\(store.lastError ?? "no detail"))"))
     }
 
-    /// A backup replaced the health data: the screens read it again, and the band is asked for everything the backup
-    /// hasn't got. On one link the band sends only what it hasn't sent yet, so that takes a fresh one. Without a link
+    /// A backup was added to the health data: the screens read it again, and the band is asked for everything that's
+    /// still missing. On one link the band sends only what it hasn't sent yet, so that takes a fresh one. Without a link
     /// the next one does it.
     func dataReplaced() {
         session.health.dataReplaced()   // before the link goes: a running sync must not count as having asked

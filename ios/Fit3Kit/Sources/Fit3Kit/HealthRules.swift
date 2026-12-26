@@ -63,12 +63,10 @@ public enum HealthRules {
     public static func stageShares(_ night: HealthStore.SleepNight) -> [StageShare] {
         typealias Kind = HealthCodec.SleepStageKind
         guard let stages = night.stages, stages.asleep + stages.awake > 0 else { return [] }
-        // Deep, REM, light, as Ask shares them out: of two stages that lost as much to rounding, the first gets the
-        // point left over, so this order decides.
-        let percents = SleepInsights.percents([stages.deep, stages.rem, stages.light])
-        return [StageShare(kind: Kind.deep, minutes: stages.deep, percent: percents[0]),
-                StageShare(kind: Kind.light, minutes: stages.light, percent: percents[2]),
-                StageShare(kind: Kind.rem, minutes: stages.rem, percent: percents[1]),
+        let shares = SleepInsights.shares(stages)
+        return [StageShare(kind: Kind.deep, minutes: stages.deep, percent: shares.deep),
+                StageShare(kind: Kind.light, minutes: stages.light, percent: shares.light),
+                StageShare(kind: Kind.rem, minutes: stages.rem, percent: shares.rem),
                 StageShare(kind: Kind.awake, minutes: stages.awake, percent: nil)]
     }
 

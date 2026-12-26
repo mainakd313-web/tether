@@ -71,7 +71,10 @@ private enum TodayChecks {
     }
 
     /// A night from 23:00 with the band's own stages, each up to that many minutes after 23:00.
-    static func measured(_ ends: [(Int64, Int)]) -> HealthStore.SleepNight? {
+    static func measured(_ ends: [(Int64, Int)]) -> HealthStore.SleepNight? { measuredStore(ends).latestSleep() }
+
+    /// The same night in a store, for what reads the store itself.
+    static func measuredStore(_ ends: [(Int64, Int)]) -> HealthStore {
         let s = store(), now = date(ist("2026-12-26 20:00")), start = ist("2026-12-25 23:00")
         s.addVitals([sleep(start, start + (ends.last?.0 ?? 0) * minute, "own")], now: now)
         var from: Int64 = 0
@@ -79,7 +82,7 @@ private enum TodayChecks {
             defer { from = end }
             return SleepStageRecord(sleepId: "own", start: start + from * minute, end: start + end * minute, kind: kind)
         }, now: now)
-        return s.latestSleep()
+        return s
     }
 
     /// 7 hours asleep, 71 minutes of them deep and 76 REM, then half an hour awake.
@@ -218,6 +221,17 @@ private enum TodayChecks {
         let equal = HealthRules.stageShares(short).map(\.percent)
         check(equal == [17, 66, 17, nil], "40 minutes each of deep and REM sleep are the same share: \(equal)")
         check(HealthRules.stageShares(whole).isEmpty, "no shares without stages")
+        // Deep 18.6%, REM 23.6% and light 57.8%: only two of the three can be rounded up.
+        let s = measuredStore([(93, Kind.deep), (211, Kind.rem), (500, Kind.light)]), now = date(ist("2026-12-26 20:00"))
+        let listed = s.latestSleep().map { HealthRules.stageShares($0).map(\.percent) } ?? []
+        let notes = s.latestSleep().map { SleepInsights.notes(for: $0, nights: []) } ?? []
+        check(listed == [19, 58, 23, nil], "the shares add up to 100 on an uneven night too: \(listed)")
+        check(notes.contains { $0.contains(", 19% of your sleep") } && notes.contains { $0.contains(", 23% of your sleep") },
+              "the notes under them name the same shares: \(notes)")
+        for (question, share) in [("deep", "19%"), ("REM", "23%"), ("light", "58%")] {
+            let answer = HealthAdvisor.answer("How much \(question) sleep did I get?", store: s, now: now)
+            check(answer.contains("\(share) of your sleep"), "and so does Ask, asked for one stage: \(answer)")
+        }
     }
 
     // MARK: Syncing
