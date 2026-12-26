@@ -7,8 +7,8 @@
 // a-Shell mini says why and what to do.
 //
 // a-Shell runs one command at a time, and iOS stops it while another app is in front. So the line carries the moment
-// of the tap (a tap that waited too long behind another command is skipped), and while an install is under way,
-// Tether says to go back to a-Shell mini rather than offering another start.
+// of the tap: a second tap waits behind the first run and is skipped once that run went well, and one that waited too
+// long is skipped too. While an install is under way, Tether says to go back to a-Shell mini.
 import Foundation
 import UIKit
 
@@ -27,9 +27,6 @@ final class UpdateInstaller: ObservableObject {
 
     /// How long a hand-off is waited for. The helper skips a tap older than this (tools/siboot/tether.py, STALE).
     nonisolated static let wait: TimeInterval = 15 * 60
-    /// How soon a start is offered again: an install takes 1 to 3 minutes, and a second tap only queues another run
-    /// behind the first in a-Shell.
-    nonisolated static let startAgainAfter: TimeInterval = 4 * 60
 
     private let defaults = UserDefaults.standard
     private static let handoffKey = "installer.handoff"
@@ -38,8 +35,13 @@ final class UpdateInstaller: ObservableObject {
     private static let buildKey = "installer.build"
     /// The hand-off whose early return to Tether is in the log already.
     private var returnNoted: Date?
-    /// This install's news was shown.
-    private var told = false
+    /// This install is another one than Tether last opened as: nil until it was compared. Once is enough, because an
+    /// install starts Tether anew.
+    private var isNew: Bool?
+    /// The build this install updated Tether to, when it did.
+    private var updatedTo: Int?
+    /// This install's news was said.
+    private var said = false
 
     private init() {
         // Up to build 41 only Turn on Apple Health was waited for.
@@ -87,31 +89,16 @@ final class UpdateInstaller: ObservableObject {
         handoff.map { now.timeIntervalSince($0) < Self.wait } ?? false
     }
 
-    /// When a start may be offered again, while one is held back.
-    func heldUntil(at now: Date) -> Date? {
-        guard isWaiting(at: now), let again = handoff?.addingTimeInterval(Self.startAgainAfter), now < again else {
-            return nil
-        }
-        return again
-    }
-
     // MARK: - Coming back
 
     /// Tether came to the front: says so when it was installed again since it last opened, however that was done.
     func resume(now: Date = Date()) {
-        if let until = UpdateCheck.signedUntil {
-            let known = defaults.double(forKey: Self.untilKey), had = defaults.integer(forKey: Self.buildKey)
-            if until.timeIntervalSince1970 > known + 60 {
-                let build = UpdateCheck.installedBuild
-                defaults.set(until.timeIntervalSince1970, forKey: Self.untilKey)
-                defaults.set(build, forKey: Self.buildKey)
-                endHandoff()
-                Logbook.shared.add("install: build \(build), opens until \(Self.logDay(until))")
-                if known > 0 {
-                    AppleHealth.shared.installedAgain()
-                    tell(until: until, updatedTo: build > had && had > 0 ? build : nil)
-                }
-            }
+        let first = defaults.object(forKey: Self.untilKey) == nil
+        if isNew == nil, compareInstall() {
+            let waiting = handoff != nil
+            endHandoff()
+            // The first time there is nothing to compare with, so only an install that was waited for is news.
+            if waiting || !first { say() }
         }
         guard let handoff else { return }
         let waited = now.timeIntervalSince(handoff)
@@ -125,12 +112,30 @@ final class UpdateInstaller: ObservableObject {
         }
     }
 
-    /// tether-fit3://siboot?done=1, opened by the helper once siboot installed Tether again.
+    /// tether-fit3://siboot?done=1, opened by the helper once siboot installed Tether again. Any app can open such an
+    /// address, so nothing is said unless Tether was waiting for an install or this one is new.
     func opened(_ url: URL) {
         guard url.scheme?.lowercased() == "tether-fit3", url.host?.lowercased() == "siboot" else { return }
+        let waiting = handoff != nil
         endHandoff()
-        AppleHealth.shared.installedAgain()
-        if let until = UpdateCheck.signedUntil { tell(until: until, updatedTo: nil) }
+        if compareInstall() || waiting { say() }
+    }
+
+    /// Whether this install is another one than Tether last opened as: a later end, or another build.
+    private func compareInstall() -> Bool {
+        if let isNew { return isNew }
+        guard let until = UpdateCheck.signedUntil else { return false }
+        let known = defaults.double(forKey: Self.untilKey), had = defaults.integer(forKey: Self.buildKey)
+        let build = UpdateCheck.installedBuild
+        let new = until.timeIntervalSince1970 > known + 60 || build != had
+        isNew = new
+        if new {
+            updatedTo = had > 0 && build > had ? build : nil
+            defaults.set(until.timeIntervalSince1970, forKey: Self.untilKey)
+            defaults.set(build, forKey: Self.buildKey)
+            Logbook.shared.add("install: build \(build), opens until \(Self.logDay(until))")
+        }
+        return new
     }
 
     private func endHandoff() {
@@ -138,17 +143,24 @@ final class UpdateInstaller: ObservableObject {
         defaults.removeObject(forKey: Self.handoffKey)
     }
 
-    /// Says it once for each start of the app, unless Apple Health's page is about to say more.
-    private func tell(until: Date, updatedTo build: Int?) {
-        guard !told, !AppleHealth.shared.showSheet else { return }
-        told = true
-        BandManager.shared.notice = Self.news(until: until, updatedTo: build)
+    /// Says once that Tether was installed again. When Turn on Apple Health was waiting for it, that page comes up
+    /// instead and says more.
+    private func say() {
+        guard !said, let until = UpdateCheck.signedUntil else { return }
+        said = true
+        AppleHealth.shared.installedAgain()
+        guard !AppleHealth.shared.showSheet else { return }
+        BandManager.shared.notice = Self.sentence(until: until, updatedTo: updatedTo)
     }
 
     /// "Tether is renewed. It opens until Saturday 2 January at 14:05."
-    nonisolated static func news(until: Date, updatedTo build: Int?) -> String {
-        let end = until.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
-        return (build.map { "Tether is updated to build \($0)." } ?? "Tether is renewed.") + " It opens until \(end)."
+    nonisolated static func sentence(until: Date, updatedTo build: Int?) -> String {
+        (build.map { "Tether is updated to build \($0)." } ?? "Tether is renewed.") + " It opens until \(day(until))."
+    }
+
+    /// "Saturday 2 January at 14:05", in the iPhone's own order and clock.
+    nonisolated static func day(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
     }
 
     private static func logDay(_ date: Date) -> String {

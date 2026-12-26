@@ -1,6 +1,6 @@
-// Apple Health, opened from Help and data (and over the whole app when the siboot helper opens Tether): copying
-// the band's data into Apple Health after each sync, and when this install may not, the one tap that has siboot
-// allow it (AppleHealthSetup), with the same steps by hand.
+// Apple Health, opened from Help and data (and over the whole app when Tether was installed again after Turn on Apple
+// Health): copying the band's data into Apple Health after each sync, and when this install may not, the one tap that
+// has siboot allow it (UpdateInstaller), with the same steps by hand.
 import SwiftUI
 import UIKit
 
@@ -8,10 +8,6 @@ struct AppleHealthView: View {
     @EnvironmentObject private var band: BandManager
     @ObservedObject private var health = AppleHealth.shared
     @State private var confirmStop = false
-    @State private var opening = false
-    @State private var notOpened = false
-
-    private static let installLink = "https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa"
 
     var body: some View {
         ScrollView {
@@ -89,42 +85,25 @@ struct AppleHealthView: View {
 
     private var needsSiboot: some View {
         VStack(alignment: .leading, spacing: 12) {
-            paragraph("Tether can copy your band's data into Apple Health, but this install doesn't have Apple Health's permission yet. One tap asks siboot to give it:")
-            VStack(alignment: .leading, spacing: 8) {
-                step(1, "If siboot is open in a-Shell mini, quit it first: Settings › Quit siboot. The setup can't start while it's open.")
-                step(2, "Turn on Loopback in WireGuard.")
-                step(3, "Tap Turn on Apple Health. a-Shell mini opens and starts siboot, which turns on HealthKit for Tether and installs Tether again by itself. Leave it alone until it's done. Your data stays.")
-                step(4, "Tether opens again when it's done. Tap Allow when Apple Health asks.")
-            }
+            paragraph("Tether can copy your band's data into Apple Health, but this install doesn't have Apple Health's permission yet. One tap has siboot add it and install Tether again:")
+            InstallSteps(button: "Turn on Apple Health")
+            NumberedStep(5, "When Tether opens again, tap Allow for Apple Health.")
             if let stopped = health.setupStopped {
-                Label("The last try stopped: \(stopped)", systemImage: "exclamationmark.triangle.fill")
+                Label(stopped, systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
                     .foregroundStyle(Palette.statusFair)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Refreshed every few seconds, so Start again comes back by itself while the page is open.
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                setupButton(now: context.date)
-            }
-            if notOpened {
-                Text("a-Shell mini didn't open. Install it from the App Store, or do it by hand below.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.statusFair)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
-            }
-            Text("Nothing happening in a-Shell mini? siboot was probably still open: quit it, then tap the button again. If siboot makes a new app ID for Tether later, this page asks again.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            InstallButton(title: health.setupStopped == nil ? "Turn on Apple Health" : "Try again",
+                          systemImage: "heart.text.square", start: { await AppleHealth.shared.setUp() })
             DisclosureGroup("Do it by hand") {
-                VStack(alignment: .leading, spacing: 8) {
-                    step(1, "Turn on Loopback in WireGuard and start siboot in a-Shell mini.")
-                    step(2, "In siboot, tap Tools, then Entitlements, then Load App IDs. Tap Tether, tick HealthKit and tap Enable 1.")
-                    step(3, "Install Tether again: tap Install, choose Custom .ipa, paste the link, tap Get, then Install. Refresh isn't enough. Your data is kept.")
-                    step(4, "Open this page again and tap Copy to Apple Health.")
+                VStack(alignment: .leading, spacing: 10) {
+                    NumberedStep(1, "Turn on Loopback in WireGuard. In a-Shell mini, type siboot and press Return.")
+                    NumberedStep(2, "In siboot, tap Tools, then Entitlements, then Load App IDs. Tap Tether, tick HealthKit and tap Enable 1.")
+                    NumberedStep(3, "Install Tether again: tap Install, choose Custom .ipa, paste the link, tap Get, then Install. Refresh isn't enough. Your data stays.")
+                    NumberedStep(4, "Open this page again and tap Copy to Apple Health.")
                     Button {
-                        UIPasteboard.general.string = Self.installLink
+                        UIPasteboard.general.string = UpdateCheck.installLink
                         band.notice = "Copied Tether's install link."
                     } label: {
                         Label("Copy the install link", systemImage: "doc.on.doc")
@@ -138,53 +117,6 @@ struct AppleHealthView: View {
             .font(.subheadline.weight(.semibold))
             .tint(Palette.accent)
         }
-    }
-
-    /// Turn on Apple Health, or, while siboot is still at the last one, what's happening and when it may be
-    /// started again: a second tap only queues another run behind the first in a-Shell.
-    @ViewBuilder
-    private func setupButton(now: Date) -> some View {
-        let waiting = health.handoff.map { now.timeIntervalSince($0) < AppleHealth.handoffWait } ?? false
-        let againAt = health.handoff.map { $0.addingTimeInterval(AppleHealth.startAgainAfter) }
-        let held = waiting && (againAt.map { now < $0 } ?? false)
-        VStack(alignment: .leading, spacing: 10) {
-            if waiting {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("siboot is setting it up in a-Shell mini", systemImage: "hourglass")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Go back to a-Shell mini and leave it on screen until Tether opens by itself. It takes about a minute. If siboot's page is open there and nothing moves, quit siboot (Settings › Quit siboot): the setup starts right after.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            Button {
-                Task { await startSetup() }
-            } label: {
-                Label(waiting ? "Start again" : (health.setupStopped == nil ? "Turn on Apple Health" : "Try again"),
-                      systemImage: waiting ? "arrow.clockwise" : "heart.text.square")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .disabled(opening || held)
-            if held, let againAt {
-                Text("You can start again at \(againAt.formatted(date: .omitted, time: .shortened)) if nothing happens.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// Turn on Apple Health: a-Shell mini opens with the siboot helper's line (AppleHealthSetup).
-    private func startSetup() async {
-        opening = true
-        Haptics.tap()
-        let opened = await AppleHealthSetup.start()
-        if !opened { Haptics.warning() }
-        withMotion(Motion.snappy) { notOpened = !opened }
-        opening = false
     }
 
     @ViewBuilder
@@ -208,21 +140,10 @@ struct AppleHealthView: View {
             .font(.subheadline)
             .fixedSize(horizontal: false, vertical: true)
     }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Palette.accent)
-            Text(text)
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
 }
 
-/// The Apple Health page over the whole app (ContentView, AppleHealth.showSheet): where the siboot helper opens
-/// Tether, and where an install that may use Apple Health asks while Turn on Apple Health is waiting.
+/// The Apple Health page over the whole app (ContentView, AppleHealth.showSheet): where Tether asks for the permission
+/// once an install may, after Turn on Apple Health, and says so when that install still may not.
 struct AppleHealthSheet: View {
     @Environment(\.dismiss) private var dismiss
 

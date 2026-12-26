@@ -12,27 +12,29 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band, keeps 
 
 Sleep syncs through the day: last night shows in the morning, and a nap or an evening sleep shows soon after it ends.
 
-Tether sends two reminders of its own: a day before this install stops opening, and in the evening when the band's battery is at 20% or less, so it can charge before bed and track the night.
+Tether sends a few reminders of its own: a day before this install stops opening, once it has, and in the evening when the band's battery is at 20% or less, so it can charge before bed and track the night.
 
 **Backup** (**Band** tab › **Help and data** › **Backup**) saves a copy of your health data, profile, goals and picture once a day to a folder you choose in Files, and keeps the newest 7. A folder in iCloud Drive keeps the copy safe if you change or lose your iPhone. **Restore** puts a backup back, on this iPhone or a new one. It checks the whole file first and refuses anything that isn't a backup Tether wrote, and it makes the picture again from its pixels.
 
 ## Install it
 
-It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's refreshed, which takes a tap in siboot. It also opens only while Developer Mode is on, so leave Developer Mode on.
+It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's installed again or refreshed. It also opens only while Developer Mode is on, so leave Developer Mode on.
 
-The quickest way: on the iPhone, open **[mainakd313-web.github.io/tether](https://mainakd313-web.github.io/tether/)** and follow its five steps. They are the same as these:
+On the iPhone, open **[mainakd313-web.github.io/tether](https://mainakd313-web.github.io/tether/)** and follow its five steps:
 
-1. Install a-Shell mini and WireGuard from the App Store.
-2. Turn on Developer Mode in Settings, under Privacy & Security. The iPhone restarts; then unlock it and tap **Turn On**. If Developer Mode isn't listed yet, siboot's guide says it appears once siboot starts pairing in step 5: turn it on then, and start siboot again after the restart.
-3. Start siboot: paste the install line from [its README](https://github.com/FrizzleM/siboot#how-to-use-it) into a-Shell mini and press Return. When iOS asks to let a-Shell mini find devices on the local network, tap **Allow**: its message talks about Relay, but pairing needs it. siboot shows what else to turn on, such as Loopback in WireGuard.
-4. In siboot, under **Install**, tap the app's name and choose **Custom .ipa**. Paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**. The link goes in siboot's page, not in a-Shell's text screen, which only takes commands. (The web page's line copies the link for you before it starts siboot.)
-5. The first time, siboot pairs with the iPhone. When it says **Pair this iPhone**, tap **Start pairing** and leave the small floating window open until it says **Tap Pair with siboot**. Then, in Settings, under Privacy & Security, open Developer Mode, tap **Pair with siboot** at the bottom, and type your passcode and the code from the floating window. If the entry isn't there, go back and open Developer Mode again; Wi-Fi has to be on. siboot then asks for an Apple Account. A separate, free one is a good idea. Trust that account in Settings, under General, then VPN & Device Management.
-6. Open Tether. A short guide asks for Bluetooth, notifications and location, then finds your band.
-7. In the **Band** tab, open **Notifications** and follow the steps. They create the Shortcuts automations that pass texts and other apps' notifications to the band, and a test checks they work.
+1. Get a-Shell mini and WireGuard from the App Store.
+2. Turn on Developer Mode in Settings, under Privacy & Security. The iPhone restarts; then unlock it and tap **Turn On**. If Developer Mode isn't listed yet, it appears once pairing starts in step 4: turn it on then, and start again after the restart.
+3. Tap **Install Tether** on the page. a-Shell mini opens, gets siboot, starts it and has it fetch Tether. When iOS asks to let a-Shell mini find devices on the local network, tap **Allow**: its message talks about Relay, but pairing needs it.
+4. siboot asks for what only you can do: an Apple Account (a separate, free one is a good idea), Loopback in WireGuard, and pairing. When it says **Pair this iPhone**, tap **Start pairing** and leave the small floating window open until it says **Tap Pair with siboot**. Then, in Settings, under Privacy & Security, open Developer Mode, tap **Pair with siboot** at the bottom, and type your passcode and the code from the floating window. If the entry isn't there, go back and open Developer Mode again; Wi-Fi has to be on.
+5. Trust your Apple Account in Settings, under General, then VPN & Device Management. Open Tether: a short guide asks for Bluetooth, notifications and location, then finds your band. Then, in the **Band** tab, open **Notifications** and follow the steps. They create the Shortcuts automations that pass texts and other apps' notifications to the band, and a test checks they work.
 
-Once a week, turn on Loopback in WireGuard, type `siboot` in a-Shell mini and tap **Refresh all** under **My apps**. Tether reminds you a day before this install stops opening, and **Band** tab › **Version** shows the day.
+### Renew or update it
 
-To update Tether, turn on Loopback in WireGuard, open **Band** tab › **Version** (Today also shows a card when a newer build is out) and tap **Install build …**. Tether copies the link and opens a-Shell mini, which starts siboot by itself. In siboot, tap **Install**, then the app's name, choose **Custom .ipa**, paste the link, tap **Get**, then **Install**. If siboot is already open, quit it first (Settings › Quit siboot). Your data stays.
+One button does both, once a week or when a new build is out: **Renew Tether** on [the same page](https://mainakd313-web.github.io/tether/), which works even when Tether no longer opens, or in Tether under **Band** tab › **Version**. Close a-Shell mini first (swipe it away in the app switcher), and turn on Wi-Fi and Loopback in WireGuard. a-Shell mini opens and siboot does the rest; stay there until Tether opens by itself. Your data stays. Don't delete Tether, even when it has expired: that deletes its data.
+
+The button runs [tools/siboot/tether.sh](tools/siboot/tether.sh) in a-Shell mini. That brings siboot up to date, then has it fetch the newest Tether, turn on HealthKit for it and install it. If the install fails, it asks siboot to refresh the Tether that's there. When it stops, its page says why.
+
+By hand: turn on Loopback in WireGuard and type `siboot` in a-Shell mini. **Refresh all** under **My apps** gives Tether 7 more days. To update it, tap **Install**, then the app's name, choose **Custom .ipa**, paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**.
 
 If you already use SideStore, download Tether.ipa from the [latest release](https://github.com/mainakd313-web/tether/releases/latest) and add it in SideStore under **My Apps** with **+**.
 

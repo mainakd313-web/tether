@@ -8,7 +8,7 @@ enum Reminders {
     // MARK: The install's end
 
     static let installID = "reminder.install"
-    /// Posted the minute this install ends: iOS still shows it, though Tether itself no longer opens.
+    /// Posted the minute this install ends. iOS shows it by itself, so Tether needn't open for it.
     static let endedID = "reminder.ended"
     /// The end date the "less than a day left" reminder was last posted for, so it comes once per install.
     private static let installPostedKey = "reminder.installPostedFor"
@@ -24,6 +24,8 @@ enum Reminders {
             notifier.cancelPending(id: installID)
             return
         }
+        // Tether opens, so an install that ended was renewed.
+        notifier.clearShown(id: endedID)
         Task {
             _ = await notifier.schedule(id: endedID, title: "Tether has stopped opening", body: endedBody,
                                         at: until.addingTimeInterval(60))
@@ -32,6 +34,7 @@ enum Reminders {
         let body = installBody(until)
         let moment = installMoment(until: until)
         if moment.timeIntervalSince(now) > 60 {
+            notifier.clearShown(id: installID)
             Task { _ = await notifier.schedule(id: installID, title: title, body: body, at: moment) }
         } else if until.timeIntervalSince(now) > 15 * 60,
                   UserDefaults.standard.double(forKey: installPostedKey) != until.timeIntervalSince1970 {
@@ -53,12 +56,11 @@ enum Reminders {
     /// Tether can't open any more, so this names its web page, which has the same button.
     static let endedBody = "Your data is safe, so don't delete Tether. To renew it, open mainakd313-web.github.io/tether in Safari and tap Renew Tether."
 
-    /// "This install stops opening on Tuesday at 14:30. Turn on Loopback in WireGuard, …"
+    /// "This install stops opening on Tuesday at 14:30. Tap here for the button that gives it 7 more days."
     static func installBody(_ until: Date) -> String {
         let day = until.formatted(.dateTime.weekday(.wide))
         let time = until.formatted(date: .omitted, time: .shortened)
-        return "This install stops opening on \(day) at \(time). Turn on Loopback in WireGuard, then tap this and tap "
-            + "Renew. It takes 1 to 3 minutes."
+        return "This install stops opening on \(day) at \(time). Tap here for the button that gives it 7 more days."
     }
 
     // MARK: The band's battery

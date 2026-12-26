@@ -73,6 +73,11 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.removePendingNotificationRequests(withIdentifiers: [id])
     }
 
+    /// Takes a notification that was shown out of Notification Center. One still waiting stays.
+    func clearShown(id: String) {
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+    }
+
     /// Takes back a notification, whether it's still waiting or already shown.
     func cancel(id: String) {
         center.removePendingNotificationRequests(withIdentifiers: [id])

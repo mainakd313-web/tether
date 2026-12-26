@@ -58,7 +58,7 @@ struct HelpAndDataView: View {
 
     private var appleHealthSubtitle: String {
         switch appleHealth.status {
-        case .needsSiboot: return "One tap sets it up with siboot."
+        case .needsSiboot: return "Copy your band's data into Apple Health. One tap sets it up."
         case .on: return "Copies your band's data after each sync."
         case .off, .unavailable: return "Copy your band's data into Apple Health."
         }

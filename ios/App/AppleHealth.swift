@@ -149,7 +149,7 @@ final class AppleHealth: ObservableObject {
         guard defaults.bool(forKey: Self.wantedKey), !showSheet else { return }
         if status == .needsSiboot {
             defaults.removeObject(forKey: Self.wantedKey)
-            setupStopped = "Tether was installed again, but this install still has no Apple Health permission. a-Shell mini may show why. Try once more, or do it by hand below."
+            setupStopped = "Tether was installed again, but still without Apple Health's permission. The page in a-Shell mini may say why. Try again, or do it by hand below."
         }
         showSheet = true
     }
@@ -164,7 +164,7 @@ final class AppleHealth: ObservableObject {
         if stopped.isEmpty {
             installedAgain()
         } else {
-            setupStopped = String(stopped.prefix(300))
+            setupStopped = "The last try stopped: " + stopped.prefix(300)
             Logbook.shared.add("apple health: siboot stopped: \(Self.withoutEmail(String(stopped.prefix(300))))")
         }
         showSheet = true
@@ -227,7 +227,7 @@ final class AppleHealth: ObservableObject {
     /// installed again.
     private static func refusal(_ error: Error) -> String {
         if error.localizedDescription.localizedCaseInsensitiveContains("entitlement") {
-            return "This install doesn't have Apple Health's permission. In siboot, check HealthKit is on under Tools, then Entitlements, then install Tether again. Refresh isn't enough."
+            return "This install doesn't have Apple Health's permission yet. In the Band tab, open Version and tap Renew Tether: that installs Tether again with it."
         }
         return "Apple Health didn't let Tether in (\(error.localizedDescription))."
     }
