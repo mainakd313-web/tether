@@ -54,10 +54,15 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Workouts: the Health tab's Workouts card lists the latest three and opens the rest, by month. A workout's
   screen has the time moving as its hero, then the summary, the heart rate against the time moving, the time
   in each zone (from the highest down) and the splits, a bar each that is longest for the fastest.
-- Weekly report: the Health tab's week card (this week, or last week on a week's first day) shows steps,
-  sleep and resting heart rate a row each, how each compares, then the best day and the step streak. The
-  report's screen moves between weeks with `HealthDaySwitcher`; its charts set each day beside the same
-  day the week before, in grey.
+- Weekly report: the Health tab's week card (this week, last week on a week's first day, or the newest week
+  with data when that one has none) shows steps, sleep and resting heart rate a row each, how each compares,
+  then the best day and the step streak. The report's screen moves between weeks with `HealthDaySwitcher`,
+  back to the oldest week with data and through the weeks without any; its charts set each day beside the
+  same day the week before, in grey. While no day of the week with steps is over, the number on top is the
+  steps so far. Nothing said of a past week speaks of now: no "yet", no "this week" (the words are in
+  `WeekReport`).
+- The report for a doctor shows its PDF before it's shared. It is made again when a sync or a new day changes
+  its numbers, and stays as it is otherwise. Its notes say how resting heart rate and nights are counted.
 - Sleep habits: the Health tab's card gives the usual bedtime and wake-up with how steady they are, the
   sleep owed over the last 7 days and the naps. Its screen draws each night of the last two weeks as a bar
   from falling asleep to waking, with the usual times as dashed lines.
@@ -69,6 +74,15 @@ field, white light split into its spectrum behind the glass (see Glass below):
   help, the log, the permissions once all are allowed, deleting health data, forgetting the band) is in Help
   and data. There's no clock button: Tether sets the band's clock on every connection and whenever the
   iPhone's time, time zone or region changes.
+- The Weather row shows the weather of this hour. When the forecast is over an hour old, or a new one couldn't be
+  fetched, it also says what time the forecast is from and why there's nothing newer. The band gets the same: this
+  hour's values, dated with the time they were measured.
+- The Music row is a button only while a tap does something (allowing Apple Music, or opening Settings). When a
+  button on the band did nothing, the row says why for 10 minutes at most, and not once music starts or stops
+  after all or another press works.
+- Daily goals are the same in Profile and on the band: the last change of each goal counts, wherever it was made.
+  A newly chosen band, or the same one after a reset, gets Profile's goals; the ones it comes with don't
+  replace them.
 - Reminders are few, and each says what to do: a day before this install stops opening (moved to 19:00
   when that falls before 9:00 or after 21:00; a tap opens Version, which has the button), when its 7 days
   are over, every six days after that, and once an evening (18:00 to 23:00) when the band's battery is at
@@ -185,10 +199,17 @@ Say what a reading means, plainly, without diagnosing:
   rate for 400 days. Delete health data lasts: what the band recorded before it stays out of later syncs.
 - Say who wrote a line. The Health tab and the sleep notes are written by Tether's rules from the band's
   numbers, on the iPhone, and say so; nothing claims an AI wrote it until one does.
+- An answer on the Health tab is about what was asked: a question that names blood oxygen, stress, heart rate
+  or a sleep stage gets that number, also when it mentions the night or "normal". Times are in the iPhone's
+  own style (12 or 24 hours), with the day's name when it isn't today. The last answer is made again whenever
+  the data is read, when Tether comes back and at midnight, so "last night" is always last night.
+- Shares shown together (sleep stages, heart rate zones) add up to 100: `SleepInsights.percents`.
 - "Your normal" (on screen, "Your usual") is the middle of the last 4 weeks and the range 8 in 10 days fell
-  in, needing a week of days first. Compare today with it, not with fixed targets; today's steps compare
-  with the same time of day. It lives on each number's own screen (steps, heart rate, sleep and deep sleep),
-  as the "Your usual" card with the day or night on screen as a dot in the range, not as tiles of its own.
+  in, needing a week of days first. The range of steps, sleep and deep sleep never starts below 0. Compare
+  today with it, not with fixed targets. Today's steps compare with past days' up to the same minute, the one
+  of the last sync; not at all when that was over an hour ago, or before you usually have 100 steps. It lives
+  on each number's own screen (steps, heart rate, sleep and deep sleep), as the "Your usual" card with the day
+  or night on screen as a dot in the range, not as tiles of its own.
 - The health status is a score from 0 to 100: last night's sleep against the sleep goal (40%), yesterday's
   steps against the step goal (30%) and today's resting heart rate against your normal (30%, 10 points off
   for each bpm more than 1 above your usual). A part without data leaves its share to the others. 80 and up
@@ -201,16 +222,19 @@ Say what a reading means, plainly, without diagnosing:
   heart rate samples, each standing for the time moved since the one before, against the maximum in the
   profile; without one, the zones card asks for a birthday.
 - Weeks start on the first day of the week in the iPhone's region. The week we're in is set against the
-  same days of the week before, counting only the days that are over (sleep and workouts up to today's),
-  so a half-finished today never looks like a drop: "12% more than the same days last week". A past week
-  is set against the whole week before it. Streaks count today once it reaches the goal.
+  same days of the week before, counting only the days that are over, sleep up to last night, and workouts up
+  to the last sync against those done by the same moment a week earlier, so a half-finished today never looks
+  like a drop: "12% more than the same days last week". A past week is set against the whole week before it.
+  Streaks count today once it reaches the goal. "The last 7 days" and "three nights running" go by the
+  calendar: days without the band are among them, and no older days take their place.
 - Sleep habits need 7 nights in the last two weeks before they name a usual time: the middle night, with
   most nights between the 10th and 90th percentiles. Within 30 minutes of it on average is "Steady", within
   an hour "Fairly steady", else "Irregular". Sleep owed is the goal less the sleep of each night recorded
   in the last 7 days. A short night is an hour or more under the goal; the days after them are compared
   with the days after the others only with 3 of each in the last 30 days.
-- The profile stays on the iPhone, except in the backups the person turns on, and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
-  so nothing from the original file comes along but its pixels.
+- The profile stays on the iPhone, except in the backups the person turns on and a doctor's report they share,
+  and says so. A chosen picture is checked, shrunk and saved as a new JPEG, so nothing from the original file
+  comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
   off."
 
