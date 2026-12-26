@@ -19,6 +19,7 @@ PARTS = {
     "states-install": "Tour/testInstallStates",
     "states-data": "Tour/testDataStates",
     "audit": "Tour/testAudit",
+    "dark-audit": "Tour/testAudit",
     "apple-health": "Tour/testAppleHealth",
     "update": "Tour/testUpdated",
     "old-today": "Tour/testLight",

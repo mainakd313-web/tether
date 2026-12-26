@@ -117,7 +117,10 @@ final class Walker {
         for page in 1...most {
             var found: [String] = []
             do {
-                try app.performAccessibilityAudit(for: .all) { issue in
+                // Not whether words are cut off at other text sizes: that takes minutes a screen, calls words cut that
+                // aren't, and the pictures at the largest size show it.
+                try app.performAccessibilityAudit(for: [.contrast, .elementDetection, .hitRegion,
+                                                        .sufficientElementDescription, .trait]) { issue in
                     let element = issue.element
                     let where_ = element.map { "\($0.elementType.rawValue) \"\($0.label.prefix(70))\" \(Self.rect($0.frame))" } ?? "?"
                     found.append("\(issue.compactDescription) | \(where_)")

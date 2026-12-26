@@ -369,35 +369,34 @@ final class Tour: XCTestCase {
         w.picture("read-back-\(name)")
     }
 
-    /// What iOS itself finds wrong for people who see or tap badly: words cut off, things without a name, too little
-    /// contrast, targets too small to hit.
+    /// What iOS itself finds wrong for people who see or tap badly: things without a name, too little contrast, targets
+    /// too small to hit. In the part "dark-audit" the iPhone is dark.
     func testAudit() {
         continueAfterFailure = true
-        for large in [false, true] {
-            let w = Walker(large ? "audit-large" : "audit")
-            w.start(largeText: large)
-            w.audit("today")
-            for (words, name) in [("Activity", "steps"), ("Heart rate", "heart"), ("Sleep", "sleep"),
-                                  ("Blood oxygen", "oxygen"), ("Stress", "stress")] {
-                w.top()
-                if w.tap(words) { w.audit(name); w.back() }
-            }
-            w.tab("Health")
-            w.audit("health")
-            for (words, name) in [("Health status", "profile"), ("Sleep habits", "sleep-habits"),
-                                  ("Report for your doctor", "report")] {
-                w.top()
-                if w.tap(words) { w.audit(name); w.back() }
-            }
-            w.tab("Band")
-            w.audit("band")
-            for (words, name) in [("Watch face", "faces"), ("Notifications", "notifications"), ("Help and data", "help")] {
-                w.top()
-                if w.tap(words) { w.audit(name); w.back() }
-            }
+        executionTimeAllowance = 40 * 60
+        let w = Walker("audit")
+        w.start()
+        w.audit("today")
+        for (words, name) in [("Activity", "steps"), ("Heart rate", "heart"), ("Sleep", "sleep"),
+                              ("Blood oxygen", "oxygen"), ("Stress", "stress")] {
             w.top()
-            if w.tap("Version") { w.audit("version") }
+            if w.tap(words) { w.audit(name); w.back() }
         }
+        w.tab("Health")
+        w.audit("health")
+        for (words, name) in [("Health status", "profile"), ("Sleep habits", "sleep-habits"),
+                              ("Report for your doctor", "report")] {
+            w.top()
+            if w.tap(words) { w.audit(name); w.back() }
+        }
+        w.tab("Band")
+        w.audit("band")
+        for (words, name) in [("Watch face", "faces"), ("Notifications", "notifications"), ("Help and data", "help")] {
+            w.top()
+            if w.tap(words) { w.audit(name); w.back() }
+        }
+        w.top()
+        if w.tap("Version") { w.audit("version") }
     }
 
     /// The first start: the guide, then the empty app without a band.
