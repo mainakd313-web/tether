@@ -1,7 +1,8 @@
 // Tether for iPhone. "Keep Tether running": while it's on, Tether plays one second of silence on a loop at
 // volume zero, mixed with other audio, so iOS doesn't suspend it in the background. Calls then ring the band
 // at once and notifications reach it sooner. It costs some battery, so it's off until the person turns it
-// on, and it pauses in Low Power Mode. No Now Playing card: Tether never sets any playing info.
+// on, and it pauses in Low Power Mode unless the person has it go on then too: background audio isn't among the
+// things Apple says that mode limits. No Now Playing card: Tether never sets any playing info.
 // Ported from KeepAlive.swift in GokulArumugam/Fit3Bridge (GPL-3.0); see NOTICE.md.
 import AVFoundation
 import Foundation
@@ -18,27 +19,37 @@ final class KeepAlive: ObservableObject {
             reconcile()
         }
     }
+    /// Whether Low Power Mode pauses it: the person's choice too, saved as "keepAlive.pausesInLowPower". On by default.
+    @Published var pausesInLowPower: Bool {
+        didSet {
+            guard pausesInLowPower != oldValue else { return }
+            UserDefaults.standard.set(pausesInLowPower, forKey: Self.lowPowerKey)
+            Logbook.shared.add("keep running: set to \(pausesInLowPower ? "pause" : "go on") in Low Power Mode")
+            reconcile()
+        }
+    }
     /// The silent audio is playing.
     @Published private(set) var running = false
     /// Switched on, but waiting for Low Power Mode to end.
     @Published private(set) var pausedForLowPower = false
 
     private static let enabledKey = "keepAlive.enabled"
+    private static let lowPowerKey = "keepAlive.pausesInLowPower"
     private var player: AVAudioPlayer?
     private var restartPending = false
 
     private init() {
         enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        pausesInLowPower = UserDefaults.standard.object(forKey: Self.lowPowerKey) as? Bool ?? true
         observe()
     }
 
-    /// Starts or stops the silent audio to match the switch, the saved band and Low Power Mode. Tether
+    /// Starts or stops the silent audio to match the two switches, the saved band and Low Power Mode. Tether
     /// calls this at launch, when the band is chosen or forgotten, and when the band wakes it.
     func reconcile() {
-        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        let paused = enabled && lowPower
+        let paused = enabled && pausesInLowPower && ProcessInfo.processInfo.isLowPowerModeEnabled
         if pausedForLowPower != paused { pausedForLowPower = paused }
-        if enabled && !lowPower && BandManager.shared.hasBand {
+        if enabled && !paused && BandManager.shared.hasBand {
             start()
         } else {
             stop()
@@ -63,7 +74,9 @@ final class KeepAlive: ObservableObject {
             }
             let playing = player?.play() ?? false
             if playing != running {
-                Logbook.shared.add(playing ? "keep running: on" : "keep running: the audio didn't start")
+                let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                Logbook.shared.add(playing ? "keep running: on" + (lowPower ? ", in Low Power Mode too" : "")
+                                   : "keep running: the audio didn't start")
             }
             setRunning(playing)
         } catch {
@@ -115,7 +128,11 @@ final class KeepAlive: ObservableObject {
             self.restartSoon()
         }
         center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
-            self?.reconcile()
+            guard let self else { return }
+            self.reconcile()
+            if self.running && ProcessInfo.processInfo.isLowPowerModeEnabled {
+                Logbook.shared.add("keep running: Low Power Mode came on; going on, as set")
+            }
         }
     }
 

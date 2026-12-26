@@ -216,7 +216,8 @@ struct NotificationSetupWhyCard: View {
     }
 }
 
-/// Keep Tether running: an opt-in that keeps Tether awake in the background. Calls need it, so the card says so.
+/// Keep Tether running: an opt-in that keeps Tether awake in the background. Calls need it, so the card says so. Below
+/// it, whether Low Power Mode pauses it.
 struct NotificationKeepAliveCard: View {
     @ObservedObject private var keepAlive = KeepAlive.shared
 
@@ -232,15 +233,35 @@ struct NotificationKeepAliveCard: View {
             }
             .tint(Palette.accent)
             if keepAlive.pausedForLowPower {
-                notice("Paused while Low Power Mode is on. Most calls don't ring your band.", systemName: "battery.25")
+                notice("Paused now, because Low Power Mode is on.", systemName: "battery.25")
             } else if !keepAlive.enabled {
                 notice("While this is off, most calls don't ring your band.", systemName: "phone")
+            }
+            if keepAlive.enabled {
+                Divider()
+                lowPowerSwitch
+                Divider()
             }
             words("iOS tells Tether about a call only while Tether is awake, and puts it to sleep soon after you leave it. This keeps Tether awake: calls ring your band, notifications arrive faster, and new sleep and steps come in every 20 minutes. Uses a little more battery.")
             if keepAlive.enabled {
                 words("Declining a call on the band only quiets the band; your iPhone rings on. If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
             }
         }
+    }
+
+    /// Whether it pauses in Low Power Mode, with what the choice means for calls and the battery.
+    private var lowPowerSwitch: some View {
+        Toggle(isOn: $keepAlive.pausesInLowPower) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pause in Low Power Mode")
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                words(keepAlive.pausesInLowPower
+                      ? "Saves battery, but most calls don't ring your band while Low Power Mode is on."
+                      : "Tether keeps running in Low Power Mode too, so calls ring your band. Uses a little more battery.")
+            }
+        }
+        .tint(Palette.accent)
     }
 
     private func notice(_ text: String, systemName: String) -> some View {
