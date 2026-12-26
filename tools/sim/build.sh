@@ -39,6 +39,16 @@ ls -l "$RUNNER_TEMP"/tether-*.zip
 old=4754e876c9910be4cbe5c34e932323c07e04b1e6
 cd "$here" || exit 1
 git fetch -q --depth 1 origin $old && git worktree add -q "$RUNNER_TEMP/build41" $old || exit 1
+# Its own code makes the data it would have left.
+mkdir -p "$RUNNER_TEMP/build41/tools/sim"
+cp -R tools/sim/Seed "$RUNNER_TEMP/build41/tools/sim/Seed"
+rm -rf "$RUNNER_TEMP/build41/tools/sim/Seed/.build"
+swift build --package-path "$RUNNER_TEMP/build41/tools/sim/Seed" > "$out/seed41.log" 2>&1 || { tail -20 "$out/seed41.log"; exit 1; }
+products="$here/ios/build/Build/Products"
+mkdir -p "$products/seed-program-41"
+cp "$RUNNER_TEMP/build41/tools/sim/Seed/.build/debug/Seed" "$products/seed-program-41/"
+rm "$RUNNER_TEMP/tether-tests-$version.zip"
+(cd "$products" && ditto -c -k . "$RUNNER_TEMP/tether-tests-$version.zip")
 if [ "$version" = 26.6 ]; then
   gh release download sim-log -R "$GITHUB_REPOSITORY" -p tether-app-41.zip -D "$RUNNER_TEMP" 2>/dev/null && exit 0
   cd "$RUNNER_TEMP/build41/ios" || exit 1
@@ -60,15 +70,4 @@ P
   gzip -f "$out/build41.log"
   ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Tether.app "$RUNNER_TEMP/tether-app-41.zip"
   gh release upload sim-log "$RUNNER_TEMP/tether-app-41.zip" -R "$GITHUB_REPOSITORY" --clobber || true
-else
-  # Its own code makes the data it would have left.
-  mkdir -p "$RUNNER_TEMP/build41/tools/sim"
-  cp -R tools/sim/Seed "$RUNNER_TEMP/build41/tools/sim/Seed"
-  rm -rf "$RUNNER_TEMP/build41/tools/sim/Seed/.build"
-  swift build --package-path "$RUNNER_TEMP/build41/tools/sim/Seed" > "$out/seed41.log" 2>&1 || { tail -20 "$out/seed41.log"; exit 1; }
-  products="$here/ios/build/Build/Products"
-  mkdir -p "$products/seed-program-41"
-  cp "$RUNNER_TEMP/build41/tools/sim/Seed/.build/debug/Seed" "$products/seed-program-41/"
-  rm "$RUNNER_TEMP/tether-tests-$version.zip"
-  (cd "$products" && ditto -c -k . "$RUNNER_TEMP/tether-tests-$version.zip")
 fi

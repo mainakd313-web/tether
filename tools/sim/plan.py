@@ -30,12 +30,15 @@ PARTS = {
     "monkey": "Monkey/testMonkey",
     "renew": "Renew/testRenew",
 }
-only = re.search(r"\[only ([a-z0-9 -]+)\]", sys.argv[1] if len(sys.argv) > 1 else "")
+message = sys.argv[1] if len(sys.argv) > 1 else ""
+# "[on 26]": everything on iOS 26, when no Mac with Xcode 27 is free.
+on26 = "[on 26]" in message
+only = re.search(r"\[only ([a-z0-9 -]+)\]", message)
 names = [n for n in only.group(1).split() if n in PARTS] if only else list(PARTS)
 parts = []
 for n in names:
     # The parts called old-... run on iOS 26, the oldest iOS Tether opens on; the others on 27.2, the owner's.
-    old = n.startswith("old-")
+    old = on26 or n.startswith("old-")
     parts.append({"name": n, "tests": PARTS[n],
                   "runner": "macos-26" if old else "xcode-27", "xcode": "26.6" if old else "27.2"})
 print(json.dumps(parts))

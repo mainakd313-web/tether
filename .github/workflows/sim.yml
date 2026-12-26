@@ -56,7 +56,7 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/out"; tools/sim/publish.sh build-app "$RUNNER_TEMP/out"
 
   tests:
-    if: ${{ !contains(github.event.head_commit.message, '[pause]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[pause]') && !contains(github.event.head_commit.message, '[on 26]') }}
     name: The tests
     runs-on: xcode-27
     timeout-minutes: 40
@@ -80,6 +80,8 @@ jobs:
   part:
     name: ${{ matrix.name }}
     needs: [plan, app, tests]
+    # Without the tests for iOS 27 when "[on 26]" left them out.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.app.result == 'success' && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     strategy:
