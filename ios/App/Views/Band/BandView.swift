@@ -68,7 +68,7 @@ struct BandView: View {
     }
 
     private var notificationsLink: some View {
-        let summary = NotificationSetupSummary(test: band.relayTest, relay: band.relay)
+        let summary = NotificationSetupSummary(band)
         return BandRouteRow(route: .notifications, title: "Notifications", systemName: "bell.badge",
                             tint: summary.isWorking ? Palette.accent : Color.orange, subtitle: summary.short,
                             namespace: namespace)

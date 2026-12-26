@@ -164,7 +164,7 @@ struct OnboardingBandPage: View {
 
     private var headerLine: String {
         if band.hasBand {
-            return "Tether keeps it connected in the background, even when the app is closed."
+            return "Tether keeps it connected in the background. Don't swipe Tether away in the app switcher: it then stops until you open it."
         }
         return "Wake the band's screen and keep it next to your iPhone."
     }
@@ -222,8 +222,8 @@ struct OnboardingDonePage: View {
                 Card(spacing: 16) {
                     OnboardingSummaryRow(systemName: "applewatch.side.right", text: bandLine,
                                          done: band.link == .ready)
-                    OnboardingSummaryRow(systemName: "bell.badge", text: notificationsLine,
-                                         done: notificationsTested)
+                    OnboardingSummaryRow(systemName: "bell.badge", text: notifications.guideLine,
+                                         done: notifications.isTested)
                 }
                 .appearReveal(1)
             }
@@ -246,20 +246,12 @@ struct OnboardingDonePage: View {
         .sensoryFeedback(.success, trigger: shown)
     }
 
-    private var notificationsTested: Bool {
-        if case .passed = band.relayTest { return true }
-        return band.relay.verifiedAt != nil
-    }
+    private var notifications: NotificationSetupSummary { NotificationSetupSummary(band) }
 
     private var bandLine: String {
         if band.link == .ready { return "Your band is connected." }
         if band.hasBand { return "Your band isn't connected yet. Tether keeps trying." }
         return "No band yet. Connect it any time in Band."
-    }
-
-    private var notificationsLine: String {
-        if notificationsTested { return "Notifications reach your band." }
-        return "Notifications aren't tested yet. Set them up any time in Band."
     }
 }
 

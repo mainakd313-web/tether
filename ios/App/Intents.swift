@@ -97,26 +97,31 @@ struct SyncBandIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let band = BandManager.shared
+        guard band.hasBand else { return .result(dialog: "Choose your band in Tether first.") }
         if await band.syncAndWait(timeout: 24) {
             return .result(dialog: "Your band is synced.")
         }
         if band.syncing {
             return .result(dialog: "Your band is still syncing. Tether finishes in the background.")
         }
-        return .result(dialog: "Couldn't reach your band. Keep it close with its screen on.")
+        // While the band is connected it was the sync that went wrong, and syncText says how.
+        let reason = band.isReady ? band.syncText ?? "The sync didn't finish. Try again." : band.unreachableText
+        return .result(dialog: "\(reason)")
     }
 }
 
 struct FindBandIntent: AppIntent {
     static var title: LocalizedStringResource = "Find my Galaxy Fit3"
-    static var description = IntentDescription("Rings your band for 30 seconds.")
+    static var description = IntentDescription("Rings your band for about 25 seconds.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        if await BandManager.shared.findBand() {
+        let band = BandManager.shared
+        guard band.hasBand else { return .result(dialog: "Choose your band in Tether first.") }
+        if await band.findBand() {
             return .result(dialog: "Your band is ringing.")
         }
-        return .result(dialog: "Couldn't reach your band.")
+        return .result(dialog: "\(band.unreachableText)")
     }
 }
 
