@@ -193,7 +193,7 @@ private struct ProfileAboutCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("Your birthday sets your heart rate zones, and your height and weight give your body mass index. "
-                 + "Sex will help estimate calories in a later update.")
+                 + "Sex is only printed in a report for your doctor.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
