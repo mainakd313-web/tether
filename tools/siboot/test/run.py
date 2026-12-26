@@ -64,6 +64,7 @@ EXPECT = {
     "loopback": ("serving download app_ids app_ids capability install loopback quit", READY, True, ""),
     "stale": ("", "Nothing was changed", False, "20 minutes ago"),          # the tap waited behind siboot
     "served": ("", None, False, ""),                                        # an earlier run served it
+    "servedahead": (NORMAL, READY, True, ""),                               # one did while the clock was days ahead
     "cut": (NORMAL, READY, True, ""),                                       # the new helper came cut short
     "nohelper": (NORMAL, READY, True, ""),                                  # it did not come, the last one is here
 }
@@ -201,10 +202,10 @@ def play(scenario, site):
         tap = int(time.time())
         if scenario == "stale":
             tap -= 20 * 60
-        if scenario == "served":
+        if scenario in ("served", "servedahead"):
             os.makedirs(mine)
             with open(os.path.join(mine, "served"), "w") as f:
-                f.write("%d\n" % (tap + 5))
+                f.write("%d\n" % (tap + (5 if scenario == "served" else 3 * 86400)))
         base = {"blocked": "http://127.0.0.1:9 " + site + "/ok", "offline": "http://127.0.0.1:9 " + site + "/no",
                 "nothing": "http://127.0.0.1:9 " + site + "/no"}.get(scenario, site + "/ok")
         env = dict(os.environ, HOME=home, TERM_PROGRAM="a-Shell", APPNAME="a-Shell-mini", APPVERSION="2.5.1",

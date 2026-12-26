@@ -789,11 +789,14 @@ def served():
 
 
 def last_served():
+    """Until when taps are served. A time to come was noted while the iPhone's clock was ahead; it doesn't count, or no
+    tap would do anything until then."""
     try:
         with open(SERVED, encoding="utf-8") as f:
-            return int(f.read().split()[0])
+            at = int(f.read().split()[0])
     except (OSError, ValueError, IndexError):
         return 0
+    return at if at <= time.time() + 60 else 0
 
 
 def tapped(args):
