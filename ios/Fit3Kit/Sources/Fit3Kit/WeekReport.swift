@@ -1,8 +1,9 @@
 // The weekly report on the Health tab: a week of steps, sleep, resting heart rate, active time and workouts
 // against the week before, its best day, and the runs of days reaching your goals. Weeks start on the first
 // day of the week in the iPhone's region. The week we're in is set against the same days of the week before,
-// counting only the days that are over (and last night's sleep, which is), so a half-finished today never
-// looks like a drop. Worked out on the iPhone from the store: nothing is sent anywhere.
+// counting only the days that are over (and last night's sleep, which is) and the workouts done by the same
+// moment, so a half-finished today never looks like a drop. Worked out on the iPhone from the store: nothing is
+// sent anywhere.
 import Foundation
 
 public struct WeekReport: Equatable, Sendable {
@@ -71,7 +72,8 @@ public struct WeekReport: Equatable, Sendable {
     /// This is the week we're in.
     public let isCurrent: Bool
     /// The days that count so far, and the same days of the week before. For the week we're in, they are the
-    /// days before today, with the nights and workouts up to today's; for a past week, all seven.
+    /// days before today, with the nights up to last night and the workouts up to the last sync, against those done
+    /// by the same moment a week earlier; for a past week, all seven.
     public let summary: Summary
     public let previous: Summary
     /// Days in a row at the step goal and nights in a row at the sleep goal, up to now: only for the week
@@ -109,6 +111,25 @@ public struct WeekReport: Equatable, Sendable {
     }
 
     // MARK: Words
+
+    /// What a chart's key and VoiceOver call the week.
+    public var name: String { isCurrent ? "This week" : "That week" }
+
+    /// Said in place of a number the week has none of. Only the week we're in can still get one.
+    public var noData: String { isCurrent ? "No data yet" : "No data" }
+    public var noSteps: String { isCurrent ? "No steps yet" : "No steps" }
+    /// For a week with steps and no night. Of a past week it says only what Tether knows: the band wasn't worn to bed,
+    /// or its nights never got here.
+    public var noNights: String {
+        isCurrent ? "No nights this week yet. Wear your band to bed and sync in the morning."
+            : "Tether has no nights from that week."
+    }
+    /// For a week without anything.
+    public var emptyTitle: String { isCurrent ? "Nothing this week" : "Nothing that week" }
+    public var emptyMessage: String {
+        isCurrent ? "Wear your band and let it sync to see the week here."
+            : "Tether has no steps, sleep or workouts from those days."
+    }
 
     /// "the same days last week" for the week we're in, "the week before" for a past one.
     public var comparedWith: String { isCurrent ? "the same days last week" : "the week before" }
@@ -158,18 +179,53 @@ extension WeekReport {
     /// How far back the report goes: a year of weeks.
     public static let maxWeeksBack = 52
 
+    /// Noon of the first day of the week `now` is in, and how many days of that week are over.
+    private static func thisWeek(_ cal: Calendar, now: Date, firstWeekday: Int) -> (start: Date, over: Int) {
+        let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
+        let over = (cal.component(.weekday, from: noon) - min(7, max(1, firstWeekday)) + 7) % 7
+        return (cal.date(byAdding: .day, value: -over, to: noon) ?? noon, over)
+    }
+
+    /// The weeks with steps, a night or a workout in them, as weeks back from the one `now` is in, at most
+    /// `maxWeeksBack`. Days after today, from a clock that ran ahead, don't count: no report shows them.
+    private static func weeksWithData(_ store: HealthStore, now: Date, firstWeekday: Int) -> Set<Int> {
+        let cal = store.makeCalendar(), today = store.dayKey(now)
+        let start = thisWeek(cal, now: now, firstWeekday: firstWeekday).start
+        let firsts = (0...maxWeeksBack).map { back in
+            HealthStore.dayKey(cal.date(byAdding: .day, value: -7 * back, to: start) ?? start, cal)
+        }
+        var days = Set(store.daySummaries().filter(\.value.hasData).keys)
+        days.formUnion(store.restDays().filter { $0.value.minutes > 0 }.keys)
+        days.formUnion(store.workouts.map { store.dayKey(Date(timeIntervalSince1970: TimeInterval($0.start) / 1000)) })
+        return Set(days.compactMap { day in day > today ? nil : firsts.firstIndex { $0 <= day } })
+    }
+
+    /// How many weeks back the reports go: to the oldest week with steps, a night or a workout in it. Weeks without
+    /// anything on the way there have a report too, so a week the band wasn't worn doesn't hide the ones before it.
+    public static func oldestWeek(_ store: HealthStore, now: Date,
+                                  firstWeekday: Int = Calendar.current.firstWeekday) -> Int {
+        weeksWithData(store, now: now, firstWeekday: firstWeekday).max() ?? 0
+    }
+
+    /// The week the Health tab leads with, in weeks back: the one we're in, but the last one on a week's first day,
+    /// when no day of this one is over. When that week has nothing in it, the newest one that has; nil without data.
+    public static func cardWeek(_ store: HealthStore, now: Date,
+                                firstWeekday: Int = Calendar.current.firstWeekday) -> Int? {
+        let weeks = weeksWithData(store, now: now, firstWeekday: firstWeekday)
+        let isFirstDay = thisWeek(store.makeCalendar(), now: now, firstWeekday: firstWeekday).over == 0
+        return isFirstDay && weeks.contains(1) ? 1 : weeks.min()
+    }
+
     /// The report for the week `weeksBack` weeks before the one `now` is in. `firstWeekday` is 1 for Sunday
     /// and 2 for Monday, as in Calendar.
     public static func make(_ store: HealthStore, now: Date, weeksBack: Int = 0,
                             firstWeekday: Int = Calendar.current.firstWeekday,
                             goals: HealthGoals = HealthGoals()) -> WeekReport {
-        var cal = store.makeCalendar()
-        cal.firstWeekday = min(7, max(1, firstWeekday))
+        let cal = store.makeCalendar()
         let back = min(maxWeeksBack, max(0, weeksBack))
         let today = store.dayKey(now)
-        let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
-        let offset = (cal.component(.weekday, from: noon) - cal.firstWeekday + 7) % 7
-        let start = cal.date(byAdding: .day, value: -offset - 7 * back, to: noon) ?? noon
+        let (first, offset) = thisWeek(cal, now: now, firstWeekday: firstWeekday)
+        let start = cal.date(byAdding: .day, value: -7 * back, to: first) ?? first
         let sleep = store.restDays().mapValues(\.minutes).filter { $0.value > 0 }
 
         func week(from first: Date) -> [Day] {
@@ -190,6 +246,10 @@ extension WeekReport {
         // workouts up to today's, since last night and a finished workout are over.
         let over = isCurrent ? offset : 7
         let throughToday = isCurrent ? offset + 1 : 7
+        // The band has handed over the workouts done by the last sync, so last week's count up to the same moment a
+        // week before it: this evening's workout isn't missing before it's done.
+        let known = store.clockDate(ms: HealthStore.ms(min(now, store.lastSync ?? now)))
+        let weekEarlier = isCurrent ? cal.date(byAdding: .day, value: -7, to: known) : nil
         let all = store.workouts
         func workouts(_ list: [Day], count: Int) -> [Workout] {
             guard count > 0, let from = store.span(ofDay: list[0].day)?.start,
@@ -201,7 +261,9 @@ extension WeekReport {
             summary: summarize(Array(days.prefix(over)), nights: Array(days.prefix(throughToday)),
                                workouts: workouts(days, count: throughToday)),
             previous: summarize(Array(previousDays.prefix(over)), nights: Array(previousDays.prefix(throughToday)),
-                                workouts: workouts(previousDays, count: throughToday)),
+                                workouts: workouts(previousDays, count: throughToday).filter { workout in
+                                    weekEarlier.map { store.clockDate(ms: workout.end) <= $0 } ?? true
+                                }),
             stepStreak: isCurrent ? stepStreak(store, now: now, goal: goals.steps) : nil,
             sleepStreak: isCurrent ? sleepStreak(store, now: now, goal: goals.sleepMinutes, sleep: sleep) : nil,
             goals: goals)

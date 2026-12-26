@@ -1,7 +1,7 @@
-// The profile: who wears the band, kept on this iPhone only. The picture sits inside today's health status
-// ring, with the last 30 days of the status under it. Then about you (name, birthday, sex, height, weight and
-// body mass index), daily goals, maximum heart rate and heart rate zones, and how the health status works.
-// Every change is saved as it's made.
+// The profile: who wears the band, kept on this iPhone and in the backups the person turns on. The picture sits
+// inside today's health status ring, with the last 30 days of the status under it. Then about you (name, birthday,
+// sex, height, weight and body mass index), daily goals, maximum heart rate and heart rate zones, and how the health
+// status works. Every change is saved as it's made.
 import Fit3Kit
 import PhotosUI
 import SwiftUI
@@ -413,7 +413,8 @@ private struct ProfileFooter: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Your profile stays on this iPhone. Tether doesn't send it anywhere, not even to your band.")
+            Text("Your profile stays on this iPhone, except in backups you turn on and reports you share. Only your "
+                 + "step, active time and calorie goals go to your band.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

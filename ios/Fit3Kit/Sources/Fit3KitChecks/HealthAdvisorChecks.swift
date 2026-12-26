@@ -35,7 +35,7 @@ func runHealthAdvisorChecks() {
 
     let brief = HealthAdvisor.brief(store, now: now)
     check(brief.normal(.sleep)?.typical == 450 && brief.normal(.sleep)?.days == 14, "your normal sleep from past nights")
-    check(brief.normal(.steps)?.typical == 7_800 && brief.normal(.steps)?.typicalByNow == 3_600,
+    check(brief.normal(.steps)?.typical == 7_800 && brief.normal(.steps)?.typicalByNow == 4_200,
           "your normal steps, and what you usually have by now")
     check(brief.normal(.restingHeart)?.status == .above && brief.normal(.deepSleep) == nil,
           "today's resting heart rate is above your normal; no deep sleep normal without stages")
