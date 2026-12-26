@@ -67,7 +67,7 @@ final class AppleHealth: ObservableObject {
     private static let throughKey = "appleHealth.through"
     /// The kinds of data Apple Health allowed at the last copy.
     private static let allowedKey = "appleHealth.allowed"
-    /// The version of the samples the last copy wrote.
+    /// The version of the samples the last copy wrote: when it began (ms since 1970).
     private static let versionKey = "appleHealth.version"
     /// Ids of the workouts already written or left out.
     private static let workoutsKey = "appleHealth.workouts2"
@@ -304,7 +304,8 @@ final class AppleHealth: ObservableObject {
             LocalNotifier.shared.cancel(id: Self.stoppedID)
             return
         }
-        let install = "\(UpdateCheck.installedBuild) \(Int(UpdateCheck.signedUntil?.timeIntervalSince1970 ?? 0))"
+        // The end of the profile inside the app: siboot's Refresh leaves it as it is, and is no new install.
+        let install = "\(UpdateCheck.installedBuild) \(Int(UpdateCheck.profileEnd?.timeIntervalSince1970 ?? 0))"
         guard AppleHealthPlan.tellsStopped(setting, install: install, toldFor: toldFor) else { return }
         defaults.set(install, forKey: Self.stoppedForKey)
         Logbook.shared.add("apple health: copying has stopped, this install has no HealthKit permission")
@@ -330,7 +331,12 @@ final class AppleHealth: ObservableObject {
         guard status == .on else { return }
         let off = Self.kinds.filter { health.authorizationStatus(for: $0.type) != .sharingAuthorized }.map { $0.name }
         if switchedOff != off { switchedOff = off }
-        if problem == Self.allowHint, off.count < Self.kinds.count { problem = nil }
+        if off.count < Self.kinds.count {
+            if problem == Self.allowHint { problem = nil }
+        } else if Self.kinds.contains(where: { health.authorizationStatus(for: $0.type) == .sharingDenied }) {
+            // Said at once: until the next copy the page would name everything as copied.
+            problem = Self.allowHint
+        }
     }
 
     /// The next copy sends everything of the last 30 days again.
@@ -350,7 +356,6 @@ final class AppleHealth: ObservableObject {
         startsOver = false
         lookUpAllowed()
         let allowed = Self.kinds.map { $0.type }.filter { health.authorizationStatus(for: $0) == .sharingAuthorized }
-        guard !allowed.isEmpty else { return nothingAllowed() }
         let store = BandManager.shared.store
         let asked = store.lastAsked
         let now = Date()
@@ -361,12 +366,15 @@ final class AppleHealth: ObservableObject {
         let mark = AppleHealthPlan.mark(addsKind ? nil : through, change: store.takeOldestChange(), isFirst: isFirst,
                                         now: nowMs)
         isFirst = false
-        // Kept before anything is written, so a copy that breaks off is made again from here.
+        // Kept before anything is written, so a copy that breaks off, or finds that Apple Health takes nothing, is made
+        // again from here, also when iOS has stopped Tether in between.
         keep(mark)
+        guard !allowed.isEmpty else { return nothingAllowed() }
         defaults.set(types, forKey: Self.allowedKey)
         // Milliseconds, and always more than the last copy's, even when the iPhone's clock was set back: a sample
         // written again always replaces the one before it.
-        let version = max(Int(nowMs), defaults.integer(forKey: Self.versionKey) + 1)
+        let lastCopy = (defaults.object(forKey: Self.versionKey) as? NSNumber)?.int64Value
+        let version = Int(max(nowMs, (lastCopy ?? 0) + 1))
         defaults.set(version, forKey: Self.versionKey)
 
         let from = AppleHealthPlan.start(mark: mark, now: nowMs)
@@ -387,7 +395,7 @@ final class AppleHealth: ObservableObject {
         } catch {
             trouble = Self.trouble(error, writing: "your sleep")
         }
-        let workouts = await writeWorkouts(store, nowMs: nowMs, version: version)
+        let workouts = await writeWorkouts(store, nowMs: nowMs, version: version, lastCopy: lastCopy)
         if let error = workouts.failure {
             let words = Self.trouble(error, writing: "your workouts")
             trouble = trouble ?? words
@@ -547,21 +555,29 @@ final class AppleHealth: ObservableObject {
 
     /// Writes the workouts of the last 30 days that aren't in Apple Health yet: the number written, and why another
     /// didn't go in. Every copy tries that one again, until it's left out for good, because Apple Health calls it
-    /// invalid or it has failed for days (AppleHealthPlan.leavesOut). On a locked iPhone the rest wait.
-    private func writeWorkouts(_ store: HealthStore, nowMs: Int64,
-                               version: Int) async -> (written: Int, failure: Error?) {
+    /// invalid or it has failed for days (AppleHealthPlan.leavesOut). On a locked iPhone those wait that may be there
+    /// already.
+    private func writeWorkouts(_ store: HealthStore, nowMs: Int64, version: Int,
+                               lastCopy: Int64?) async -> (written: Int, failure: Error?) {
         let type = HKObjectType.workoutType()
         guard health.authorizationStatus(for: type) == .sharingAuthorized else { return (0, nil) }
         let recent = AppleHealthPlan.workouts(in: store, now: nowMs)
+        // Removing samples needs the iPhone unlocked; writing them doesn't.
+        let canRemove = UIApplication.shared.isProtectedDataAvailable
         // Only what is known of workouts still within reach is kept.
         let ids = Set(recent.map(\.id))
         var done = Set(defaults.stringArray(forKey: Self.workoutsKey) ?? []).intersection(ids)
         var failing = (defaults.dictionary(forKey: Self.failingKey) as? [String: NSNumber] ?? [:])
             .filter { ids.contains($0.key) }
         var out = leftOut.filter { ids.contains($0) }
-        var names: [String] = []
+        var written: [String] = []
         var failure: Error?
+        var waiting = 0
         for workout in recent where !done.contains(workout.id) {
+            guard canRemove || !AppleHealthPlan.mayBeThere(workout, lastCopy: lastCopy) else {
+                waiting += 1
+                continue
+            }
             var refusal: Error?
             for way in Self.ways(workout) {
                 do {
@@ -590,22 +606,31 @@ final class AppleHealth: ObservableObject {
                 out.append(workout.id)
                 Logbook.shared.add("apple health: left out a workout Apple Health didn't take (\(Self.code(refusal)))")
             } else {
-                names.append("workout.\(workout.id)")
+                written.append(workout.id)
             }
             failing[workout.id] = nil
             done.insert(workout.id)
         }
+        if canRemove, !written.isEmpty {
+            // A workout written again has taken the place of its earlier copy. Should that still be there, it goes.
+            let older = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeySyncVersion, operatorType: .lessThan,
+                                                    value: NSNumber(value: version))
+            do {
+                try await delete(type, matching: Self.both(Self.named(written.map { "workout.\($0)" }), older))
+            } catch {
+                // The iPhone was locked meanwhile: a later copy writes them again and takes the earlier ones out.
+                if Self.isLocked(error) { done.subtract(written) }
+            }
+        }
+        // Noted last: what breaks off is done again whole.
         defaults.set(Array(done), forKey: Self.workoutsKey)
         defaults.set(failing, forKey: Self.failingKey)
         defaults.set(out, forKey: Self.leftOutKey)
         if leftOut != out { leftOut = out }
-        if !names.isEmpty, UIApplication.shared.isProtectedDataAvailable {
-            // A workout written again has taken the place of its earlier copy. Should that still be there, it goes.
-            let older = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeySyncVersion, operatorType: .lessThan,
-                                                    value: NSNumber(value: version))
-            try? await delete(type, matching: Self.both(Self.named(names), older))
+        if waiting > 0 {
+            Logbook.shared.add("apple health: the iPhone is locked, \(waiting) workouts go in with a later copy")
         }
-        return (names.count, failure)
+        return (written.count, failure)
     }
 
     /// A way to write a workout: Apple Health's kind, where a swim was, and the pause (Unix ms).
