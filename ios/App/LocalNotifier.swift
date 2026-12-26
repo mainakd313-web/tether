@@ -115,12 +115,17 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         completionHandler([.banner, .list, .sound])
     }
 
-    /// A tap on a reminder about this install opens the Version pop-up, which has the button.
+    /// A tap on a reminder about this install opens the Version pop-up, which has the button. The one that copying to
+    /// Apple Health has stopped opens that page.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if Reminders.installIDs.contains(response.notification.request.identifier),
-           response.actionIdentifier == UNNotificationDefaultActionIdentifier {
-            Task { @MainActor in UpdateInstaller.shared.showVersion = true }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            let id = response.notification.request.identifier
+            if Reminders.installIDs.contains(id) {
+                Task { @MainActor in UpdateInstaller.shared.showVersion = true }
+            } else if id == AppleHealth.stoppedID {
+                Task { @MainActor in AppleHealth.shared.showSheet = true }
+            }
         }
         completionHandler()
     }

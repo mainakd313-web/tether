@@ -75,9 +75,10 @@ field, white light split into its spectrum behind the glass (see Glass below):
   Above the button stands what the connection needs or how the last sync ended.
 - The Band tab keeps what's used day to day: the band, Sync now and Find band, Notifications, Weather,
   Music, keeping Tether running and Version, with Permissions while one isn't allowed. The rest (connection
-  help, the log, the permissions once all are allowed, deleting health data, forgetting the band) is in Help
-  and data. There's no clock button: Tether sets the band's clock on every connection and whenever the
-  iPhone's time, time zone or region changes.
+  help, the log, the permissions once all are allowed, backups, Apple Health, deleting health data, forgetting
+  the band) is in Help and data. The Backup and Apple Health rows turn amber and say so when the last backup
+  or copy didn't work, or when copying has stopped. There's no clock button: Tether sets the band's clock on
+  every connection and whenever the iPhone's time, time zone or region changes.
 - The Notifications card says what is proven, and no more. A test that came back proves the shortcut ("Shortcut
   works"); "Working" is for one the band also showed, or for a test that passed earlier. A test that didn't come
   back stays "Not working", after a restart too, until one passes or another app's notification reaches the band.
@@ -98,7 +99,9 @@ field, white light split into its spectrum behind the glass (see Glass below):
   when that falls before 9:00 or after 21:00; a tap opens Version, which has the button), when its 7 days
   are over, every six days after that, and once an evening (18:00 to 23:00) when the band's battery is at
   20% or less and it isn't charging. The first comes once for each end. Charging takes the battery reminder
-  back, and so does a battery that has charged.
+  back, and so does a battery that has charged. When copying to Apple Health is on and a new install can't go
+  on with it, one notification for that install says so, and a tap opens its page. An install that can, or
+  Stop copying, takes it back.
 - Until when an install opens stands in the profile inside the app. siboot's Refresh gives the iPhone a new
   profile and leaves the app as it is, so Tether can't see that end. Its own helper tells it
   (`tether-fit3://siboot?done=<Unix seconds>`); any app can open that address, so only a moment in the next
@@ -117,6 +120,13 @@ field, white light split into its spectrum behind the glass (see Glass below):
   adds to what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
   The profile, goals and picture are replaced. The question before it counts only what the iPhone still keeps
   (400 days), and says so when the nights are too old for anything but the weekly reports.
+- Copying to Apple Health only adds and corrects. What Tether wrote is taken out again only when the band
+  corrected the times of that sleep, never because Tether has forgotten it: after 30 days, after Delete health
+  data or with a new install. Steps, distance and calories go in ten minutes at a time, a heart rate over the
+  ten minutes it was measured in, a night or a nap in the parts the band recorded with the time between them
+  as awake, and a workout with its pauses, so it counts the time moving there too. A copy reaches back up to
+  30 days (28 for sleep), also for what the band sends late. The page names what's switched off in the Health
+  app and the workouts Apple Health didn't take.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.

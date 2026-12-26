@@ -201,7 +201,8 @@ final class AppleHealth: ObservableObject {
     }
 
     /// tether-fit3://apple-health, opened by the helper that builds up to 41 use: `?done=1` once siboot installed
-    /// Tether again, `?stopped=<why>` when it stopped.
+    /// Tether again, `?stopped=<why>` when it stopped. Any app or web page can open it, so its words count only while
+    /// Turn on Apple Health is under way.
     func opened(_ url: URL) {
         guard url.scheme?.lowercased() == "tether-fit3", url.host?.lowercased() == "apple-health" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -209,7 +210,7 @@ final class AppleHealth: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if stopped.isEmpty {
             installedAgain()
-        } else {
+        } else if setting.wanted {
             setupStopped = "The last try stopped: " + stopped.prefix(300)
             Logbook.shared.add("apple health: siboot stopped: \(Self.withoutEmail(String(stopped.prefix(300))))")
         }
