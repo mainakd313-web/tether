@@ -9,6 +9,8 @@ struct TetherApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { SimStart.prepare() }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -45,7 +47,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // the first time.
         LocalNotifier.shared.install()
         BackgroundRefresh.register()
-        BandManager.shared.start(relaunchedForBluetooth: application.applicationState == .background)
+        if SimStart.fakeBand {
+            BandManager.shared.simulate()
+        } else {
+            BandManager.shared.start(relaunchedForBluetooth: application.applicationState == .background)
+        }
         CallMonitor.shared.start()
         KeepAlive.shared.reconcile()
         BackgroundRefresh.schedule()

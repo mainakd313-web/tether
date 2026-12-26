@@ -1,0 +1,131 @@
+# Branch sim only: opens Tether in the iPhone simulator with made-up data and takes pictures of every screen, and
+# presses its renew button with a real a-Shell mini next to it. Nothing here goes into a release.
+name: Simulator pictures
+
+on:
+  push:
+    branches: [sim]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: sim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ashell-built:
+    name: The renew button, with a-Shell mini built from its source
+    runs-on: macos-26-intel
+    timeout-minutes: 110
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v5
+        id: kept
+        with:
+          path: ashell-mini.zip
+          key: ashell-mini-65fd19ed-x86_64-1
+      - uses: actions/checkout@v7
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          repository: holzschu/a-shell
+          ref: 65fd19ed
+          path: ashell
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        if: steps.kept.outputs.cache-hit != 'true'
+      - name: Build a-Shell mini
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          ls -d /Applications/Xcode*.app
+          for x in /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app; do
+            [ -d "$x" ] && export DEVELOPER_DIR="$x/Contents/Developer" && break
+          done
+          cd ashell
+          uv run ci/build-app.py build a-Shell-mini simulator 2>&1 | tail -60
+          product=".build/app/a-Shell-mini-simulator/Build/Products/Debug-iphonesimulator/a-Shell-mini.app"
+          app="$RUNNER_TEMP/a-Shell-mini.app"
+          ditto --arch x86_64 "$product" "$app"
+          group=$(plutil -extract AppGroupIdentifier raw -o - "$app/Info.plist")
+          entitlements="$RUNNER_TEMP/ashell-entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' \
+            -c "Add :com.apple.security.application-groups:0 string $group" "$entitlements"
+          for worker in "$app"/Extensions/{ShellWorker,FullShellWorker}[A-Z].appex; do
+            [[ -d "$worker" ]] || continue
+            codesign --force --sign - --entitlements "$entitlements" "$worker"
+          done
+          codesign --force --sign - --entitlements "$entitlements" "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$GITHUB_WORKSPACE/ashell-mini.zip"
+      - uses: actions/cache/save@v5
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: ashell-mini.zip
+          key: ashell-mini-65fd19ed-x86_64-1
+      - name: Build Tether
+        run: tools/sim/setup.sh "$RUNNER_TEMP/out"
+      - name: Press the button
+        run: tools/sim/with-ashell.sh ashell-mini.zip "$RUNNER_TEMP/out"
+      - name: Publish
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: mkdir -p "$RUNNER_TEMP/out"; tools/sim/publish.sh ashell-built "$RUNNER_TEMP/out"
+
+  ashell-ready:
+    name: The renew button, with a-Shell's own test build
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get a-Shell mini
+        shell: bash
+        run: |
+          gh api repos/holzschu/a-shell/actions/artifacts/17846678353/zip > ashell-mini.zip ||
+            curl -fsSL -o ashell-mini.zip https://nightly.link/holzschu/a-shell/actions/artifacts/17846678353.zip
+          ls -l ashell-mini.zip
+          unzip -l ashell-mini.zip | head -5
+      - name: Build Tether
+        run: tools/sim/setup.sh "$RUNNER_TEMP/out"
+      - name: Press the button
+        run: tools/sim/with-ashell.sh ashell-mini.zip "$RUNNER_TEMP/out"
+      - name: Publish
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: mkdir -p "$RUNNER_TEMP/out"; tools/sim/publish.sh ashell-ready "$RUNNER_TEMP/out"
+
+  screens:
+    name: Screens (${{ matrix.name }})
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: light
+            tests: Tour/testLight Tour/testLightHealth Tour/testLightBand
+          - name: dark
+            tests: Tour/testDark Tour/testDarkHealth Tour/testDarkBand
+          - name: large
+            tests: Tour/testLargeText Tour/testLargeTextHealth Tour/testLargeTextBand
+          - name: first
+            tests: Tour/testFirstStart Tour/testWithoutData Monkey/testMonkey
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Tether
+        run: tools/sim/setup.sh "$RUNNER_TEMP/out"
+      - name: Open every screen
+        run: tools/sim/run.sh ${{ matrix.name }} "$RUNNER_TEMP/out" ${{ matrix.tests }}
+      - name: Publish
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: mkdir -p "$RUNNER_TEMP/out"; tools/sim/publish.sh screens-${{ matrix.name }} "$RUNNER_TEMP/out"

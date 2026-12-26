@@ -843,6 +843,7 @@ final class BandManager: NSObject, ObservableObject {
     }
 
     func appBecameActive() {
+        if SimStart.fakeBand { return }
         normalizeRelayDay()
         checkRelayTestTimeout()
         switch link {
@@ -1266,6 +1267,29 @@ final class BandManager: NSObject, ObservableObject {
     }
 
     // MARK: Helpers
+
+    /// Branch sim only: looks like a connected band, without Bluetooth.
+    func simulate() {
+        bandName = "Galaxy Fit3"
+        link = .ready
+        statusText = "Connected"
+        battery = BatteryCodec.Reading(percent: 72, charging: false)
+        batteryAt = Date()
+        firmware = "R390XXU0AZE2"
+        faces = .made
+        var raw: [Int: Int] = [:]
+        raw[BandSettingsCodec.Param.brightness] = 7
+        raw[BandSettingsCodec.Param.autoBrightness] = 1
+        raw[BandSettingsCodec.Param.alwaysOnDisplay] = 0
+        raw[BandSettingsCodec.Param.raiseToWake] = 1
+        raw[BandSettingsCodec.Param.touchToWake] = 1
+        raw[BandSettingsCodec.Param.autoMedia] = 1
+        raw[BandSettingsCodec.Param.screenTimeout] = 10
+        raw[BandSettingsCodec.Param.wristRight] = 0
+        raw[BandSettingsCodec.Param.buttonRight] = 1
+        bandSettings = BandSettings(raw: raw)
+        revision += 1
+    }
 
     private func setLink(_ state: Link, _ text: String) {
         if link != state { log("link: \(state)") }

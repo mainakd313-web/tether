@@ -79,11 +79,28 @@ targets:
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
 
+  SimTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SimTests
+    dependencies:
+      - target: Tether
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.tether.fit3.simtests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Tether
+
 schemes:
   Tether:
     build:
       targets:
         Tether: all
+        SimTests: [test]
+    test:
+      targets:
+        - SimTests
     run:
       config: Debug
     archive:

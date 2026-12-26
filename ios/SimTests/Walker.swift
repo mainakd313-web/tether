@@ -1,0 +1,211 @@
+// Drives Tether in the simulator like a person would: taps things by their words, scrolls, takes pictures and
+// writes down what it couldn't find and when the app closed on its own.
+import UIKit
+import XCTest
+
+@MainActor
+final class Walker {
+    let app = XCUIApplication()
+    let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private let prefix: String
+    private let folder: URL
+    private var count = 0
+
+    static let env = ProcessInfo.processInfo.environment
+
+    init(_ prefix: String) {
+        self.prefix = prefix
+        folder = URL(fileURLWithPath: Walker.env["SHOTS"] ?? "/tmp/tether-shots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    func start(seed: Bool = true, band: Bool = true, profile: Bool = true, onboarded: Bool = true,
+               clean: Bool = true, largeText: Bool = false, real: Bool = false) {
+        var env = ["SIM_ON": "1", "SIM_ONBOARDED": onboarded ? "1" : "0"]
+        if clean { env["SIM_CLEAN"] = "1" }
+        if seed, let path = Walker.env["SEED"] { env["SIM_SEED"] = path }
+        if band { env["SIM_BAND"] = "1" }
+        if profile { env["SIM_PROFILE"] = "1" }
+        app.launchEnvironment = real ? [:] : env
+        app.launchArguments = largeText
+            ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+        app.launch()
+        pause(2)
+        alerts()
+    }
+
+    func note(_ text: String) {
+        let line = "\(prefix): \(text)\n"
+        print("NOTE \(line)")
+        let file = folder.appendingPathComponent("notes-\(prefix).txt")
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? Data(line.utf8).write(to: file)
+        }
+    }
+
+    func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+
+    /// Tether closed by itself, or something else came to the front.
+    @discardableResult
+    func alive(_ doing: String) -> Bool {
+        if app.state == .runningForeground { return true }
+        note("NOT IN FRONT after \(doing): state \(app.state.rawValue)")
+        picture("not-in-front")
+        app.activate()
+        pause(2)
+        return false
+    }
+
+    // MARK: Pictures
+
+    @discardableResult
+    func picture(_ name: String) -> UIImage {
+        count += 1
+        let shot = XCUIScreen.main.screenshot()
+        let safe = name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" }
+        let file = folder.appendingPathComponent("\(prefix)-\(String(format: "%03d", count))-\(String(safe)).png")
+        try? shot.pngRepresentation.write(to: file)
+        return shot.image
+    }
+
+    /// The whole screen from top to bottom, a page at a time.
+    func pages(_ name: String, most: Int = 9) {
+        pause(1.2)
+        alerts()
+        var last = signature(picture(name))
+        for _ in 1..<max(2, most) {
+            drag(up: 0.58)
+            pause(0.5)
+            let now = XCUIScreen.main.screenshot().image
+            let mark = signature(now)
+            if difference(mark, last) < 0.6 { break }
+            picture(name)
+            last = mark
+        }
+        alive(name)
+    }
+
+    func top() {
+        for _ in 0..<4 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        pause(1)
+    }
+
+    /// Moves the page up by a part of the screen's height, without a glide afterwards.
+    func drag(up part: Double) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.80))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.80 - part))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.15)
+    }
+
+    private func signature(_ image: UIImage) -> [UInt8] {
+        let width = 48, height = 104
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let picture = image.cgImage else { return pixels }
+        pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            context.interpolationQuality = .medium
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return pixels
+    }
+
+    private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return 255 }
+        var sum = 0
+        for i in 0..<a.count { sum += abs(Int(a[i]) - Int(b[i])) }
+        return Double(sum) / Double(a.count)
+    }
+
+    // MARK: Finding and tapping
+
+    private func matching(_ words: String, in kinds: [XCUIElement.ElementType]) -> [XCUIElement] {
+        let match = NSPredicate(format: "label CONTAINS[c] %@", words)
+        var out: [XCUIElement] = []
+        for kind in kinds {
+            out += app.descendants(matching: kind).matching(match).allElementsBoundByIndex
+        }
+        return out
+    }
+
+    /// Taps the first button (or cell) whose words contain these, scrolling down to it when needed.
+    @discardableResult
+    func tap(_ words: String, scrolls: Int = 14, bar: Bool = false, quiet: Bool = false,
+             kinds: [XCUIElement.ElementType] = [.button]) -> Bool {
+        for turn in 0...scrolls {
+            let height = app.frame.height
+            for element in matching(words, in: kinds) where element.exists {
+                if bar {
+                    element.tap()
+                    pause(1.2)
+                    return true
+                }
+                let frame = element.frame
+                let part = frame.intersection(CGRect(x: 0, y: 112, width: app.frame.width, height: height - 112 - 118))
+                if !part.isNull, part.height >= min(30, frame.height * 0.8) {
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: part.midX, dy: part.midY)).tap()
+                    pause(1.4)
+                    return true
+                }
+            }
+            if turn < scrolls { drag(up: 0.4) }
+        }
+        if !quiet {
+            note("MISSING: \(words)")
+            picture("missing-\(words)")
+        }
+        return false
+    }
+
+    func tab(_ name: String) {
+        let inBar = app.tabBars.buttons[name]
+        if inBar.exists { inBar.tap() } else { app.buttons[name].firstMatch.tap() }
+        pause(1.2)
+    }
+
+    func back() {
+        let named = app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch
+        if named.exists {
+            named.tap()
+        } else {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        pause(1.2)
+    }
+
+    /// Opens something, takes its pictures and goes back.
+    func visit(_ words: String, as name: String, most: Int = 9, then more: () -> Void = {}) {
+        guard tap(words) else { return }
+        pages(name, most: most)
+        more()
+        back()
+    }
+
+    /// iOS's own questions, answered with yes.
+    func alerts() {
+        for _ in 0..<4 {
+            let alert = board.alerts.firstMatch
+            guard alert.exists else { return }
+            picture("system-alert")
+            note("iOS asks: \(alert.label)")
+            var answered = false
+            for word in ["Allow While Using App", "Allow", "OK", "Open", "Continue"] where alert.buttons[word].exists {
+                alert.buttons[word].tap()
+                answered = true
+                break
+            }
+            if !answered { alert.buttons.element(boundBy: alert.buttons.count - 1).tap() }
+            pause(1)
+        }
+    }
+}
