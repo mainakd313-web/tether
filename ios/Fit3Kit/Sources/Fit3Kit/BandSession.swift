@@ -33,14 +33,24 @@ public final class BandSession {
 
     /// Without an answer to a setup step the session carries on after this long, as Tether's web app did.
     public static let setupStallTimeout: TimeInterval = 9
-    /// A notification the band hasn't confirmed by then counts as unanswered.
-    public static let noteTimeout: TimeInterval = 6
+    /// After the band's last setup answer the session waits at most this long for its icon format.
+    public static let iconFormatWait: TimeInterval = 0.6
+    /// A notification the band hasn't confirmed by then counts as unanswered. The band confirms one within about
+    /// half a second. This is longer than iOS takes to report a lost link (10 s in the one recorded), so a
+    /// notification written into a link that was gone is still waiting then, and the app can send it again.
+    public static let noteTimeout: TimeInterval = 20
     /// The band has this long to confirm an icon after its last chunk went out, as in Fit3-App.
     public static let iconAckTimeout: TimeInterval = 15
     /// Time given to each frame of an icon chunk before the next chunk is handed over. The app writes
     /// frames in order, one at a time (30-90 ms each on the real band), so pacing the chunks keeps a
     /// notification or a health reply from waiting behind a whole icon: at most one chunk is ahead of it.
     public static let iconFrameInterval: TimeInterval = 0.1
+    /// The band rings for a call at most this long. Without a limit, a call whose end Tether never heard of (iOS had
+    /// suspended it) would ring on, or ring the band at some later connection.
+    public static let longestRing: TimeInterval = 60
+    /// A call missed while the band was away shows once the band is back, up to this long after, like a message that
+    /// waited for it.
+    public static let missedCallLifetime: TimeInterval = 600
 
     public let store: HealthStore
     public private(set) var health: HealthSync!
@@ -64,6 +74,8 @@ public final class BandSession {
     public var onPhase: ((Phase) -> Void)?
     /// Firmware or battery changed.
     public var onInfo: (() -> Void)?
+    /// The band reported its battery: `battery` holds a fresh reading.
+    public var onBattery: (() -> Void)?
     /// A notification's sequence and whether the band showed it (nil: no answer in time). Called once
     /// for every sequence sendNotification returned, unless reset() drops the link first.
     public var onNoteResult: ((Int32, Bool?) -> Void)?
@@ -71,7 +83,10 @@ public final class BandSession {
     public var onBandClearedNotifications: (() -> Void)?
     /// The band's call buttons: reject, silence and so on.
     public var onBandCallAction: ((CallCodec.BandAction) -> Void)?
-    /// The band stopped ringing: "band", "timeout", "answered", "ended" or "user".
+    /// The band began to ring, for a call or to be found.
+    public var onRingingStarted: (() -> Void)?
+    /// The band stopped ringing: "band", "timeout", "answered", "ended", "user", or "restart" when it started over on
+    /// the same link. `reset()` stops the ringing without calling this.
     public var onRingingStopped: ((String) -> Void)?
     /// The band asked for the weather: it opened its weather screen, added its current location or
     /// refreshed. Answer with `sendWeather`; the band defines no other reply.
@@ -110,6 +125,17 @@ public final class BandSession {
     private var noteSequence: Int32
     private var pendingNotes: Set<Int32> = []
     private var ringToken = 0
+    private struct Call: Equatable {
+        let name: String
+        let number: String
+        /// When it began to ring, or was missed.
+        let at: Date
+    }
+    /// The call that rings on the phone, until it is answered, ends or is stopped on the band. Kept when the link goes,
+    /// so a band that gets ready in the middle of it rings too.
+    private var call: Call?
+    /// Missed calls whose cards haven't gone to the band yet, oldest first. Kept when the link goes.
+    private var missedCalls: [Call] = []
     private var iconCapabilityAnswered = false
     /// App ids whose icon URL went out with "newly added" on this link.
     private var iconsAnnounced: Set<Int> = []
@@ -140,7 +166,8 @@ public final class BandSession {
                             log: log)
     }
 
-    /// A new link: forget everything about the previous one. Stored data stays.
+    /// A new link: forget everything about the previous one. Stored data stays, and so do the phone's calls the band
+    /// hasn't heard of.
     public func reset() {
         forgetLink()
     }
@@ -179,6 +206,7 @@ public final class BandSession {
         if data.count == 105 && data[0] == 104 && SapCodec.isCapabilityRequest(data) {
             // A handshake on a link that already had one: the band started over, so the session does too.
             var unanswered: [Int32] = []
+            let wasRinging = ringing
             if phase != .waiting {
                 log("handshake again on the same link: starting over")
                 unanswered = pendingNotes.sorted()
@@ -200,13 +228,15 @@ public final class BandSession {
                 }
             }
             for sequence in unanswered { onNoteResult?(sequence, nil) }
+            if wasRinging { onRingingStopped?("restart") }
             return
         }
         let fragment: SapCodec.Fragment
         do {
             fragment = try SapCodec.decodeFrame(data)
         } catch {
-            log("RX undecodable (\(error), \(data.count) bytes) \(Array(data.prefix(40)).hex)")
+            let header = SapCodec.frameHeader(data, transportMtu: transportMtu)
+            log("RX undecodable (\(error), \(data.count) bytes) \(header.hex)")
             return
         }
         let message = assembler.push(fragment)
@@ -230,6 +260,7 @@ public final class BandSession {
                 battery = reading
                 batteryAt = clock()
                 onInfo?()
+                onBattery?()
             } else if let full = BandSettingsCodec.parseFullSettings(message) {
                 bandSettings = bandSettings.merging(full.raw)
                 log("settings: \(full.raw.count) from the band")
@@ -282,7 +313,13 @@ public final class BandSession {
             send(service: SapService.oobe, message: OobeCodec.userAgreementRequest)
         case (4, 4):
             setupStage = 5
-            becomeReady()
+            // The band names its icon format a moment later (0.03 to 0.45 s in the recorded connections), and a
+            // message sent before that comes without its app's icon. Wait for it, but not long.
+            if iconCapabilityAnswered || iconProvider == nil {
+                becomeReady()
+            } else {
+                later(Self.iconFormatWait) { me in me.becomeReady() }
+            }
         default:
             break
         }
@@ -301,6 +338,7 @@ public final class BandSession {
             iconSizes = capability.sizes
             let sizes = capability.sizes.isEmpty ? "none" : capability.sizes.map(String.init).joined(separator: " and ")
             log("notification icons: format \(capability.format), sizes \(sizes)")
+            if setupStage == 5 { becomeReady() }
             return
         }
         if let request = NotificationCodec.parseIconRequest(message) {
@@ -369,6 +407,13 @@ public final class BandSession {
     private func becomeReady() {
         guard phase != .ready else { return }
         setPhase(.ready)
+        // A call that rings on the phone rings the band too. Without one, the calls missed while it was away show.
+        dropOldMissedCalls()
+        if !ringForCall() && !missedCalls.isEmpty {
+            send(service: SapService.call, message: CallCodec.enableNotification(true))
+            send(service: SapService.call, message: CallCodec.state(.idle))
+            sendMissedCalls()
+        }
         later(0.3) { me in me.requestBattery() }
         health.sessionDidBecomeReady()
     }
@@ -607,8 +652,26 @@ public final class BandSession {
 
     // MARK: Calls (service 3). Ringing = enable -> contact -> RINGING; it lasts until IDLE or OFFHOOK.
 
-    /// Rings the band like an incoming call, until the call is answered or ends, the band's own
-    /// buttons stop it, or `timeout` passes.
+    /// An incoming call. Rings the band until the call is answered or ends, the band's own buttons stop it, or
+    /// `longestRing` is over. When the band isn't ready the call is remembered, and rings for the rest of that time
+    /// once it is. True when the band rings now.
+    @discardableResult
+    public func callRinging(name: String, number: String = "") -> Bool {
+        call = Call(name: name, number: number, at: clock())
+        return ringForCall()
+    }
+
+    /// Rings the band for the call on the phone. False without one, when it began too long ago (or in the future:
+    /// the phone's clock was set back), or when the band isn't ready.
+    private func ringForCall() -> Bool {
+        guard let call else { return false }
+        let age = clock().timeIntervalSince(call.at)
+        guard abs(age) < Self.longestRing else { return false }
+        return ring(name: call.name, number: call.number, timeout: Self.longestRing - max(0, age))
+    }
+
+    /// Rings the band the way an incoming call does, to find it: until its own buttons or `stopRinging` stop it, or
+    /// `timeout` passes. Calls ring through `callRinging`.
     @discardableResult
     public func ring(name: String, number: String = "", timeout: TimeInterval? = nil) -> Bool {
         guard phase == .ready else { return false }
@@ -623,11 +686,13 @@ public final class BandSession {
                 if me.ringToken == token { me.stopRinging(reason: "timeout") }
             }
         }
+        onRingingStarted?()
         return true
     }
 
     /// The call was answered on the phone.
     public func callAnswered() {
+        call = nil
         guard phase == .ready else { return }
         let wasRinging = ringing
         ringing = false
@@ -636,24 +701,43 @@ public final class BandSession {
         if wasRinging { onRingingStopped?("answered") }
     }
 
-    /// The call ended. A call that was never answered also shows as missed on the band.
+    /// The call ended. A call that was never answered also shows as missed on the band, or once the band is ready.
     public func callEnded(missed: Bool, name: String = "", number: String = "") {
+        call = nil
+        dropOldMissedCalls()
+        if missed { missedCalls.append(Call(name: name, number: number, at: clock())) }
         guard phase == .ready else { return }
         let wasRinging = ringing
         ringing = false
         ringToken += 1
         send(service: SapService.call, message: CallCodec.state(.idle))
         if wasRinging { onRingingStopped?("ended") }
-        if missed {
-            let when = clock()
-            later(2) { me in
-                me.send(service: SapService.call, message: CallCodec.missedCallPacket(name: name, number: number, when: when))
+        sendMissedCalls()
+    }
+
+    /// Sends the cards of the missed calls 2 s after IDLE, each with its own time. A card stays in `missedCalls` until
+    /// it goes out, so a link that drops before that loses none.
+    private func sendMissedCalls() {
+        let due = missedCalls
+        guard !due.isEmpty else { return }
+        later(2) { me in
+            for missed in due {
+                guard let index = me.missedCalls.firstIndex(of: missed) else { continue }
+                me.missedCalls.remove(at: index)
+                me.send(service: SapService.call,
+                        message: CallCodec.missedCallPacket(name: missed.name, number: missed.number, when: missed.at))
             }
         }
     }
 
+    private func dropOldMissedCalls() {
+        let now = clock()
+        missedCalls.removeAll { abs(now.timeIntervalSince($0.at)) >= Self.missedCallLifetime }
+    }
+
     public func stopRinging(reason: String = "user") {
         guard ringing else { return }
+        call = nil   // silenced on the band, or rung out: the next link doesn't ring for it again
         ringing = false
         ringToken += 1
         send(service: SapService.call, message: CallCodec.state(.idle))
@@ -672,13 +756,39 @@ public final class BandSession {
 
     /// A message's bytes for the log. Notifications and calls carry message text, names and numbers, the
     /// forecast names the place and the music screen gets the song, so only their first bytes and size are
-    /// logged; their short acknowledgements, states and requests in full.
+    /// logged; their short acknowledgements, states and requests in full. Health data and the daily goals are
+    /// logged up to where their values start.
     static func preview(_ service: Int, _ m: [UInt8]) -> String {
         let personal = [SapService.notifications, SapService.call, SapService.weather, SapService.media]
         if personal.contains(service) && m.count > 12 {
             return Array(m.prefix(2)).hex + "… (\(m.count) bytes)"
         }
+        if service == SapService.health, let start = HealthCodec.lengthBeforeReadings(m), m.count > start {
+            return Array(m.prefix(start)).hex + "… (\(m.count) bytes)"
+        }
         return Array(m.prefix(60)).hex + (m.count > 60 ? "…" : "")
+    }
+
+    /// A log from an earlier build without what the band measured. Those builds logged the first 60 bytes of every
+    /// health message, and 40 of a frame they couldn't read: these are cut where the readings start, as `preview` and
+    /// `receive` do. Every other line stays as it is, and so does a line that is cut already.
+    public static func withoutReadings(_ log: String) -> String {
+        log.split(separator: "\n", omittingEmptySubsequences: false).map(cutReadings).joined(separator: "\n")
+    }
+
+    private static func cutReadings(_ line: Substring) -> String {
+        // The bytes follow the message's name, or the reason in brackets why the frame couldn't be read.
+        let health = line.range(of: "RX HEALTH ") ?? line.range(of: "TX HEALTH ")
+        let unread = line.contains("RX undecodable (") ? line.range(of: ") ", options: .backwards) : nil
+        guard let start = (health ?? unread)?.upperBound else { return String(line) }
+        let hex = line[start...].prefix { $0.isHexDigit }
+        // The first 12 bytes, and whether more follow, say where the readings start.
+        guard let bytes = parseHexBytes(String(hex.prefix(min(26, hex.count / 2 * 2)))) else { return String(line) }
+        let kept = health == nil ? SapCodec.frameHeader(bytes, transportMtu: 500).count
+            : HealthCodec.lengthBeforeReadings(bytes) ?? bytes.count
+        guard bytes.count > kept else { return String(line) }
+        let rest = line[hex.endIndex...].drop { $0 == "…" }
+        return "\(line[..<start])\(hex.prefix(kept * 2))…\(rest)"
     }
 
     static func label(_ service: Int, _ m: [UInt8]) -> String {

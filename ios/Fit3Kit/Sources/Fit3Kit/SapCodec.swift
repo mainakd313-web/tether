@@ -175,11 +175,13 @@ public enum SapCodec {
     }
 
     public static func decodeFrame(_ frame: [UInt8]) throws -> Fragment {
-        try ensure(frame.count >= 8, "Frame too short")
+        // The shortest frame is the last piece of a message with one byte left over: the length (2 bytes, or 4 with
+        // its own check), the kind, the sequence, that byte and the check.
+        try ensure(frame.count >= 7, "Frame too short")
         let shortLength = Int(frame[0])
         let shortOk = frame[0] == frame[1] && shortLength + 4 == frame.count
         let longLength = (shortLength << 8) | Int(frame[1])
-        let longOk = frame.count >= 10 && longLength + 6 == frame.count &&
+        let longOk = frame.count >= 9 && longLength + 6 == frame.count &&
             Array(frame[2...3]) == crcBytes(frame[0...1])
         let prefixSize: Int
         if shortOk { prefixSize = 2 } else if longOk { prefixSize = 4 } else { throw Fit3Error("Invalid SAP frame prefix") }
@@ -200,6 +202,14 @@ public enum SapCodec {
             serviceId: first ? Int(body[2]) : nil,
             payload: Array(body[(first ? 4 : 2)...])
         )
+    }
+
+    /// What a frame holds before its data, for the log of a frame that can't be read: the length and its check, the
+    /// kind, the sequence and, in the first piece of a message, the service.
+    static func frameHeader(_ frame: [UInt8], transportMtu: Int) -> [UInt8] {
+        let prefixSize = transportMtu < 256 ? 2 : 4
+        let first = frame.count > prefixSize && (Int(frame[prefixSize]) >> 1) & 3 < 2
+        return Array(frame.prefix(prefixSize + (first ? 4 : 2)))
     }
 
     public static func findSoftwareVersion(_ message: [UInt8]) -> String? {
