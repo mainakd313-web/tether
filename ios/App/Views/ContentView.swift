@@ -1,13 +1,14 @@
 // Tether's root. The first time Tether opens (and once after the update that added it) it shows the guide:
 // welcome, permissions, the band, notifications. After that, three tabs: Today, Health and Band. One notice at
-// a time floats down from the top, for the whole app. Apple Health's page comes up over everything when the
-// siboot helper opens Tether (tether-fit3://apple-health) or Tether is waiting to ask for Apple Health.
+// a time floats down from the top, for the whole app. Apple Health's page comes up over everything when Tether is
+// waiting to ask for Apple Health, and the Version pop-up when the reminder that this install ends is tapped.
 import SwiftUI
 import UIKit
 
 struct ContentView: View {
     @AppStorage("onboarding.done") private var onboardingDone = false
     @ObservedObject private var appleHealth = AppleHealth.shared
+    @ObservedObject private var installer = UpdateInstaller.shared
 
     var body: some View {
         ZStack {
@@ -26,7 +27,11 @@ struct ContentView: View {
         .sheet(isPresented: $appleHealth.showSheet) {
             AppleHealthSheet()
         }
+        .sheet(isPresented: $installer.showVersion) {
+            VersionSheet()
+        }
         .onOpenURL { url in
+            UpdateInstaller.shared.opened(url)
             AppleHealth.shared.opened(url)
         }
     }
@@ -58,7 +63,7 @@ struct RootTabs: View {
 }
 
 /// `band.notice` as a glass capsule that slides down from the top, is read out by VoiceOver and goes away
-/// after 4 seconds or when tapped. Under Reduce Motion it only fades.
+/// after 4 seconds (longer for a long one) or when tapped. Under Reduce Motion it only fades.
 struct NoticeToast: View {
     @EnvironmentObject private var band: BandManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -85,7 +90,8 @@ struct NoticeToast: View {
                 .transition(toastTransition)
                 .task(id: notice) {
                     UIAccessibility.post(notification: .announcement, argument: notice)
-                    try? await Task.sleep(for: .seconds(4))
+                    let words = notice.split(separator: " ").count
+                    try? await Task.sleep(for: .seconds(max(4, Double(words) * 0.5)))
                     if !Task.isCancelled { dismiss(notice) }
                 }
             }

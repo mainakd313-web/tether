@@ -1,6 +1,6 @@
-// Tether for iPhone. Two reminders Tether posts itself on the iPhone: a day before this install stops opening
-// (the end of the profile siboot signed it with, 7 days after installing with a free Apple Account), and, once
-// an evening, when the band's battery is low, so it can charge before bed and track the night.
+// Tether for iPhone. The reminders Tether posts itself on the iPhone: a day before this install stops opening (the
+// end of the profile siboot signed it with, 7 days after installing with a free Apple Account) and once it has, and,
+// once an evening, when the band's battery is low, so it can charge before bed and track the night.
 import Fit3Kit
 import Foundation
 
@@ -8,12 +8,14 @@ enum Reminders {
     // MARK: The install's end
 
     static let installID = "reminder.install"
+    /// Posted the minute this install ends: iOS still shows it, though Tether itself no longer opens.
+    static let endedID = "reminder.ended"
     /// The end date the "less than a day left" reminder was last posted for, so it comes once per install.
     private static let installPostedKey = "reminder.installPostedFor"
 
     /// Schedules the reminder about a day before this install stops opening, in the daytime. With less than
-    /// that left, it comes now, once per install. Run at launch and whenever the app comes to the front: a
-    /// fresh install from siboot has a new end date and replaces the old reminder.
+    /// that left, it comes now, once per install. Another one is ready for the end itself. Run at launch and
+    /// whenever the app comes to the front: a fresh install has a new end date and replaces both.
     @MainActor
     static func refreshInstall(now: Date = Date()) {
         guard let until = UpdateCheck.signedUntil else { return }
@@ -22,7 +24,11 @@ enum Reminders {
             notifier.cancelPending(id: installID)
             return
         }
-        let title = "Refresh Tether in siboot"
+        Task {
+            _ = await notifier.schedule(id: endedID, title: "Tether has stopped opening", body: endedBody,
+                                        at: until.addingTimeInterval(60))
+        }
+        let title = "Renew Tether"
         let body = installBody(until)
         let moment = installMoment(until: until)
         if moment.timeIntervalSince(now) > 60 {
@@ -44,12 +50,15 @@ enum Reminders {
         return calendar.date(bySettingHour: 19, minute: 0, second: 0, of: day) ?? target
     }
 
+    /// Tether can't open any more, so this names its web page, which has the same button.
+    static let endedBody = "Your data is safe, so don't delete Tether. To renew it, open mainakd313-web.github.io/tether in Safari and tap Renew Tether."
+
     /// "This install stops opening on Tuesday at 14:30. Turn on Loopback in WireGuard, …"
     static func installBody(_ until: Date) -> String {
         let day = until.formatted(.dateTime.weekday(.wide))
         let time = until.formatted(date: .omitted, time: .shortened)
-        return "This install stops opening on \(day) at \(time). Turn on Loopback in WireGuard, open a-Shell mini, "
-            + "type siboot and tap Refresh all under My apps."
+        return "This install stops opening on \(day) at \(time). Turn on Loopback in WireGuard, then tap this and tap "
+            + "Renew. It takes 1 to 3 minutes."
     }
 
     // MARK: The band's battery

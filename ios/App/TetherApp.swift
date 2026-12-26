@@ -24,6 +24,7 @@ struct TetherApp: App {
                 UpdateCheck.shared.checkIfDue()
                 Reminders.refreshInstall()
                 BackupManager.shared.runIfDue()
+                UpdateInstaller.shared.resume()
                 AppleHealth.shared.resumeIfWanted()
                 Task { await Permissions.shared.refresh() }
             case .background:

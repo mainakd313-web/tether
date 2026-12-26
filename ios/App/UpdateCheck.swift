@@ -18,7 +18,7 @@ final class UpdateCheck: ObservableObject {
     /// The last check got no usable answer (no internet, GitHub busy).
     @Published private(set) var lastCheckFailed = false
 
-    /// What to paste into siboot (Install, Custom .ipa): always the newest build.
+    /// The newest build, to paste into siboot by hand (Install, Custom .ipa).
     static let installLink = "https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa"
 
     /// This app's build number. CI sets it to the run number, which is also the release's tag: ios-<number>.
@@ -38,6 +38,11 @@ final class UpdateCheck: ObservableObject {
               let profile = plist as? [String: Any] else { return nil }
         return profile["ExpirationDate"] as? Date
     }()
+
+    /// This install ends within 2 days, or has ended: time to renew it.
+    static func endsSoon(now: Date = Date()) -> Bool {
+        signedUntil.map { $0.timeIntervalSince(now) < 2 * 24 * 3600 } ?? false
+    }
 
     private static let releaseAPI = URL(string: "https://api.github.com/repos/mainakd313-web/tether/releases/latest")!
     private static let checkedKey = "update.checkedAt"

@@ -114,4 +114,14 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])
     }
+
+    /// A tap on the reminder that this install ends opens the Version pop-up, which has the button.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.identifier == Reminders.installID,
+           response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            Task { @MainActor in UpdateInstaller.shared.showVersion = true }
+        }
+        completionHandler()
+    }
 }
