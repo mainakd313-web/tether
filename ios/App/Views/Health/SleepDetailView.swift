@@ -176,13 +176,20 @@ private struct SleepStagesChart: View {
         .chartYScale(domain: HealthStyle.stageRows)
         .chartXScale(domain: span)
         .chartLegend(.hidden)
-        .healthHourAxis(every: 2)
+        .healthHourAxis(every: labels.every, labels.unit)
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisValueLabel().font(.caption)
             }
         }
         .frame(height: 190)
+    }
+
+    /// Every second hour has its label. A short sleep can lie between two of those, so it has every hour's, and a nap
+    /// of less than an hour has one every 15 minutes.
+    private var labels: (every: Int, unit: Calendar.Component) {
+        if night.inBedMinutes < 60 { return (15, .minute) }
+        return (night.inBedMinutes < 240 ? 1 : 2, .hour)
     }
 
     /// The night from bedtime on, as long as it was, stretched to any stage that runs past its ends.
@@ -349,12 +356,10 @@ private struct SleepWeekCard: View {
 
     private var label: String {
         var asleep: [String: Int] = [:]
-        for bar in bars where bar.label != SleepStage.awake.name {
-            asleep[bar.day, default: 0] += bar.minutes
-        }
+        for bar in bars { asleep[bar.day] = bar.asleep }
         let nights = asleep.values.filter { $0 > 0 }
         guard !nights.isEmpty else { return "Sleep over the last 7 nights, none recorded." }
-        let average = nights.reduce(0, +) / nights.count
+        let average = Int((Double(nights.reduce(0, +)) / Double(nights.count)).rounded())
         return "Sleep over the last 7 nights, \(HealthWords.spokenMinutes(average)) a night on average."
     }
 }

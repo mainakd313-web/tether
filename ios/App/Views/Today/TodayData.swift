@@ -326,6 +326,8 @@ struct SleepBar: Identifiable, Equatable {
     /// A stage name, or "Asleep".
     let label: String
     let minutes: Int
+    /// Asleep in the whole night, the same on each of its bars.
+    let asleep: Int
     var id: String { day + label }
 }
 
@@ -507,14 +509,16 @@ enum HealthReader {
         for key in keys {
             let date = store.date(ofDay: key) ?? now
             guard let night = nights.last(where: { $0.day == key && $0.isNight }) else {
-                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: 0))
+                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: 0, asleep: 0))
                 continue
             }
             if night.stages.isEmpty {
-                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: night.asleepMinutes))
+                bars.append(SleepBar(day: key, date: date, label: "Asleep", minutes: night.asleepMinutes,
+                                     asleep: night.asleepMinutes))
             } else {
                 for share in night.stages {
-                    bars.append(SleepBar(day: key, date: date, label: share.stage.name, minutes: share.minutes))
+                    bars.append(SleepBar(day: key, date: date, label: share.stage.name, minutes: share.minutes,
+                                         asleep: night.asleepMinutes))
                 }
             }
         }
@@ -536,11 +540,9 @@ enum HealthReader {
             .sorted { $0.at < $1.at }
         let values = points.map { $0.value }
         let average: Int? = values.isEmpty ? nil : Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
-        // After a flight the clock of a reading can lie a few hours outside these days: the chart makes room for it.
-        let start = now.addingTimeInterval(-Double(days) * 86_400)
-        return VitalSeries(points: points, start: Swift.min(start, points.first?.at ?? start),
-                           end: Swift.max(now, points.last?.at ?? now), lowest: values.min(), highest: values.max(),
-                           average: average)
+        let span = HealthRules.chartSpan(points.map { $0.at }, days: days, now: now, calendar(store))
+        return VitalSeries(points: points, start: span.start, end: span.end, lowest: values.min(),
+                           highest: values.max(), average: average)
     }
 
     static func latest(_ reading: HealthStore.Reading, store: HealthStore) -> VitalLatest {

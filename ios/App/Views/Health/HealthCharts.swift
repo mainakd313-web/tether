@@ -3,12 +3,13 @@ import Charts
 import SwiftUI
 
 extension View {
-    /// Hour labels, "6 AM", every `hours` hours, over hairline grid lines.
-    func healthHourAxis(every hours: Int) -> some View {
-        chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: hours)) { _ in
+    /// Labels for the time every `count` hours, "6 AM", or minutes, "2:15 PM", over hairline grid lines.
+    func healthHourAxis(every count: Int, _ unit: Calendar.Component = .hour) -> some View {
+        let format: Date.FormatStyle = unit == .hour ? .dateTime.hour() : .dateTime.hour().minute()
+        return chartXAxis {
+            AxisMarks(values: .stride(by: unit, count: count)) { _ in
                 AxisGridLine().foregroundStyle(Palette.hairline)
-                AxisValueLabel(format: .dateTime.hour()).font(.caption)
+                AxisValueLabel(format: format).font(.caption)
             }
         }
     }
