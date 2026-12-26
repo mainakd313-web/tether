@@ -164,14 +164,18 @@ func runBackupChecks() {
 
     // File names.
     check(TetherBackup.fileName(day: "2026-12-20") == "Tether backup 2026-12-20.json"
-          && TetherBackup.beforeRestoringName(day: "2026-12-20") == "Tether backup 2026-12-20 before restoring.json"
+          && TetherBackup.beforeRestoringName(now, calendar: calendar)
+              == "Tether backup 2026-12-20 14.00.00 before restoring.json"
           && TetherBackup.day(now, calendar: calendar) == "2026-12-20", "backup file names")
     check(TetherBackup.day(ofDailyName: "Tether backup 2026-12-20.json") == "2026-12-20"
           && TetherBackup.day(ofDailyName: "Tether backup 2026-12-20 before restoring.json") == nil
+          && TetherBackup.day(ofDailyName: "Tether backup 2026-12-20 14.00.00 before restoring.json") == nil
           && TetherBackup.day(ofDailyName: "Tether backup 2026-02-30.json") == nil
           && TetherBackup.day(ofDailyName: "notes.json") == nil, "only Tether's daily backups count as daily")
     let names: [String] = Array((10...20).map { "Tether backup 2026-12-\($0).json" }.reversed())
         + ["Tether backup 2026-12-01 before restoring.json", "photo.jpg"]
-    check(Set(TetherBackup.outdated(names, keep: 7)) == Set((10...13).map { "Tether backup 2026-12-\($0).json" })
-          && TetherBackup.outdated(names, keep: 20).isEmpty, "only daily backups past the newest 7 are removed")
+    check(Set(TetherBackup.outdated(names, keep: 7, today: "2026-12-20"))
+              == Set((10...13).map { "Tether backup 2026-12-\($0).json" })
+          && TetherBackup.outdated(names, keep: 20, today: "2026-12-20").isEmpty,
+          "only daily backups past the newest 7 are removed")
 }

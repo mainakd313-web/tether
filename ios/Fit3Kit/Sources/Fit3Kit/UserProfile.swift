@@ -46,18 +46,25 @@ public struct UserProfile: Codable, Equatable, Sendable {
     }
 
     /// Anything missing or unreadable takes its default, so a profile saved by another version of Tether
-    /// still opens.
+    /// still opens. A backup is read strictly (`HealthStore.Snapshot.strict`): what can't be read there, or a missing
+    /// name or sleep goal, which every Tether writes, refuses it, as a damaged profile mustn't replace the one here.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
-        birthYear = try? c.decodeIfPresent(Int.self, forKey: .birthYear)
-        birthMonth = try? c.decodeIfPresent(Int.self, forKey: .birthMonth)
-        birthDay = try? c.decodeIfPresent(Int.self, forKey: .birthDay)
-        sex = try? c.decodeIfPresent(Sex.self, forKey: .sex)
-        heightCm = try? c.decodeIfPresent(Int.self, forKey: .heightCm)
-        weightKg = try? c.decodeIfPresent(Double.self, forKey: .weightKg)
-        sleepGoalMinutes = (try? c.decodeIfPresent(Int.self, forKey: .sleepGoalMinutes)) ?? Self.defaultSleepGoal
-        maxHeartRate = try? c.decodeIfPresent(Int.self, forKey: .maxHeartRate)
+        let strict = HealthStore.Snapshot.strict.flatMap { decoder.userInfo[$0] as? Bool } ?? false
+        func value<T: Decodable>(_ key: CodingKeys) throws -> T? {
+            guard strict else { return try? c.decodeIfPresent(T.self, forKey: key) }
+            return try c.decodeIfPresent(T.self, forKey: key)
+        }
+        name = strict ? try c.decode(String.self, forKey: .name) : try value(.name) ?? ""
+        birthYear = try value(.birthYear)
+        birthMonth = try value(.birthMonth)
+        birthDay = try value(.birthDay)
+        sex = try value(.sex)
+        heightCm = try value(.heightCm)
+        weightKg = try value(.weightKg)
+        sleepGoalMinutes = strict ? try c.decode(Int.self, forKey: .sleepGoalMinutes)
+            : try value(.sleepGoalMinutes) ?? Self.defaultSleepGoal
+        maxHeartRate = try value(.maxHeartRate)
     }
 
     // MARK: Birthday and age
