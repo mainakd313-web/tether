@@ -38,11 +38,13 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
-      - run: tools/sim/build.sh app "$RUNNER_TEMP/out"
+      - run: tools/sim/build.sh 26.6 "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v7
         with:
           name: tether-app
-          path: ${{ runner.temp }}/tether-app.zip
+          path: |
+            ${{ runner.temp }}/tether-app.zip
+            ${{ runner.temp }}/tether-tests-26.6.zip
           retention-days: 3
       - name: Publish
         if: always()
@@ -59,11 +61,11 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
-      - run: tools/sim/build.sh tests "$RUNNER_TEMP/out"
+      - run: tools/sim/build.sh 27.2 "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v7
         with:
           name: tether-tests
-          path: ${{ runner.temp }}/tether-tests.zip
+          path: ${{ runner.temp }}/tether-tests-27.2.zip
           retention-days: 3
       - name: Publish
         if: always()
@@ -74,7 +76,7 @@ jobs:
   part:
     name: ${{ matrix.name }}
     needs: [plan, app, tests]
-    runs-on: xcode-27
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -82,7 +84,8 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.parts) }}
     env:
       GH_TOKEN: ${{ github.token }}
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      TESTS: tether-tests-${{ matrix.xcode }}.zip
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

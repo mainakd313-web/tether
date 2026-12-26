@@ -22,7 +22,7 @@ echo "$type, $runtime, $(xcodebuild -version | tr '\n' ' ')" | tee "$out/device.
 xcrun simctl boot "$udid" || exit 1
 products="$RUNNER_TEMP/products"
 mkdir -p "$products"
-ditto -x -k "$RUNNER_TEMP/built/tether-tests.zip" "$products"
+ditto -x -k "$RUNNER_TEMP/built/$TESTS" "$products"
 # The tests start the app that lies next to them: Tether as a release builds it takes that place.
 rm -rf "$products/Debug-iphonesimulator/Tether.app"
 ditto -x -k "$RUNNER_TEMP/built/tether-app.zip" "$products/Debug-iphonesimulator"
