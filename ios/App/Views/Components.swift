@@ -256,7 +256,7 @@ struct ValueText: View {
         let large = typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(value)
-                .font(font)
+                .fontIfAny(font)
                 .monospacedDigit()
                 .foregroundStyle(tint ?? .primary)
                 .contentTransition(.numericText())
@@ -267,6 +267,14 @@ struct ValueText: View {
         .lineLimit(large ? 1 : nil)
         .minimumScaleFactor(large ? 0.5 : 1)
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension Text {
+    /// In this font, or in the one set around it when there is none. `font(nil)` would go back to the body text's size.
+    func fontIfAny(_ font: Font?) -> Text {
+        guard let font else { return self }
+        return self.font(font)
     }
 }
 
@@ -282,7 +290,7 @@ struct RollingNumber: View {
     var body: some View {
         let current = shown ?? (reduceMotion ? value : 0)
         Text(Format.number(current))
-            .font(font)
+            .fontIfAny(font)
             .monospacedDigit()
             .foregroundStyle(tint ?? .primary)
             .contentTransition(.numericText(value: Double(current)))
@@ -472,7 +480,8 @@ struct StatusCapsule: View {
     var body: some View {
         HStack(spacing: 8) {
             StatusDot(link: link)
-            Text(text).font(.footnote.weight(.semibold)).lineLimit(1)
+            // A toolbar offers a little less room than the words need: they shrink a bit instead of being cut off.
+            Text(text).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
