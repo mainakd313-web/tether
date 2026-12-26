@@ -13,10 +13,13 @@ PARTS = {
     "large-today": "Tour/testLargeText",
     "large-health": "Tour/testLargeTextHealth",
     "large-band": "Tour/testLargeTextBand",
+    "scroll-as-it-is": "Tour/testLargeTodayScroll",
+    "scroll-vstack": "Tour/testLargeTodayScroll",
+    "scroll-plain": "Tour/testLargeTodayScroll",
     "first": "Tour/testFirstStart Tour/testWithoutData",
     "monkey": "Monkey/testMonkey",
     "renew": "Renew/testRenew",
 }
 only = re.search(r"\[only ([a-z0-9 -]+)\]", sys.argv[1] if len(sys.argv) > 1 else "")
 names = [n for n in only.group(1).split() if n in PARTS] if only else list(PARTS)
-print(json.dumps([{"name": n, "tests": PARTS[n]} for n in names]))
+print(json.dumps([{"name": n, "tests": PARTS[n], "today": n[7:] if n.startswith("scroll-") else ""} for n in names]))

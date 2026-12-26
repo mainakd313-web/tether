@@ -93,6 +93,8 @@ jobs:
       - name: Make the iPhone
         run: tools/sim/device.sh ${{ matrix.name }} "$RUNNER_TEMP/out"
       - name: Run
+        env:
+          TEST_RUNNER_TODAY: ${{ matrix.today }}
         run: |
           if [ "${{ matrix.name }}" = renew ]; then
             gh api repos/holzschu/a-shell/actions/artifacts/17846678353/zip > ashell-mini.zip ||

@@ -14,6 +14,18 @@ final class Tour: XCTestCase {
     func testLargeTextHealth() { health("large", large: true) }
     func testLargeTextBand() { band("large", large: true) }
 
+    /// Today at the largest text size, down and up again a few times: where Tether once hung.
+    func testLargeTodayScroll() {
+        continueAfterFailure = true
+        let w = Walker("scroll-\(Walker.env["TODAY"] ?? "as-it-is")")
+        w.start(largeText: true)
+        for round in 1...3 {
+            w.pages("today-\(round)", most: 14)
+            w.top()
+        }
+        w.alive("scrolling Today")
+    }
+
     private func today(_ prefix: String, large: Bool = false) {
         continueAfterFailure = true
         let w = Walker("\(prefix)-today")

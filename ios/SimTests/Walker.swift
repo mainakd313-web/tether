@@ -26,6 +26,7 @@ final class Walker {
         if seed, let path = Walker.env["SEED"] { env["SIM_SEED"] = path }
         if band { env["SIM_BAND"] = "1" }
         if profile { env["SIM_PROFILE"] = "1" }
+        env["SIM_TODAY"] = Walker.env["TODAY"]
         app.launchEnvironment = real ? [:] : env
         app.launchArguments = largeText
             ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []

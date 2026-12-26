@@ -51,6 +51,19 @@ struct TodayView: View {
         .receive(on: DispatchQueue.main)
 }
 
+/// Branch sim only: the ways to stack Today's cards that are tried against each other.
+private struct TodayStack<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if SimStart.env["SIM_TODAY"] == "vstack" {
+            VStack(spacing: Spacing.cards, content: content)
+        } else {
+            LazyVStack(spacing: Spacing.cards, content: content)
+        }
+    }
+}
+
 /// The Today screen inside its navigation stack.
 private struct TodayScreen: View {
     @EnvironmentObject private var band: BandManager
@@ -61,7 +74,7 @@ private struct TodayScreen: View {
     var body: some View {
         let snapshot = model.snapshot
         ScrollView {
-            LazyVStack(spacing: Spacing.cards) {
+            TodayStack {
                 // Shows only when GitHub has a newer build than this one.
                 UpdateCard()
                 activity(snapshot)
