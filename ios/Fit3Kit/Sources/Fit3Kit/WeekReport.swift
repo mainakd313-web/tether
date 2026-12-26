@@ -103,8 +103,9 @@ public struct WeekReport: Equatable, Sendable {
     public var sleepGoalNights: Int {
         goals.sleepMinutes > 0 ? days.filter { ($0.sleepMinutes ?? 0) >= goals.sleepMinutes }.count : 0
     }
-    /// Days of the week so far, today's included.
-    public var daysSoFar: Int { days.filter { !$0.isFuture }.count }
+    /// The days the step goal is counted over: those with steps, and today. A day without any isn't a missed goal: the
+    /// band wasn't worn, or its steps never got here.
+    public var daysCounted: Int { days.filter { $0.hasSteps || $0.isToday }.count }
     /// The week has any steps, sleep, heart rate or workouts.
     public var hasData: Bool {
         !workouts.isEmpty || days.contains { $0.hasSteps || $0.sleepMinutes != nil || $0.resting != nil }

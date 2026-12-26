@@ -308,6 +308,8 @@ private struct DoctorReportPageOne: View {
                     DoctorReportFactCell(fact: workoutsFact)
                 }
             }
+            // As tall as their words: with no charts below them, the boxes would stretch over the empty page.
+            .fixedSize(horizontal: false, vertical: true)
             DoctorReportChartSection(title: "Resting heart rate",
                                      note: "The lowest 10-minute average while asleep, in beats a minute",
                                      empty: report.resting.isEmpty ? noResting : nil) {
@@ -704,7 +706,7 @@ private enum DoctorReportWords {
 
     /// Kilometres, or miles where the iPhone's region uses them, to one decimal place.
     static func distance(_ metres: Double) -> String {
-        let miles = Locale.current.measurementSystem == .us
+        let miles = WorkoutUnits.miles
         let value = miles ? metres / 1609.344 : metres / 1000
         return value.formatted(.number.precision(.fractionLength(1))) + (miles ? " mi" : " km")
     }

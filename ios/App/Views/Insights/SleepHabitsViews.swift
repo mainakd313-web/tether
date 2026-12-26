@@ -168,16 +168,11 @@ private struct HabitsHeader: View {
     var body: some View {
         if let habits, let balance = habits.balance {
             HealthHero(caption: "Sleep owed, last 7 days", detail: HabitWords.balance(habits)) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HealthFigure(unit: balance <= -15 ? "short" : nil) {
                     Text(balance <= -15 ? Format.minutes(-balance) : "None")
                         .numberFont(size: 48)
                         .monospacedDigit()
                         .foregroundStyle(Palette.sleep)
-                    if balance <= -15 {
-                        Text("short")
-                            .font(.system(.title3, design: .rounded, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
         } else {
@@ -264,6 +259,8 @@ private struct HabitScheduleChart: View {
     let bounds: ClosedRange<Date>
     let bedtime: Date?
     let wake: Date?
+    /// A night's row grows with its label, as far as a chart's labels do.
+    @ScaledMetric(relativeTo: .caption) private var row: CGFloat = 20
 
     var body: some View {
         Chart {
@@ -293,7 +290,7 @@ private struct HabitScheduleChart: View {
                 AxisValueLabel().font(.caption)
             }
         }
-        .frame(height: CGFloat(nights.count) * 20 + 36)
+        .frame(height: CGFloat(nights.count) * min(row, 27) + 36)
     }
 }
 
@@ -331,11 +328,11 @@ private struct HabitShortNightsCard: View {
         Card(tint: Palette.sleep) {
             CardTitle(title: "Short nights", systemName: "moon.haze.fill", tint: Palette.sleep)
             ForEach(habits.shortNightLines, id: \.self) { line in
-                Text(line)
+                Text(line.unbroken)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("A short night is an hour or more under your goal of \(Format.minutes(habits.goal)). Averages from "
+            Text("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
                  + "your band's numbers, not a medical finding.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

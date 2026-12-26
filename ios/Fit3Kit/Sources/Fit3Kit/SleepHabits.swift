@@ -95,7 +95,7 @@ public struct SleepHabits: Equatable, Sendable {
     public static let owedDays = 7
     /// Nights before a usual time is worked out.
     public static let minNights = HealthAdvisor.minNormalDays
-    /// A short night is this many minutes under the goal, or more.
+    /// A short night is more than this many minutes under the goal.
     public static let shortBy = 60
     /// Days the short nights come from, and the fewest of each kind to compare.
     public static let effectDays = 30

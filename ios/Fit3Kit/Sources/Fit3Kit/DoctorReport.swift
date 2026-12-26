@@ -159,10 +159,12 @@ extension DoctorReport {
         let bedtimes = nights.map { SleepHabits.clockOffset($0.start, day: $0.day, clock) }
         let wakeTimes = nights.map { SleepHabits.clockOffset($0.end, day: $0.day, clock) }
         var stages: Stages?
-        let staged = nights.compactMap { night in night.stages.map { (minutes: $0, estimated: night.estimated) } }
-            .filter { $0.minutes.asleep + $0.minutes.awake > 0 }
+        // Awake is all the time the night's efficiency counts as awake: the gaps between its parts too.
+        let staged = nights.compactMap { night in
+            night.stages.map { (minutes: $0, awake: night.awakeMinutes ?? $0.awake, estimated: night.estimated) }
+        }.filter { $0.minutes.asleep + $0.minutes.awake > 0 }
         if !staged.isEmpty {
-            let awake = staged.reduce(0) { $0 + $1.minutes.awake }
+            let awake = staged.reduce(0) { $0 + $1.awake }
             let light = staged.reduce(0) { $0 + $1.minutes.light }
             let deep = staged.reduce(0) { $0 + $1.minutes.deep }
             let rem = staged.reduce(0) { $0 + $1.minutes.rem }

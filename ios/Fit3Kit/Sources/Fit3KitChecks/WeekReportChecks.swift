@@ -47,7 +47,7 @@ func runWeekReportChecks() {
     let week = WeekReport.make(store, now: now, firstWeekday: 2, goals: goals)
     check(week.isCurrent && week.first == "2026-12-14" && week.last == "2026-12-20"
           && week.previousDays.first?.day == "2026-12-07", "the week runs from Monday, after the week before")
-    check(week.days[3].isToday && !week.days[2].isFuture && week.days[4].isFuture && week.daysSoFar == 4,
+    check(week.days[3].isToday && !week.days[2].isFuture && week.days[4].isFuture && week.daysCounted == 4,
           "today and the days to come")
     check(week.days[4].steps == 0 && !week.days[4].hasSteps && week.days[4].sleepMinutes == nil
           && week.days[4].resting == nil, "days to come have nothing")
@@ -88,9 +88,15 @@ func runWeekReportChecks() {
     let monday = Date(timeIntervalSince1970: TimeInterval(today - 3 * day + 10 * hour) / 1000)
     let firstDay = WeekReport.make(store, now: monday, firstWeekday: 2, goals: goals)
     check(firstDay.summary.averageSteps == nil && firstDay.summary.averageSleep == 480
-          && firstDay.summary.averageResting == 57 && firstDay.daysSoFar == 1
+          && firstDay.summary.averageResting == 57 && firstDay.daysCounted == 1
           && firstDay.sleepChange == "1 h more a night than the same days last week",
           "on a week's first day only last night counts so far")
+
+    let joined = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
+    joined.addStepBins(steps(today - day, hours: 10), now: now)
+    let firstDays = WeekReport.make(joined, now: now, firstWeekday: 2, goals: goals)
+    check(firstDays.stepGoalDays == 1 && firstDays.daysCounted == 2,
+          "days from before the band aren't missed goals; today counts")
 
     let quiet = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
     var quietBins: [StepBin] = []
