@@ -1059,7 +1059,9 @@ public final class HealthStore {
         guard let span = clock.span(ofDay: day) else { return nil }
         var hours = [Int](repeating: 0, count: 24)
         var any = false
+        var keys = DayKeys(clock)
         for (start, bin) in data.bins where Int64(start) >= span.start && Int64(start) < span.end {
+            guard keys.key(Int64(start)) == day else { continue }
             let cal = clock.calendar(at: Int64(start))
             let hour = cal.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(start) / 1000))
             if (0..<24).contains(hour) {
@@ -1260,9 +1262,12 @@ public final class HealthStore {
 
     /// Heart rate in 10-minute buckets for one local day, in time order, and its resting heart rate.
     public func heartDay(_ day: String) -> HeartDay {
-        guard let span = span(ofDay: day) else { return HeartDay(buckets: [], resting: nil) }
-        let rows = data.heart.filter { Int64($0.key) >= span.start && Int64($0.key) < span.end }
-            .sorted { $0.key < $1.key }.map(\.value)
+        let clock = localTime
+        guard let span = clock.span(ofDay: day) else { return HeartDay(buckets: [], resting: nil) }
+        var keys = DayKeys(clock)
+        let rows = data.heart.filter {
+            Int64($0.key) >= span.start && Int64($0.key) < span.end && keys.key(Int64($0.key)) == day
+        }.sorted { $0.key < $1.key }.map(\.value)
         return HeartDay(buckets: rows, resting: restingHeart(day))
     }
 
@@ -1618,10 +1623,11 @@ public final class HealthStore {
 
     /// True for a night's sleep and false for a nap. A night is 4 hours or longer, whenever it is. A shorter sleep is
     /// one with half an hour or more of it between midnight and 6 in the morning, or with 2 hours or more begun
-    /// before 9.
+    /// before 9. That midnight is the last one before it ended: a day with a flight west in it can have two.
     static func isNight(start: Int64, end: Int64, _ clock: LocalTime) -> Bool {
         if end - start >= 4 * hour { return true }
-        guard let midnight = clock.span(ofDay: clock.day(end))?.start else { return false }
+        let ended = Date(timeIntervalSince1970: TimeInterval(end) / 1000)
+        let midnight = ms(clock.calendar(at: end).startOfDay(for: ended))
         if min(end, midnight + 6 * hour) - max(start, midnight) >= 30 * minute { return true }
         return end - start >= 2 * hour && start >= midnight && start < midnight + 9 * hour
     }

@@ -16,6 +16,8 @@ Tether sends a few reminders of its own: a day before this install stops opening
 
 **Backup** (**Band** tab › **Help and data** › **Backup**) saves a copy of your health data, profile, goals and picture to a folder you choose in Files, once a day and again after a night or a workout. It keeps one backup a day, the newest 7. A folder in iCloud Drive keeps the copy safe if you change or lose your iPhone. If the folder already has backups, as after deleting Tether or on a new iPhone, Tether first keeps a copy of the newest one, in a file with "earlier" in its name that it never replaces or removes. **Restore** adds a backup to what's on this iPhone: the nights and workouts here stay, and the profile, goals and picture here are replaced. It checks the whole file first and refuses anything that isn't a backup Tether wrote, and it makes the picture again from its pixels.
 
+**Apple Health** (**Band** tab › **Help and data** › **Apple Health**) copies your steps, distance, active calories, heart rate, blood oxygen, sleep and workouts into Apple Health after each sync, once you turn it on. If this install doesn't have the permission for it yet, that page gets it in one tap.
+
 ## Install it
 
 It isn't on the App Store. On iOS 27 you install it with [siboot](https://github.com/FrizzleM/siboot), a free tool that runs in a-Shell mini and signs apps with your own Apple Account, with no computer. An app signed this way stops opening after 7 days unless it's installed again or refreshed. It also opens only while Developer Mode is on, so leave Developer Mode on.
@@ -62,7 +64,7 @@ On a Mac with Xcode, `brew install xcodegen`, then run `xcodegen generate` in `i
 
 ## The web page
 
-The page is `index.html` with `fonts/` and `icons/`; `iphone/` sends old links to it. [.github/workflows/pages.yml](.github/workflows/pages.yml) publishes those files, with `LICENSE` and `NOTICE.md`, to GitHub Pages, which is free. `node tools/make-icons.mjs` remakes the icons.
+The page is `index.html` with `fonts/` and `icons/`; `iphone/` sends old links to it. [.github/workflows/pages.yml](.github/workflows/pages.yml) publishes those files, with `LICENSE`, `NOTICE.md`, the helper its button runs (`tools/siboot/tether.sh` and `tether.py`) and a copy of the newest `Tether.ipa`, to GitHub Pages, which is free. `node tools/make-icons.mjs` remakes the icons.
 
 ## License
 
