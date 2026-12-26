@@ -89,13 +89,11 @@ final class Walker {
         alive(name)
     }
 
+    /// Back to the top of the page, by a tap on the clock. Dragging down there would close a screen that grew out of
+    /// a card.
     func top() {
-        for _ in 0..<4 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-                .press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)),
-                       withVelocity: .fast, thenHoldForDuration: 0)
-        }
-        pause(1)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 64, dy: 28)).tap()
+        pause(1.8)
     }
 
     /// Moves the page up by a part of the screen's height, without a glide afterwards.
@@ -141,8 +139,11 @@ final class Walker {
     @discardableResult
     func tap(_ words: String, scrolls: Int = 14, bar: Bool = false, quiet: Bool = false,
              kinds: [XCUIElement.ElementType] = [.button]) -> Bool {
+        let height = app.frame.height
+        // Where something floats over the page: the title bar, and the tab bar when there is one.
+        let free = CGRect(x: 0, y: 112, width: app.frame.width,
+                          height: height - 112 - (app.tabBars.firstMatch.exists ? 118 : 36))
         for turn in 0...scrolls {
-            let height = app.frame.height
             for element in matching(words, in: kinds) where element.exists {
                 if bar {
                     element.tap()
@@ -150,7 +151,7 @@ final class Walker {
                     return true
                 }
                 let frame = element.frame
-                let part = frame.intersection(CGRect(x: 0, y: 112, width: app.frame.width, height: height - 112 - 118))
+                let part = frame.intersection(free)
                 if !part.isNull, part.height >= min(30, frame.height * 0.8) {
                     app.coordinate(withNormalizedOffset: .zero)
                         .withOffset(CGVector(dx: part.midX, dy: part.midY)).tap()
@@ -174,11 +175,15 @@ final class Walker {
     }
 
     func back() {
-        let named = app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch
+        let buttons = app.navigationBars.buttons
+        let named = buttons.matching(identifier: "BackButton").firstMatch
         if named.exists {
             named.tap()
+        } else if let first = buttons.allElementsBoundByIndex.first(where: { $0.frame.minX < 60 }) {
+            first.tap()
         } else {
-            app.navigationBars.buttons.firstMatch.tap()
+            note("NO BACK BUTTON")
+            picture("no-back-button")
         }
         pause(1.2)
     }

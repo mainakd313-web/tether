@@ -19,7 +19,7 @@ echo "a-Shell mini $(plutil -extract CFBundleShortVersionString raw "$app/Info.p
 xcrun simctl install "$udid" "$app" || exit 1
 xcrun simctl spawn "$udid" log stream --style compact --predicate 'process CONTAINS "a-Shell"' > "$RUNNER_TEMP/ashell-system.log" 2>&1 &
 logs=$!
-"$here/tools/sim/run.sh" renew "$out" Renew/testRenew
+"$here/tools/sim/run.sh" "$out" Renew/testRenew
 result=$?
 kill "$logs" 2>/dev/null
 grep -v "CFNetwork\|\[com.apple" "$RUNNER_TEMP/ashell-system.log" | cut -c1-400 | tail -500 > "$out/ashell-system.txt"

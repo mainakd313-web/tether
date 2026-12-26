@@ -3,24 +3,13 @@ import XCTest
 /// Every screen of Tether with made-up data, top to bottom.
 @MainActor
 final class Tour: XCTestCase {
-    func testLight() { today("light"); }
+    func testLight() { today("light") }
     func testLightHealth() { health("light") }
     func testLightBand() { band("light") }
-    func testDark() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        today("dark")
-    }
-    func testDarkHealth() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        health("dark")
-    }
-    func testDarkBand() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        band("dark")
-    }
+    // The iPhone itself is set to dark before these (tools/sim/device.sh).
+    func testDark() { today("dark") }
+    func testDarkHealth() { health("dark") }
+    func testDarkBand() { band("dark") }
     func testLargeText() { today("large", large: true) }
     func testLargeTextHealth() { health("large", large: true) }
     func testLargeTextBand() { band("large", large: true) }
@@ -62,9 +51,11 @@ final class Tour: XCTestCase {
         w.top()
         w.visit("Health status", as: "profile", most: 14)
         w.top()
-        w.visit("week", as: "week-report", most: 12) {
+        if w.tap("This week", quiet: true) || w.tap("Last week") {
+            w.pages("week-report", most: 12)
             w.top()
             if w.tap("Previous", scrolls: 1, quiet: true) { w.pages("week-before", most: 3) }
+            w.back()
         }
         w.top()
         w.visit("Sleep habits", as: "sleep-habits")
@@ -178,7 +169,6 @@ final class Tour: XCTestCase {
         w.tab("Health")
         w.pages("health", most: 6)
         w.top()
-        w.visit("week", as: "week", most: 4)
         w.visit("Report for your doctor", as: "report", most: 3)
     }
 }
