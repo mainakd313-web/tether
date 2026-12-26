@@ -685,7 +685,7 @@ do {
     if let seq { fromBand(7, [0x40, 1] + SAMessage.le(UInt32(bitPattern: seq)) + [11, 1]) }
     check(results.count == 1 && results.first?.0 == seq && results.first?.1 == true, "band confirmed the notification")
     let seq2 = session.sendNotification(title: "A", text: "B", app: .messages)
-    clock.advance(6.5)
+    clock.advance(BandSession.noteTimeout + 0.5)
     check(results.count == 2 && results.last?.0 == seq2 && results.last?.1 == nil, "unanswered notification reported")
 
     var stopped = ""
