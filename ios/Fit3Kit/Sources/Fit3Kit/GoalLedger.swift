@@ -43,8 +43,8 @@ public struct GoalLedger: Sendable {
         self.seen = seen
         self.isNewBand = isNewBand
         if revision == nil, hasGoals { mark(Kind.allCases, now: now) }
-        // Earlier builds kept one time for all three goals.
-        for kind in Kind.allCases where self.editedAt[kind] == nil { self.editedAt[kind] = self.revision }
+        // Earlier builds kept one time for all three goals. A goal that has none beside others that do was never set.
+        if self.editedAt.isEmpty { for kind in Kind.allCases { self.editedAt[kind] = self.revision } }
     }
 
     /// The change the band still has to take, if Tether may send it now.
@@ -56,6 +56,12 @@ public struct GoalLedger: Sendable {
 
     /// The band hasn't taken the last change.
     private var isWaiting: Bool { (revision ?? 0) > (sentRevision ?? 0) }
+
+    /// Profile's goals when Tether starts, for when nothing was kept of them. Without them the first edit would count
+    /// for all three goals, and one set on the band before it would be lost.
+    public mutating func started(with goals: ActivityGoals) {
+        if seen == nil { seen = goals }
+    }
 
     /// Profile's goals were changed, by hand or by a backup. Goals that are the same as at the last step, such as those
     /// just taken from the band, aren't an edit: then nothing happens and the answer is false.
@@ -81,7 +87,13 @@ public struct GoalLedger: Sendable {
         guard let flight = inFlight else { return }
         inFlight = nil
         isNewBand = false
-        if ok { sentRevision = flight } else { refused = flight }
+        guard ok else {
+            refused = flight
+            return
+        }
+        sentRevision = flight
+        // It took all three. One that was set on it before that is gone from it, even if it still reports it.
+        for kind in Kind.allCases { editedAt[kind] = max(editedAt[kind] ?? 0, flight) }
     }
 
     /// Goals the band reports. Each one set on the band after that goal's last change takes its place in Profile's

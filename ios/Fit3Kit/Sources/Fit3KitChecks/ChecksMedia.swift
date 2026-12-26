@@ -60,7 +60,7 @@ private struct GoalRig {
     mutating func restart(at time: Double) {
         ledger = GoalLedger(revision: ledger.revision, recordId: ledger.recordId, sentRevision: ledger.sentRevision,
                             editedAt: ledger.editedAt, seen: ledger.seen, isNewBand: ledger.isNewBand,
-                            hasGoals: true, now: Self.date(time))
+                            hasGoals: ledger.revision != nil, now: Self.date(time))
     }
 
     /// Profile's goals, and whether they still have to go to the band.
@@ -276,6 +276,15 @@ private func goalKeptChecks() {
     rig = earlier(sent: old)
     check(rig.edit(at: 200) { $0.steps = 9000 } && rig.state == "9000/90/500 to send",
           "goals: the first edit after an update is sent")
+    rig = earlier(sent: old)
+    rig.ledger.started(with: rig.profile)
+    rig.edit(at: 200) { $0.calories = 600 }
+    rig.report(at: 203, [(.steps, 8000, 150)])
+    check(rig.state == "8000/90/600 to send",
+          "goals: and keeps another goal that was set on the band before it (got \(rig.state))")
+    rig.profile.calories = 700
+    rig.ledger.started(with: rig.profile)
+    check(rig.edit(at: 300) { _ in }, "goals: an edit that is there when Tether starts isn't taken for an old goal")
     rig = earlier(sent: nil)
     check(rig.state == "6000/90/500 to send", "goals: a change an earlier build couldn't send is still waiting")
     rig = earlier(sent: old - 500)
@@ -285,6 +294,21 @@ private func goalKeptChecks() {
           "goals: nothing to send before anybody set any")
     check(GoalLedger(hasGoals: true, now: GoalRig.date(0)).pending != nil,
           "goals: those set before Tether sent goals go once")
+
+    // Only the calories were ever set in Profile.
+    rig = GoalRig(agreed: false)
+    rig.ledger.started(with: rig.profile)
+    check(rig.edit(at: 0) { $0.calories = 600 } && rig.state == "6000/90/600 to send",
+          "goals: the first goal anybody sets is sent")
+    rig.restart(at: 60)
+    var other = rig
+    rig.report(at: 120, [(.steps, 8000, -300)])
+    check(rig.state == "8000/90/600 to send",
+          "goals: another one, set on the band before it, counts after Tether's next start too (got \(rig.state))")
+    other.send(at: 120)
+    other.report(at: 3600, [(.steps, 8000, -300)])
+    check(other.state == "6000/90/600",
+          "goals: but not once the band took Profile's in its place (got \(other.state))")
 
     // The clock was ten days ahead when the goals were set and sent, and is right again.
     let ahead = 864_000.0
@@ -301,7 +325,8 @@ private func goalKeptChecks() {
 }
 
 /// Any order of changes in Profile, on the band and of meetings between the two: afterwards both have the last change
-/// of each goal. The pretend band takes Tether's goals only when they are newer than its own.
+/// of each goal. The pretend band takes Tether's goals only when they are newer than its own, and every meeting starts
+/// with what the band reports, as GoalSync does it.
 private func goalPlayChecks() {
     var seed: UInt64 = 7
     func random(_ below: Int) -> Int {
@@ -313,12 +338,15 @@ private func goalPlayChecks() {
                                      .calories: [400, 500, 600]]
     var wrong: [String] = []
     for game in 0..<400 {
-        var rig = GoalRig(), band = rig.profile, last = rig.profile
-        var setAt: [GoalKind: Double] = [:], unread: [GoalKind] = []
+        // In every third game nobody has set goals in Profile yet. Every other band reports a goal as it was set on it,
+        // also after Tether's took its place.
+        var rig = GoalRig(agreed: game % 3 != 0), band = rig.profile, last = rig.profile
+        rig.ledger.started(with: rig.profile)
+        var setAt: [GoalKind: Double] = [:], unread: [(GoalKind, Int, Double)] = []
         var time = 0.0
         func meet(ordered: Bool) {
             // The band reports what changed on it, in one message or in several, in any order.
-            var reports = unread.map { ($0, band[$0], setAt[$0] ?? 0) }
+            var reports = game % 2 == 0 ? unread : unread.map { ($0.0, band[$0.0], setAt[$0.0] ?? 0) }
             if !ordered { reports.shuffle(using: &Shuffler.shared) }
             if random(2) == 0 {
                 rig.report(at: time, reports)
@@ -346,7 +374,7 @@ private func goalPlayChecks() {
                 band[kind] = value
                 last[kind] = value
                 setAt[kind] = time.rounded(.down)
-                unread.append(kind)
+                unread.append((kind, value, time.rounded(.down)))
             default:
                 if random(3) == 0 { rig.restart(at: time) }
                 meet(ordered: random(2) == 0)
