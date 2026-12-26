@@ -243,17 +243,21 @@ private struct HealthStatusCard: View {
     let status: HealthStatus
     let profile: UserProfile
     let photo: UIImage?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let level = status.level
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         Card(tint: level?.tint ?? Palette.accent) {
-            HStack(alignment: .center, spacing: 16) {
+            layout {
                 HealthRingAvatar(status: status, profile: profile, photo: photo, size: 104)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(title)
                             .font(.headline)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
@@ -306,10 +310,10 @@ private struct HealthStatusRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: item.part.systemName, tint: item.part.tint, size: 30)
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(item.part.name)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(item.value ?? "No data")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()

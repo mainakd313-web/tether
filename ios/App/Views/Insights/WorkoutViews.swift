@@ -153,29 +153,32 @@ private struct WorkoutRows: View {
 /// One workout: its kind and when it was, its time moving, and its distance or average heart rate.
 private struct WorkoutRow: View {
     let workout: Workout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
             GlowIcon(systemName: workout.systemName, tint: Palette.active, size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(workout.kindName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text(WorkoutFormat.when(workout))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(WorkoutFormat.duration(workout.seconds))
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-                if let detail {
-                    Text(detail)
+            NameAndValue(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(workout.kindName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(WorkoutFormat.when(workout))
                         .font(.caption)
-                        .monospacedDigit()
                         .foregroundStyle(.secondary)
+                }
+            } value: {
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+                    Text(WorkoutFormat.duration(workout.seconds))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             Image(systemName: "chevron.right")
@@ -545,15 +548,9 @@ private struct WorkoutZoneRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                if let name {
-                    Text(name)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
+            NameAndValue {
+                heading
+            } value: {
                 Text(WorkoutFormat.duration(seconds))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
@@ -566,6 +563,13 @@ private struct WorkoutZoneRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
+    }
+
+    /// "Zone 4 Threshold", as one text so that it breaks between the words.
+    private var heading: Text {
+        let number = Text(title).font(.subheadline.weight(.semibold))
+        guard let name else { return number }
+        return Text("\(number) \(Text(name).font(.subheadline).foregroundStyle(.secondary))")
     }
 
     private var spokenLabel: String {

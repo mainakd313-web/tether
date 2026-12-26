@@ -139,7 +139,6 @@ private struct ProfileAboutCard: View {
             VStack(spacing: 0) {
                 ProfileRow("Name") {
                     TextField("Add your name", text: nameBinding)
-                        .multilineTextAlignment(.trailing)
                         .textContentType(.name)
                         .submitLabel(.done)
                 }
@@ -350,17 +349,19 @@ private struct ProfileZoneRow: View {
             Capsule()
                 .fill(zone.tint)
                 .frame(width: 6, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Zone \(zone.number)")
-                    .font(.subheadline.weight(.semibold))
-                Text(zone.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            NameAndValue(alignment: .center) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Zone \(zone.number)")
+                        .font(.subheadline.weight(.semibold))
+                    Text(zone.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } value: {
+                Text("\(zone.low)-\(zone.high) bpm")
+                    .font(.subheadline)
+                    .monospacedDigit()
             }
-            Spacer(minLength: 8)
-            Text("\(zone.low)-\(zone.high) bpm")
-                .font(.subheadline)
-                .monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }
@@ -431,10 +432,12 @@ private struct ProfileFooter: View {
 
 // MARK: - Rows
 
-/// A row inside a profile card: a name, then its control at the trailing edge.
+/// A row inside a profile card: a name, then its control at the trailing edge, or below the name at the large
+/// accessibility text sizes.
 private struct ProfileRow<Control: View>: View {
     let title: String
     private let control: Control
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ title: String, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -442,12 +445,18 @@ private struct ProfileRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             Text(title)
-            Spacer(minLength: 12)
+            if !large {
+                Spacer(minLength: 12)
+            }
             control
+                .multilineTextAlignment(large ? .leading : .trailing)
         }
-        .frame(minHeight: 44)
+        .padding(.vertical, large ? 8 : 0)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 
@@ -457,9 +466,9 @@ private struct ProfileValueLabel: View {
     let value: String
 
     var body: some View {
-        HStack(spacing: 8) {
+        NameAndValue {
             Text(title)
-            Spacer(minLength: 8)
+        } value: {
             Text(value)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)

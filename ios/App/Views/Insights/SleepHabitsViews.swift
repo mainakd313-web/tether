@@ -104,10 +104,10 @@ private struct HabitRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: systemName, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(value)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
@@ -307,11 +307,11 @@ private struct HabitLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            NameAndValue {
                 Text(label)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
+            } value: {
                 Text(value)
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()

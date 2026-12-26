@@ -119,10 +119,10 @@ private struct WeekMetricRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: systemName, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(value ?? noValue)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
@@ -326,9 +326,12 @@ private struct WeekLegend: View {
     let tint: Color
     /// What the report's week is called (`WeekReport.name`).
     let week: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 16) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 16))
+        layout {
             item(tint, week)
             item(Color.secondary.opacity(0.3), "The week before")
         }
@@ -353,11 +356,11 @@ private struct WeekLine: View {
     let value: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        NameAndValue {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
+        } value: {
             Text(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
@@ -580,10 +583,10 @@ private struct WeekStreakRow: View {
         HStack(alignment: .top, spacing: 12) {
             GlowIcon(systemName: systemName, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NameAndValue {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
+                } value: {
                     Text(WeekWords.streak(streak.current, unit: unit))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
