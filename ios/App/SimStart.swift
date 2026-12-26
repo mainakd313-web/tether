@@ -13,6 +13,8 @@ enum SimStart {
     /// Before anything reads the store or the settings.
     static func prepare() {
         guard on else { return }
+        // What the system says about Tether goes into a file: OS_ACTIVITY_DT_MODE sends it here as well.
+        if let path = env["SIM_WORDS"] { freopen(path, "a", stderr) }
         let defaults = UserDefaults.standard
         let files = FileManager.default
         let folder = HealthStore.defaultURL()?.deletingLastPathComponent()

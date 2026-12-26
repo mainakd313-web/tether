@@ -45,6 +45,11 @@ cat "$out/notes.txt" "$out/test-short.txt" "$out/busy.txt" 2>/dev/null
 cp ~/Library/Logs/DiagnosticReports/Tether*.ips "$out/" 2>/dev/null
 xcrun simctl spawn "$udid" log show --last 40m --style compact --predicate 'process == "Tether" AND (messageType == error OR messageType == fault)' 2>/dev/null \
   | cut -c1-400 | awk '{k=$0; sub(/^[^ ]+ [^ ]+ /,"",k)} !seen[k]++' | head -300 > "$out/app-errors.txt"
+# The same messages with their words, each kind once.
+cat "$shots"/words-*.log 2>/dev/null | head -c 60000000 > "$RUNNER_TEMP/words.log"
+grep -E "Invalid Configuration|DebugAssertion|renderbox|Foundation:general|\[general\]|tried to update|Modifying state|undefined|Publishing changes|[Uu]nable to|[Ii]nvalid|assert|[Ff]ailed|[Ee]rror|[Ww]arning|took [0-9.]+ seconds" "$RUNNER_TEMP/words.log" \
+  | cut -c1-600 | awk '{k=$0; sub(/^[^ ]+ [^ ]+ [^ ]+ /,"",k); gsub(/0x[0-9a-f]+|[0-9]+/,"#",k)} !seen[k]++' | head -400 > "$out/app-words.txt"
+tail -c 3000000 "$RUNNER_TEMP/words.log" | gzip > "$out/words.log.gz"
 data=$(xcrun simctl get_app_container "$udid" app.tether.fit3 data 2>/dev/null)
 cp "$data/Library/Application Support/Tether/"*.log "$out/" 2>/dev/null
 python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install pillow

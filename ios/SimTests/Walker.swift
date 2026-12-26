@@ -45,6 +45,8 @@ final class Walker {
             if seed, let path = Walker.env["SEED"] { env["SIM_SEED"] = path + "-" + place.data }
             arguments += ["-AppleLocale", place.locale]
         }
+        env["OS_ACTIVITY_DT_MODE"] = "YES"
+        env["SIM_WORDS"] = folder.appendingPathComponent("words-\(prefix).log").path
         app.launchEnvironment = real ? more : env
         app.launchArguments = arguments
         app.launch()

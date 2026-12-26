@@ -229,7 +229,7 @@ final class Tour: XCTestCase {
                     if name == "steps", data == "year" {
                         for period in ["Month", "Year"] {
                             w.top()
-                            if w.tap(period, scrolls: 0, quiet: true) { w.picture("year-steps-\(period)") }
+                            if w.tap(period, scrolls: 0, quiet: true) { w.pause(1); w.picture("year-steps-\(period)") }
                         }
                     }
                     w.back()
