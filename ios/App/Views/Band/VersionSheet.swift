@@ -62,7 +62,7 @@ struct VersionSheet: View {
             }
             .accessibilityElement(children: .combine)
             if let checked = updates.checkedAt {
-                Text("Checked GitHub \(Self.ago(checked)).")
+                Text("Checked GitHub \(BandFormat.ago(checked)).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -113,10 +113,6 @@ struct VersionSheet: View {
         }
         .font(.footnote)
         .foregroundStyle(soon ? Color.orange : Color.secondary)
-    }
-
-    private static func ago(_ date: Date) -> String {
-        Date().timeIntervalSince(date) < 60 ? "just now" : date.formatted(.relative(presentation: .named))
     }
 
     // MARK: - Installing

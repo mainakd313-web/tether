@@ -744,7 +744,7 @@ public enum HealthAdvisor {
             yesterday = store.dayKey(daysBack: 1, from: now)
             weekAgo = store.dayKey(daysBack: 7, from: now)
             let start = store.dayKey(daysBack: HealthAdvisor.normalDays, from: now)
-            let allNights = store.sleepNights().filter(\.isNight)
+            let allNights = store.sleepNights(now: now).filter(\.isNight)
             nights = allNights
             let last = allNights.last { $0.day == todayKey }
             lastNight = last

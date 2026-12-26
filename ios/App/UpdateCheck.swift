@@ -88,16 +88,15 @@ final class UpdateCheck: ObservableObject {
         }
     }
 
-    /// Checks GitHub if the last check was more than 30 minutes ago.
+    /// Checks GitHub if the last check was more than 30 minutes ago, or is dated ahead: the iPhone's date was wrong then.
     func checkIfDue(now: Date = Date()) {
-        let last = UserDefaults.standard.double(forKey: Self.checkedKey)
-        guard now.timeIntervalSince1970 - last > 30 * 60 else { return }
+        guard Elapsed.seconds(since: checkedAt, now: now) > 30 * 60 else { return }
         Task { await check(now: now) }
     }
 
     /// Asks GitHub now, for the Version screen. At most once every 15 seconds, so tapping can't flood it.
     func checkNow(now: Date = Date()) async {
-        if let checkedAt, now.timeIntervalSince(checkedAt) < 15, !lastCheckFailed { return }
+        if Elapsed.seconds(since: checkedAt, now: now) < 15, !lastCheckFailed { return }
         await check(now: now)
     }
 

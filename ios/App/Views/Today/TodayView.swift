@@ -275,7 +275,7 @@ private struct TodayFooter: View {
             } else {
                 if let lastSync {
                     TimelineView(.everyMinute) { _ in
-                        Text("Synced \(lastSync.formatted(.relative(presentation: .named)))")
+                        Text("Synced \(BandFormat.ago(lastSync))")
                     }
                 } else {
                     Text("Not synced yet. Pull down to sync.")
