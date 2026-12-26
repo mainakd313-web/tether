@@ -77,10 +77,13 @@ public struct DoctorReport: Equatable, Sendable {
     public let sleep: [DayValue]
     public let sleepAverage: Int?
     public let shortNights: Int
-    /// The middle times of falling asleep and waking up, in minutes after noon the day before (720 is
-    /// midnight); nil before 3 nights.
+    /// The middle times of falling asleep and waking up (`SleepHabits.middle`), in minutes after noon the day before
+    /// (720 is midnight); nil before 3 nights.
     public let bedtime: Int?
     public let wake: Int?
+    /// The same with the range most nights fell in and how far they strayed; nil before 7 nights.
+    public let bedtimes: SleepHabits.Usual?
+    public let wakeTimes: SleepHabits.Usual?
     public let stages: Stages?
     /// Sleeps apart from the nights.
     public let naps: Int
@@ -104,6 +107,12 @@ public struct DoctorReport: Equatable, Sendable {
 
     /// Newest first.
     public let workouts: [WorkoutLine]
+
+    /// The times are too far apart for the middle ones to say much, as with shift work: the report gives the range most
+    /// nights fell in instead.
+    public var irregularTimes: Bool {
+        bedtimes?.regularity == .irregular || wakeTimes?.regularity == .irregular
+    }
 
     /// Some of the resting heart rates are from before the first night: the report says how those were measured.
     public var restingBeforeNights: Bool {
@@ -147,6 +156,8 @@ extension DoctorReport {
 
         let sleeps = store.sleepNights().filter { $0.day >= firstDay && $0.day <= today && $0.minutes > 0 }
         let nights = sleeps.filter(\.isNight)
+        let bedtimes = nights.map { SleepHabits.clockOffset($0.start, day: $0.day, clock) }
+        let wakeTimes = nights.map { SleepHabits.clockOffset($0.end, day: $0.day, clock) }
         var stages: Stages?
         let staged = nights.compactMap { night in night.stages.map { (minutes: $0, estimated: night.estimated) } }
             .filter { $0.minutes.asleep + $0.minutes.awake > 0 }
@@ -186,8 +197,8 @@ extension DoctorReport {
             sleep: nights.map { DayValue(day: $0.day, date: noon($0.day), value: $0.minutes) },
             sleepAverage: WeekReport.average(nights.map(\.minutes)),
             shortNights: nights.filter { $0.minutes < shortNight }.count,
-            bedtime: median(nights.map { SleepHabits.clockOffset($0.start, day: $0.day, clock) }),
-            wake: median(nights.map { SleepHabits.clockOffset($0.end, day: $0.day, clock) }),
+            bedtime: middle(bedtimes), wake: middle(wakeTimes), bedtimes: SleepHabits.usual(bedtimes),
+            wakeTimes: SleepHabits.usual(wakeTimes),
             stages: stages, naps: sleeps.reduce(0) { $0 + $1.naps.count + ($1.isNight ? 0 : 1) },
             spo2: spo2, spo2Average: WeekReport.average(spo2.map(\.value)), spo2Lowest: spo2.map(\.value).min(),
             spo2Under95: spo2.filter { $0.value < 95 }.count, spo2Under90: spo2.filter { $0.value < 90 }.count,
@@ -197,11 +208,6 @@ extension DoctorReport {
             activeAverage: WeekReport.average(over.map(\.activeMinutes)), workouts: workouts)
     }
 
-    /// The middle value, or nil with fewer than 3.
-    static func median(_ values: [Int]) -> Int? {
-        guard values.count >= 3 else { return nil }
-        let sorted = values.sorted()
-        let mid = sorted.count / 2
-        return sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-    }
+    /// The middle of the times, or nil with fewer than 3.
+    static func middle(_ times: [Int]) -> Int? { times.count >= 3 ? SleepHabits.middle(times) : nil }
 }

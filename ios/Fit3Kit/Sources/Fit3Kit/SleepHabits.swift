@@ -1,6 +1,6 @@
 // Sleep habits on the Health tab: how regular your bedtime and wake-up are over the last two weeks, the sleep
-// you owe your goal over the last week, your naps, and how a short night shows up in the next day's resting
-// heart rate and steps. Written by these rules from the band's nights, on the iPhone: nothing is sent
+// you owe your goal over the last week, your naps, and how a short night shows up in its resting heart rate and
+// the next day's steps. Written by these rules from the band's nights, on the iPhone: nothing is sent
 // anywhere.
 import Foundation
 
@@ -25,7 +25,7 @@ public struct SleepHabits: Equatable, Sendable {
 
     /// A time you usually keep, in minutes after noon as in `Night`.
     public struct Usual: Equatable, Sendable {
-        /// The middle of your nights.
+        /// The middle of your nights (`SleepHabits.middle`).
         public let typical: Int
         /// Most nights fall between these: the 10th and 90th percentiles.
         public let early: Int
@@ -34,6 +34,12 @@ public struct SleepHabits: Equatable, Sendable {
         public let spread: Int
 
         public var regularity: Regularity { Regularity(spread: spread) }
+
+        /// "around 11:20 PM", or for irregular times "between 11:20 PM and 8:30 AM". `clock` writes one of the times.
+        public func words(_ clock: (Int) -> String) -> String {
+            regularity == .irregular && early < late ? "between \(clock(early)) and \(clock(late))"
+                : "around \(clock(typical))"
+        }
     }
 
     public enum Regularity: Equatable, Sendable {
@@ -100,6 +106,13 @@ public struct SleepHabits: Equatable, Sendable {
 
     // MARK: Words
 
+    /// In place of the usual times before there are 7 nights. After a break there are too few again, although Tether
+    /// has older ones, so it says which nights count.
+    public var learning: String {
+        "Tether works out your usual bedtime and wake-up once it has \(Self.minNights) nights from the last 2 weeks. "
+            + "It has \(nights.count) so far."
+    }
+
     /// "1 h 20 min short of your goal", "45 min over your goal", "Right on your goal".
     public var balanceText: String? {
         guard let balance else { return nil }
@@ -115,14 +128,15 @@ public struct SleepHabits: Equatable, Sendable {
                                   : "over the \(balanceNights) nights recorded in the last 7 days"
     }
 
-    /// What the days after short nights looked like, a sentence each.
+    /// What the short nights and the days after them looked like, a sentence each. The resting heart rate is the
+    /// night's own; the steps are those of the day it ended.
     public var shortNightLines: [String] {
         guard let s = shortNights else { return [] }
         let total = s.short + s.other
         var lines = ["\(s.short) of your \(total) nights in the last 30 days were short, under "
                      + "\(HealthAdvisor.minutes(shortUnder))."]
         if let after = s.restingAfterShort, let usual = s.restingAfterOther {
-            lines.append("After them your resting heart rate averaged \(after) bpm, against \(usual) bpm after the others.")
+            lines.append("In them your resting heart rate averaged \(after) bpm, against \(usual) bpm in the others.")
         }
         if let after = s.stepsAfterShort, let usual = s.stepsAfterOther {
             lines.append("You took \(HealthAdvisor.grouped(after)) steps the next day on average, against "
@@ -173,16 +187,27 @@ extension SleepHabits {
         return key < day ? minutes - 720 : minutes + 2160
     }
 
+    /// The middle of the times. Of an even number it lies halfway between the two middle ones, unless those are more
+    /// than an hour apart, as when a week of night shifts follows a week of day shifts. Then it is the later one: a
+    /// time halfway between is one you never kept.
+    static func middle(_ times: [Int]) -> Int? {
+        guard !times.isEmpty else { return nil }
+        let sorted = times.sorted(), half = sorted.count / 2
+        let later = sorted[half], earlier = sorted.count % 2 == 1 ? later : sorted[half - 1]
+        return later - earlier > 60 ? later : Int((Double(earlier + later) / 2).rounded())
+    }
+
     /// The middle of the times, the range most fall in and how far they stray; nil before 7 nights.
     static func usual(_ times: [Int]) -> Usual? {
-        guard let normal = HealthAdvisor.normal(times.map(Double.init), minWidth: 0) else { return nil }
-        let typical = Int(normal.typical.rounded())
+        guard let normal = HealthAdvisor.normal(times.map(Double.init), minWidth: 0), let typical = middle(times) else {
+            return nil
+        }
         let spread = Double(times.reduce(0) { $0 + abs($1 - typical) }) / Double(times.count)
         return Usual(typical: typical, early: Int(normal.low.rounded()), late: Int(normal.high.rounded()),
                      spread: Int(spread.rounded()))
     }
 
-    /// The days after short nights against the days after the others, over the last 30 days before today.
+    /// Short nights and the days after them against the others, over the last 30 days before today.
     static func shortNights(_ store: HealthStore, nights: [HealthStore.SleepNight], now: Date, today: String,
                             goal: Int) -> ShortNights? {
         guard goal > shortBy * 2 else { return nil }

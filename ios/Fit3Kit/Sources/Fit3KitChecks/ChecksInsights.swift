@@ -1,6 +1,6 @@
 // Tether for iPhone. Checks for what the Health tab says, run by main.swift: steps against the usual by this time of
-// day, the usual ranges, the alerts, the answers to questions, the weekly report's weeks and words, and the doctor's
-// report.
+// day, the usual ranges, the alerts, the answers to questions, the weekly report's weeks and words, the usual times of
+// shift work, and the doctor's report.
 // Synthetic data only: made-up times and values, nothing taken from a real band.
 import Foundation
 import Fit3Kit
@@ -10,12 +10,17 @@ func runChecksInsights() {
     InsightsChecks.stepsSinceTheLastSync()
     InsightsChecks.fewSteps()
     InsightsChecks.nightsRunning()
+    InsightsChecks.lineUnderTheScore()
     InsightsChecks.questions()
     InsightsChecks.timesInAnswers()
     InsightsChecks.stepsOfTheWeek()
+    InsightsChecks.bestDay()
+    InsightsChecks.averagesAgree()
     InsightsChecks.workoutsByNow()
     InsightsChecks.weeksWithGaps()
     InsightsChecks.wordsOfAWeek()
+    InsightsChecks.shiftWork()
+    InsightsChecks.habitsAfterABreak()
     InsightsChecks.doctorsReport()
 }
 
@@ -210,6 +215,24 @@ private enum InsightsChecks {
         check(!alerted(short: [2, 3, 4], off: [0, 1]), "but not when two nights are missing since")
     }
 
+    static func lineUnderTheScore() {
+        /// 6,000 steps a day and nights of 8 h, but 7 h 10 min on the last `short` of them.
+        func brief(short: Int64) -> HealthBrief {
+            let s = store(), now = date(today + 10 * hour)
+            s.addVitals((Int64(0)...28).flatMap { back in
+                [night(back, minutes: back < short ? 430 : 480), pulse(today - back * day + 3 * hour, 56)]
+            }, now: now)
+            s.addStepBins((Int64(1)...28).flatMap { walk(today - $0 * day + 9 * hour, minutes: 60, 100) }, now: now)
+            return HealthAdvisor.brief(s, now: now)
+        }
+        let fine = brief(short: 2), flagged = brief(short: 3)
+        check(fine.alerts.isEmpty && fine.status.headline == "Everything Tether measured looks on track.",
+              "with a good score and no alert everything is on track (\(fine.status.headline))")
+        check(flagged.alerts.count == 1 && (flagged.status.score ?? 0) >= 80
+              && flagged.status.headline == "Mostly on track, with something worth a look below.",
+              "with an alert below it the same score doesn't say so (\(flagged.status.headline))")
+    }
+
     // MARK: Questions
 
     /// Two weeks of nights with the band's stages, a resting heart rate, steps, and readings of stress and blood
@@ -266,7 +289,17 @@ private enum InsightsChecks {
         expect("steps so far today", "Did I walk more than usual?", "Am I walking more this week?",
                "How many steps today?")
         expect("Last night you slept 7 h, from ", "How did I sleep last night?", "Am I getting enough rest?",
-               "Why am I tired?", "Did I sleep more than usual?")
+               "Why am I tired?", "Did I sleep more than usual?", "How long was I asleep?", "When did I wake up?",
+               "Why was I awake so much?", "How often have I woken up?")
+        let usual = "Over the last 2 weeks you usually fell asleep around \(clock(today)) and woke up around "
+            + "\(clock(today + 7 * hour)). "
+        expect(usual + "Last night you slept 7 h, from ", "What's my usual bedtime?", "When do I usually go to bed?",
+               "What time do I normally wake up?", "When do I usually sleep?")
+        for question in ["Did I sleep more than usual?", "Was I awake more than usual?"] {
+            let answer = HealthAdvisor.answer(question, store: s, now: now)
+            check(answer.hasPrefix("Last night you slept 7 h, from "), "\(question) is about a night (\(answer))")
+        }
+        expect("Yesterday you took 3,000 steps. ", "How many steps did I take yesterday?", "Did I walk much yesterday?")
         expect("Over your last 28 days: Sleep: usually", "What's normal for me?", "What's usual for me?")
         expect("I can answer questions", "Tell me a joke")
     }
@@ -337,6 +370,43 @@ private enum InsightsChecks {
         let one = answer([1: 6, 8: 4, 9: 4])
         check(one.contains("you took 6,000 steps, 50% more than an average day the week before (4,000)."),
               "one day compares with a day, not with a week (\(one))")
+        let off = answer([2: 6, 3: 6], "How many steps did I take yesterday?")
+        check(off.hasPrefix("Tether has no steps from yesterday. "),
+              "a day without the band isn't one without steps (\(off))")
+    }
+
+    static func bestDay() {
+        /// 6,000 steps a day, 8,000 five days ago, and `thousands` today.
+        func answer(_ thousands: Int64) -> String {
+            let s = store(), now = date(today + 20 * hour)
+            let past = (Int64(1)...20).flatMap { walk(today - $0 * day + 9 * hour, minutes: $0 == 5 ? 80 : 60, 100) }
+            s.addStepBins(past + walk(today + 9 * hour, minutes: 10 * thousands, 100), now: now)
+            return HealthAdvisor.answer("How many steps today?", store: s, now: now)
+        }
+        let usual = answer(6), record = answer(12)
+        check(usual.contains("Your best day in the last 4 weeks was \(dayName(5)), with 8,000."),
+              "Ask names the best day of the last 4 weeks (\(usual))")
+        check(record.contains("Today is already your best day in the last 4 weeks.") && !record.contains(dayName(5)),
+              "and says so when that is today (\(record))")
+    }
+
+    /// Ask and the weekly report give the same nights and days the same average.
+    static func averagesAgree() {
+        // Saturday, the last day of a week from Sunday. Four nights of 7 h 1 min and three of 7 h; five days of 6,001
+        // steps and two of 6,000.
+        let s = store(), now = date(today + 10 * hour)
+        s.addVitals((Int64(0)...6).map { night($0, minutes: $0 % 2 == 0 ? 421 : 420) }, now: now)
+        s.addStepBins((Int64(1)...7).flatMap { back in
+            walk(today - back * day + 9 * hour, minutes: 60, 100)
+                + walk(today - back * day + 12 * hour, minutes: back < 6 ? 1 : 0, 1)
+        }, now: now)
+        let week = WeekReport.make(s, now: now, firstWeekday: 1)
+        let nights = HealthAdvisor.answer("How did I sleep this week?", store: s, now: now)
+        check(week.summary.averageSleep == 421
+              && nights.hasPrefix("Over the last week you slept 7 h 1 min a night on average, across 7 nights."),
+              "a week's nights average the same in Ask and in the weekly report (\(nights))")
+        let steps = HealthAdvisor.answer("Am I walking more this week?", store: s, now: now)
+        check(steps.contains("Over the last 7 days you averaged 6,001 steps a day."), "and so do steps (\(steps))")
     }
 
     // MARK: Workouts of the week so far
@@ -436,6 +506,67 @@ private enum InsightsChecks {
               "nothing said of a past week speaks of now (\(words(past)))")
         check(current.name == "This week" && current.noSteps == "No steps yet"
               && current.noNights.hasPrefix("No nights this week yet"), "the week we're in can still fill up")
+    }
+
+    // MARK: Sleep habits
+
+    /// A sleep on the day `back` days before today, its times in minutes after that day's midnight.
+    static func sleep(_ back: Int64, _ from: Int64, _ to: Int64) -> VitalRecord {
+        let midnight = today - back * day
+        return VitalRecord(type: 16, start: midnight + from * minute, end: midnight + to * minute, value: nil,
+                           uuid: "sleep\(back)")
+    }
+
+    static func shiftWork() {
+        // A week of nights from 23:30 to 07:00, then a week of night shifts and sleep from 08:30 to 15:30.
+        let s = store(), now = date(today + 17 * hour)
+        s.addVitals((Int64(0)...13).map { $0 < 7 ? sleep($0, 510, 930) : sleep($0, -30, 420) }, now: now)
+        let habits = SleepHabits.make(s, now: now), report = DoctorReport.make(s, now: now, days: 14)
+        let usual = habits.bedtime?.typical ?? -1
+        check(usual == 1_230 && habits.wake?.typical == 1_650 && habits.bedtime?.early == 690
+              && habits.bedtime?.late == 1_230 && habits.bedtime?.regularity == .irregular,
+              "the usual bedtime is one you kept, not one halfway between two shifts (\(usual))")
+        check(report.bedtime == 1_230 && report.wake == 1_650 && report.irregularTimes
+              && report.bedtimes == habits.bedtime && report.wakeTimes == habits.wake,
+              "and the doctor's report has the range of irregular times")
+        /// What Ask says of the usual times, and the words for them; `at` counts from midnight.
+        func asked(_ store: HealthStore) -> String {
+            HealthAdvisor.answer("What's my usual bedtime?", store: store, now: now)
+        }
+        func at(_ minutes: Int64) -> String { clock(today + minutes * minute) }
+        let ranges = asked(s)
+        check(ranges.hasPrefix("Over the last 2 weeks you usually fell asleep between \(at(-30)) and \(at(510)) and "
+                                   + "woke up between \(at(420)) and \(at(930)). "),
+              "Ask gives the range of irregular times too (\(ranges))")
+        let alarm = store()
+        alarm.addVitals((Int64(0)...13).map { sleep($0, $0 % 2 == 0 ? -120 : 90, 420) }, now: now)
+        let mixed = asked(alarm)
+        check(mixed.hasPrefix("Over the last 2 weeks you usually fell asleep between \(at(-120)) and \(at(90)) and "
+                                  + "woke up around \(at(420)). "),
+              "with an alarm every morning only the bedtime has a range (\(mixed))")
+
+        let steady = store()
+        steady.addVitals((Int64(0)...13).map { sleep($0, $0 % 2 == 0 ? -60 : -29, 420) }, now: now)
+        let same = DoctorReport.make(steady, now: now, days: 14)
+        check(same.bedtime == 676 && same.wake == 1_140 && !same.irregularTimes,
+              "times half an hour apart are steady, and the usual one lies between them (\(same.bedtime ?? -1))")
+        let few = store()
+        few.addVitals([sleep(0, -60, 420), sleep(1, 180, 540), sleep(2, -180, 300)], now: now)
+        let young = DoctorReport.make(few, now: now, days: 14)
+        check(young.bedtime == 660 && young.bedtimes == nil && !young.irregularTimes,
+              "before 7 nights no times are called irregular")
+    }
+
+    static func habitsAfterABreak() {
+        // Worn for weeks, off for eight nights and worn again for the last four.
+        let s = store(), now = date(today + 10 * hour)
+        s.addVitals((Array(0...3) + Array(12...29)).map { night(Int64($0), minutes: 420) }, now: now)
+        let habits = SleepHabits.make(s, now: now), words = habits.learning
+        check(s.sleepNights().count == 22 && habits.nights.count == 6 && habits.bedtime == nil
+              && words == "Tether works out your usual bedtime and wake-up once it has 7 nights from the last 2 weeks. "
+                  + "It has 6 so far.", "after a break it says which nights it counts (\(words))")
+        let asked = HealthAdvisor.answer("When do I usually go to bed?", store: s, now: now)
+        check(asked.hasPrefix(words + " Last night you slept 7 h, from "), "and so does Ask (\(asked))")
     }
 
     // MARK: The doctor's report

@@ -1,5 +1,5 @@
 // Tether for iPhone. Checks for sleep habits (SleepHabits), run by main.swift: the usual bedtime and wake-up
-// and how steady they are, sleep owed against the goal, naps, and the days after short nights.
+// and how steady they are, sleep owed against the goal, naps, and short nights with the days after them.
 // Synthetic data only: made-up nights, nothing taken from a real band.
 import Foundation
 import Fit3Kit
@@ -27,7 +27,7 @@ func runSleepHabitsChecks() {
 
     // The last two weeks: asleep at 23:00 or 23:40 on alternate nights, up at 07:00, so 8 h or 7 h 20 min,
     // with a 45-minute nap on the 18th. Before that, four 6 h nights (asleep at 01:00) and eight of 8 h.
-    // Days after the short nights have a resting heart rate of 66 and 4,000 steps; the others 60 and 8,000.
+    // The short nights have a resting heart rate of 66 and 4,000 steps on the day after; the others 60 and 8,000.
     let store = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
     var vitals: [VitalRecord] = []
     var bins: [StepBin] = []
@@ -61,9 +61,9 @@ func runSleepHabitsChecks() {
           "short nights in the last 30 days, before today")
     check(habits.shortNightLines == [
         "4 of your 25 nights in the last 30 days were short, under 7 h.",
-        "After them your resting heart rate averaged 66 bpm, against 60 bpm after the others.",
+        "In them your resting heart rate averaged 66 bpm, against 60 bpm in the others.",
         "You took 4,000 steps the next day on average, against 8,000 after the others.",
-    ], "what the days after short nights looked like")
+    ], "the resting heart rate in short nights, and the steps on the days after them")
 
     check(SleepHabits.Regularity(spread: 30) == .steady && SleepHabits.Regularity(spread: 31) == .fairlySteady
           && SleepHabits.Regularity(spread: 60) == .fairlySteady && SleepHabits.Regularity(spread: 61) == .irregular,
