@@ -38,7 +38,7 @@ enum WeekWords {
     /// The first letter made a capital: the report's words start lower case to sit inside sentences.
     static func sentence(_ text: String) -> String {
         guard let first = text.first else { return text }
-        return first.uppercased() + String(text.dropFirst())
+        return (first.uppercased() + String(text.dropFirst())).unbroken
     }
 
     /// "6 days in a row", "1 night", "Not right now".
@@ -306,6 +306,7 @@ private struct WeekBarsChart: View {
                 }
             }
         }
+        .chartTextSize()
         .frame(height: 200)
     }
 
@@ -321,11 +322,12 @@ private struct WeekBarsChart: View {
     }
 }
 
-/// The two colours of a week chart.
+/// The colours of a week chart: the report's week and, when the chart has anything from it, the week before.
 private struct WeekLegend: View {
     let tint: Color
     /// What the report's week is called (`WeekReport.name`).
     let week: String
+    let before: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -333,7 +335,7 @@ private struct WeekLegend: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 16))
         layout {
             item(tint, week)
-            item(Color.secondary.opacity(0.3), "The week before")
+            if before { item(Color.secondary.opacity(0.3), "The week before") }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -381,12 +383,12 @@ private struct ReportStepsCard: View {
             WeekBarsChart(bars: weekBars(report) { $0.hasSteps ? Double($0.steps) : nil },
                           goal: goal > 0 ? Double(goal) : nil, style: AnyShapeStyle(HealthStyle.stepsBars))
                 .accessibilityLabel(spoken)
-            WeekLegend(tint: Palette.steps, week: report.name)
+            WeekLegend(tint: Palette.steps, week: report.name, before: report.previousDays.contains(where: \.hasSteps))
             VStack(spacing: 10) {
                 WeekLine(label: report.isCurrent ? "Steps so far" : "Steps in all", value: Format.number(report.totalSteps))
                 if goal > 0 {
                     WeekLine(label: "Days at your goal of \(Format.number(goal))",
-                             value: "\(report.stepGoalDays) of \(report.daysSoFar)")
+                             value: "\(report.stepGoalDays) of \(report.daysCounted)")
                 }
                 if let best = report.bestDay {
                     WeekLine(label: "Best day", value: "\(WeekWords.weekday(best.date)), \(Format.number(best.steps))")
@@ -419,7 +421,8 @@ private struct ReportSleepCard: View {
                               goal: goal > 0 ? Double(goal) / 60 : nil,
                               style: AnyShapeStyle(Palette.sleep.gradient), hours: true)
                     .accessibilityLabel(spoken)
-                WeekLegend(tint: Palette.sleep, week: report.name)
+                WeekLegend(tint: Palette.sleep, week: report.name,
+                           before: report.previousDays.contains { $0.sleepMinutes != nil })
                 VStack(spacing: 10) {
                     if let average = report.summary.averageSleep {
                         WeekLine(label: "Average night", value: Format.minutes(average))
@@ -472,7 +475,7 @@ private struct ReportHeartCard: View {
             CardTitle(title: "Resting heart rate", systemName: "heart.fill", tint: Palette.heart)
             WeekHeartChart(points: points, weekdays: report.days.map { WeekWords.shortWeekday($0.date) })
                 .accessibilityLabel(spoken)
-            WeekLegend(tint: Palette.heart, week: report.name)
+            WeekLegend(tint: Palette.heart, week: report.name, before: points.contains { !$0.current })
             if let average = report.summary.averageResting {
                 WeekLine(label: "Average", value: "\(average) bpm")
                     .padding(.top, 4)

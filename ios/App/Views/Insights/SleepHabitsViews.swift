@@ -1,6 +1,6 @@
 // Sleep habits: the Health tab's card and its screen. Your usual bedtime and wake-up over the last two weeks
 // and how steady they are, each night drawn from falling asleep to waking, the sleep you owe your goal over
-// the last week, your naps, and what the days after short nights looked like. All of it comes from
+// the last week, your naps, and what short nights and the days after them looked like. All of it comes from
 // SleepHabits in Fit3Kit and is worked out on the iPhone.
 import Charts
 import Fit3Kit
@@ -9,11 +9,12 @@ import SwiftUI
 // MARK: - Words
 
 enum HabitWords {
-    /// Noon yesterday: a night's times, in minutes after noon the day before, are drawn from it.
-    static func base(_ now: Date = Date()) -> Date {
-        let cal = Calendar.current
-        let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
-        return cal.date(byAdding: .day, value: -1, to: noon) ?? noon
+    /// Noon on a day in January: a night's times, in minutes after noon the day before, are drawn from it. No country
+    /// changes its clocks on that night, so every time reads as the clock showed it; drawn from yesterday's noon, all
+    /// of them would be an hour off on the day the clocks change.
+    static func base() -> Date {
+        let day = DateComponents(year: 2026, month: 1, day: 10, hour: 12)
+        return Calendar(identifier: .gregorian).date(from: day) ?? Date()
     }
 
     /// The moment `minutes` after noon the day before, on the reference night from `base`.
@@ -65,7 +66,7 @@ struct SleepHabitsCard: View {
                     HabitRow(systemName: "sunrise.fill", tint: Palette.sleep, title: "Wake-up",
                              value: HabitWords.clock(wake.typical), detail: HabitWords.detail(wake))
                 } else {
-                    Text(learning)
+                    Text(habits.learning)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -83,12 +84,6 @@ struct SleepHabitsCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    private var learning: String {
-        let count = habits.nights.count
-        return "Tether works out your usual bedtime and wake-up after \(SleepHabits.minNights) nights. "
-            + (count == 1 ? "It has 1 so far." : "It has \(count) so far.")
     }
 }
 
@@ -127,7 +122,7 @@ private struct HabitRow: View {
 // MARK: - The screen
 
 /// Sleep habits: the sleep owed as the big number, each night of the last two weeks from falling asleep to
-/// waking, the naps and the days after short nights.
+/// waking, the naps and the short nights.
 struct SleepHabitsView: View {
     @ObservedObject var model: HealthTabModel
 
@@ -147,7 +142,7 @@ struct SleepHabitsView: View {
                         .scrollReveal()
                 }
             } else {
-                HealthEmptyState(systemName: "moon.zzz.fill", title: "No nights yet",
+                HealthEmptyState(systemName: "moon.zzz.fill", title: "No recent nights",
                                  message: "Wear your band to bed and sync in the morning to see your sleep habits.",
                                  tint: Palette.sleep)
                     .scrollReveal()
@@ -165,34 +160,30 @@ struct SleepHabitsView: View {
     }
 }
 
-/// The sleep owed over the last week, big, or how far over the goal you are.
+/// The sleep owed over the last week, big, or how far over the goal you are. After a week without the band there is
+/// none, although the nights before it still show below.
 private struct HabitsHeader: View {
     let habits: SleepHabits?
 
     var body: some View {
         if let habits, let balance = habits.balance {
             HealthHero(caption: "Sleep owed, last 7 days", detail: HabitWords.balance(habits)) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HealthFigure(unit: balance <= -15 ? "short" : nil) {
                     Text(balance <= -15 ? Format.minutes(-balance) : "None")
                         .numberFont(size: 48)
                         .monospacedDigit()
                         .foregroundStyle(Palette.sleep)
-                    if balance <= -15 {
-                        Text("short")
-                            .font(.system(.title3, design: .rounded, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
         } else {
-            HealthHero(caption: "Sleep owed, last 7 days", detail: "Counts once a night from this week is in.") {
-                HealthNoNumber(text: "No nights yet")
+            HealthHero(caption: "Sleep owed, last 7 days", detail: "Counts once Tether has a night from those days.") {
+                HealthNoNumber(text: "No recent nights")
             }
         }
     }
 }
 
-/// One night on the schedule: its row's name and when it started and ended, on a shared night.
+/// One night on the schedule: its row's name and when it started and ended, on the night from `HabitWords.base`.
 private struct HabitScheduleNight: Identifiable {
     let id: String
     let label: String
@@ -268,6 +259,8 @@ private struct HabitScheduleChart: View {
     let bounds: ClosedRange<Date>
     let bedtime: Date?
     let wake: Date?
+    /// A night's row grows with its label, as far as a chart's labels do.
+    @ScaledMetric(relativeTo: .caption) private var row: CGFloat = 20
 
     var body: some View {
         Chart {
@@ -276,6 +269,8 @@ private struct HabitScheduleChart: View {
                         y: .value("Night", night.label), height: .fixed(10))
                     .cornerRadius(5)
                     .foregroundStyle(Palette.sleep.gradient)
+                    .accessibilityLabel(night.label)
+                    .accessibilityValue(Text("\(Format.clock(night.start)) to \(Format.clock(night.end))"))
             }
             if let bedtime {
                 RuleMark(x: .value("Usual bedtime", bedtime))
@@ -295,7 +290,7 @@ private struct HabitScheduleChart: View {
                 AxisValueLabel().font(.caption)
             }
         }
-        .frame(height: CGFloat(nights.count) * 20 + 36)
+        .frame(height: CGFloat(nights.count) * min(row, 27) + 36)
     }
 }
 
@@ -325,19 +320,19 @@ private struct HabitLine: View {
     }
 }
 
-/// What the days after short nights looked like, against the days after the others.
+/// What the short nights and the days after them looked like, against the others.
 private struct HabitShortNightsCard: View {
     let habits: SleepHabits
 
     var body: some View {
         Card(tint: Palette.sleep) {
-            CardTitle(title: "After a short night", systemName: "moon.haze.fill", tint: Palette.sleep)
+            CardTitle(title: "Short nights", systemName: "moon.haze.fill", tint: Palette.sleep)
             ForEach(habits.shortNightLines, id: \.self) { line in
-                Text(line)
+                Text(line.unbroken)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("A short night is an hour or more under your goal of \(Format.minutes(habits.goal)). Averages from "
+            Text("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
                  + "your band's numbers, not a medical finding.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

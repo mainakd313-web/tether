@@ -308,6 +308,8 @@ private struct DoctorReportPageOne: View {
                     DoctorReportFactCell(fact: workoutsFact)
                 }
             }
+            // As tall as their words: with no charts below them, the boxes would stretch over the empty page.
+            .fixedSize(horizontal: false, vertical: true)
             DoctorReportChartSection(title: "Resting heart rate",
                                      note: "The lowest 10-minute average while asleep, in beats a minute",
                                      empty: report.resting.isEmpty ? noResting : nil) {
@@ -350,9 +352,12 @@ private struct DoctorReportPageOne: View {
             return DoctorReportFact(title: "Resting heart rate", figure: "None", detail: noResting + range,
                                     tint: Palette.heart)
         }
-        let nights = DoctorReportWords.count(report.resting.count, "night", "nights")
+        // Before the first night there are only days, their resting heart rate from the early morning.
+        let count = report.resting.count
+        let over = report.restingBeforeNights ? DoctorReportWords.count(count, "day", "days")
+            : DoctorReportWords.count(count, "night", "nights")
         return DoctorReportFact(title: "Resting heart rate", figure: "\(average) bpm",
-                                detail: "Average of \(nights), from \(low) to \(high) bpm." + range,
+                                detail: "Average of \(over), from \(low) to \(high) bpm." + range,
                                 tint: Palette.heart)
     }
 
@@ -365,15 +370,24 @@ private struct DoctorReportPageOne: View {
         }
         var detail = "Average of \(DoctorReportWords.count(report.sleep.count, "night", "nights"))"
         detail += report.shortNights > 0 ? ", \(report.shortNights) under 6 hours." : "."
-        if let bedtime = report.bedtime, let wake = report.wake {
-            detail += " Usually asleep around \(DoctorReportWords.clock(bedtime)), awake around \(DoctorReportWords.clock(wake))."
-        }
+        detail += times
         if report.naps > 0 { detail += " \(naps) besides." }
         if let stages = report.stages {
             detail += stages.estimated ? " Stages, estimated by Tether: " : " Stages: "
             detail += "deep \(stages.deep)%, light \(stages.light)%, REM \(stages.rem)%, awake \(stages.awake)%."
         }
         return DoctorReportFact(title: "Sleep", figure: DoctorReportWords.minutes(average), detail: detail, tint: Palette.sleep)
+    }
+
+    /// When the person usually falls asleep and wakes up, with the range of irregular times.
+    private var times: String {
+        let clock: (Int) -> String = DoctorReportWords.clock
+        if report.irregularTimes, let asleep = report.bedtimes, let awake = report.wakeTimes {
+            return " Irregular times: on most nights fell asleep \(asleep.words(clock)) "
+                + "and woke up \(awake.words(clock))."
+        }
+        guard let bedtime = report.bedtime, let wake = report.wake else { return "" }
+        return " Usually asleep around \(clock(bedtime)), awake around \(clock(wake))."
     }
 
     private var oxygenFact: DoctorReportFact {
@@ -398,7 +412,7 @@ private struct DoctorReportPageOne: View {
     private var stepsFact: DoctorReportFact {
         let over = report.steps.filter { $0.day < report.lastDay }.count
         if let average = report.stepsAverage {
-            var detail = "Average of the \(DoctorReportWords.count(over, "day", "days")) before today"
+            var detail = "Average of \(DoctorReportWords.count(over, "day", "days")), not counting today"
             if let active = report.activeAverage { detail += ", with \(active) active minutes a day" }
             return DoctorReportFact(title: "Steps", figure: "\(average.formatted()) a day", detail: detail + ".",
                                     tint: Palette.steps)
@@ -692,7 +706,7 @@ private enum DoctorReportWords {
 
     /// Kilometres, or miles where the iPhone's region uses them, to one decimal place.
     static func distance(_ metres: Double) -> String {
-        let miles = Locale.current.measurementSystem == .us
+        let miles = WorkoutUnits.miles
         let value = miles ? metres / 1609.344 : metres / 1000
         return value.formatted(.number.precision(.fractionLength(1))) + (miles ? " mi" : " km")
     }

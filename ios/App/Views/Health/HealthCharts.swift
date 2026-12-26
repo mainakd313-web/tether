@@ -3,6 +3,10 @@ import Charts
 import SwiftUI
 
 extension View {
+    /// A chart's labels grow with the text size only as far as they still fit beside each other. The numbers stand in
+    /// words next to every chart, at any size, and VoiceOver reads them.
+    func chartTextSize() -> some View { dynamicTypeSize(...DynamicTypeSize.xxLarge) }
+
     /// Labels for the time every `count` hours, "6 AM", or minutes, "2:15 PM", over hairline grid lines.
     func healthHourAxis(every count: Int, _ unit: Calendar.Component = .hour) -> some View {
         let format: Date.FormatStyle = unit == .hour ? .dateTime.hour() : .dateTime.hour().minute()
@@ -12,6 +16,7 @@ extension View {
                 AxisValueLabel(format: format).font(.caption)
             }
         }
+        .chartTextSize()
     }
 
     /// Day labels every `days` days in `format`, over hairline grid lines. A label for every day stands in the middle
@@ -23,6 +28,7 @@ extension View {
                 AxisValueLabel(format: format, centered: days == 1).font(.caption)
             }
         }
+        .chartTextSize()
     }
 
     /// Values along the leading edge, over hairline grid lines.
@@ -33,5 +39,6 @@ extension View {
                 AxisValueLabel().font(.caption)
             }
         }
+        .chartTextSize()
     }
 }

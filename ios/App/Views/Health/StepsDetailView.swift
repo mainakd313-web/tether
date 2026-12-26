@@ -90,9 +90,8 @@ struct StepsDetailView: View {
     }
 
     private func periodHero(_ period: StepsPeriod) -> StepsHero {
-        let detail: String? = goal > 0
-            ? "Goal reached on \(period.daysReaching(goal)) of \(period.days.count) days"
-            : nil
+        let days = period.daysCounted == 1 ? "1 day" : "\(period.daysCounted) days"
+        let detail: String? = goal > 0 ? "Goal reached on \(period.daysReaching(goal)) of \(days)" : nil
         return StepsHero(caption: "Daily average", value: period.average ?? 0, unit: "steps", detail: detail)
     }
 }
@@ -259,7 +258,7 @@ private struct StepsPeriodContent: View {
         items.append(HealthStat(label: "Daily average", value: Format.number(period.average ?? 0)))
         if goal > 0 {
             items.append(HealthStat(label: "Days at your goal",
-                                    value: "\(period.daysReaching(goal)) of \(period.days.count)"))
+                                    value: "\(period.daysReaching(goal)) of \(period.daysCounted)"))
             items.append(HealthStat(label: "Daily goal", value: Format.number(goal)))
         }
         return items

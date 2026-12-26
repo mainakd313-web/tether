@@ -1,9 +1,9 @@
 // The weekly report on the Health tab: a week of steps, sleep, resting heart rate, active time and workouts
 // against the week before, its best day, and the runs of days reaching your goals. Weeks start on the first
 // day of the week in the iPhone's region. The week we're in is set against the same days of the week before,
-// counting only the days that are over (and last night's sleep, which is) and the workouts done by the same
-// moment, so a half-finished today never looks like a drop. Worked out on the iPhone from the store: nothing is
-// sent anywhere.
+// counting only the days that are over (and last night's sleep and resting heart rate, as the night is) and the
+// workouts done by the same moment, so a half-finished today never looks like a drop. Worked out on the iPhone
+// from the store: nothing is sent anywhere.
 import Foundation
 
 public struct WeekReport: Equatable, Sendable {
@@ -41,7 +41,7 @@ public struct WeekReport: Equatable, Sendable {
         /// Nights with sleep, and their average.
         public var nights = 0
         public var averageSleep: Int?
-        /// The average of the days' resting heart rates.
+        /// The average of the nights' resting heart rates.
         public var averageResting: Int?
         /// Workouts started on the days, and their time moving.
         public var workouts = 0
@@ -72,8 +72,8 @@ public struct WeekReport: Equatable, Sendable {
     /// This is the week we're in.
     public let isCurrent: Bool
     /// The days that count so far, and the same days of the week before. For the week we're in, they are the
-    /// days before today, with the nights up to last night and the workouts up to the last sync, against those done
-    /// by the same moment a week earlier; for a past week, all seven.
+    /// days before today, with the nights (sleep and resting heart rate) up to last night, and the workouts up to the
+    /// last sync against those done by the same moment a week earlier; for a past week, all seven.
     public let summary: Summary
     public let previous: Summary
     /// Days in a row at the step goal and nights in a row at the sleep goal, up to now: only for the week
@@ -103,8 +103,9 @@ public struct WeekReport: Equatable, Sendable {
     public var sleepGoalNights: Int {
         goals.sleepMinutes > 0 ? days.filter { ($0.sleepMinutes ?? 0) >= goals.sleepMinutes }.count : 0
     }
-    /// Days of the week so far, today's included.
-    public var daysSoFar: Int { days.filter { !$0.isFuture }.count }
+    /// The days the step goal is counted over: those with steps, and today. A day without any isn't a missed goal: the
+    /// band wasn't worn, or its steps never got here.
+    public var daysCounted: Int { days.filter { $0.hasSteps || $0.isToday }.count }
     /// The week has any steps, sleep, heart rate or workouts.
     public var hasData: Bool {
         !workouts.isEmpty || days.contains { $0.hasSteps || $0.sleepMinutes != nil || $0.resting != nil }
@@ -242,8 +243,8 @@ extension WeekReport {
         let days = week(from: start)
         let previousDays = week(from: cal.date(byAdding: .day, value: -7, to: start) ?? start)
         let isCurrent = back == 0
-        // For the week we're in, steps, active time and heart rate count on the days before today; sleep and
-        // workouts up to today's, since last night and a finished workout are over.
+        // For the week we're in, steps and active time count on the days before today; sleep, the resting heart rate
+        // and workouts up to today's, since last night and a finished workout are over.
         let over = isCurrent ? offset : 7
         let throughToday = isCurrent ? offset + 1 : 7
         // The band has handed over the workouts done by the last sync, so last week's count up to the same moment a
@@ -278,7 +279,7 @@ extension WeekReport {
         let slept = nights.compactMap(\.sleepMinutes)
         s.nights = slept.count
         s.averageSleep = average(slept)
-        s.averageResting = average(days.compactMap(\.resting))
+        s.averageResting = average(nights.compactMap(\.resting))
         s.workouts = workouts.count
         s.workoutSeconds = workouts.reduce(0) { $0 + $1.seconds }
         return s

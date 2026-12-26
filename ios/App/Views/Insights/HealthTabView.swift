@@ -276,7 +276,7 @@ private struct HealthStatusCard: View {
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
-                    Text(status.headline)
+                    Text(status.headline.unbroken)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -314,13 +314,13 @@ private struct HealthStatusRow: View {
                     Text(item.part.name)
                         .font(.subheadline.weight(.semibold))
                 } value: {
-                    Text(item.value ?? "No data")
+                    Text(item.value?.unbroken ?? "No data")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(item.value == nil ? Color.secondary : Color.primary)
                 }
                 ScoreBar(fraction: item.score.map { Double($0) / 100 }, tint: item.part.tint)
-                Text(item.detail)
+                Text(item.detail.unbroken)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -338,7 +338,7 @@ private struct HealthAlertsCard: View {
         Card(tint: Palette.statusFair) {
             CardTitle(title: "Worth a look", systemName: "exclamationmark.circle.fill", tint: Palette.statusFair)
             ForEach(alerts, id: \.self) { alert in
-                Text(alert)
+                Text(alert.unbroken)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -348,7 +348,8 @@ private struct HealthAlertsCard: View {
 
 // MARK: - Questions
 
-/// A question box, suggested questions, and the answer to the last one.
+/// A question box, the answer to the last question straight under it, and suggested questions. The answer names its
+/// question, so the box is empty again for the next one.
 private struct HealthAskCard: View {
     @ObservedObject var model: HealthTabModel
     @State private var question = ""
@@ -378,10 +379,25 @@ private struct HealthAskCard: View {
                 .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Ask")
             }
+            if let reply = model.reply {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(reply.question)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(reply.answer.unbroken)
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Radius.inner, style: .continuous))
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+            }
             FlowLayout(spacing: 8) {
                 ForEach(HealthAdvisor.suggestions.prefix(4), id: \.self) { suggestion in
                     Button {
-                        question = suggestion
                         ask(suggestion)
                     } label: {
                         Text(suggestion)
@@ -394,21 +410,6 @@ private struct HealthAskCard: View {
                     .buttonStyle(.plain)
                 }
             }
-            if let reply = model.reply {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(reply.question)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(reply.answer)
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Radius.inner, style: .continuous))
-                .transition(.opacity)
-                .accessibilityElement(children: .combine)
-            }
             Text("Answered on this iPhone by Tether's rules, from your band's numbers.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -419,6 +420,7 @@ private struct HealthAskCard: View {
     private func ask(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        question = ""
         focused = false
         withMotion(Motion.snappy) { model.ask(trimmed) }
     }

@@ -61,6 +61,10 @@ struct StepsPeriod: Equatable {
     static let empty = StepsPeriod(days: [], average: nil, best: nil, distance: 0, calories: 0,
                                    activeMinutes: 0, floors: 0)
 
+    /// The days the goal is counted over: those with data, and today. A day without any isn't a missed goal: the band
+    /// wasn't worn, or its steps never got here.
+    var daysCounted: Int { days.dropLast().filter(\.hasData).count + (days.isEmpty ? 0 : 1) }
+
     /// How many of the days reached `goal` steps.
     func daysReaching(_ goal: Int) -> Int {
         goal > 0 ? days.filter { $0.steps >= goal }.count : 0

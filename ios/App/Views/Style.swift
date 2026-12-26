@@ -283,6 +283,25 @@ struct Metric: View {
 
 // MARK: - Formatting
 
+extension String {
+    /// With a space that doesn't break between a number and its unit: a line never ends in "your usual 48" with "bpm"
+    /// alone on the next.
+    var unbroken: String {
+        let units: Set<String> = ["h", "min", "bpm", "kcal", "km", "mi", "m", "cm", "kg"]
+        var text = ""
+        var afterNumber = false
+        for (index, word) in split(separator: " ", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 {
+                let unit = afterNumber && units.contains(String(word.prefix { $0.isLetter }))
+                text += unit ? "\u{00A0}" : " "
+            }
+            text += word
+            afterNumber = word.last?.isNumber ?? false
+        }
+        return text
+    }
+}
+
 enum Format {
     static func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(ms) / 1000) }
 
@@ -295,7 +314,7 @@ enum Format {
     }
 
     /// "7 h 20 min", "8 h", "45 min".
-    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
+    static func minutes(_ total: Int) -> String { SleepInsights.minutes(total).unbroken }
 
     /// "7h 20m", "45m": for tight spaces such as chart labels.
     static func shortDuration(_ total: Int) -> String {
@@ -313,7 +332,7 @@ enum Format {
         if now.timeIntervalSince(moment) < 7 * 86_400 {
             return Swift.min(moment, Date()).formatted(.relative(presentation: .named))
         }
-        return "on " + clock.formatted(.dateTime.day().month(.abbreviated))
+        return "on " + together(clock.formatted(.dateTime.day().month(.abbreviated)))
     }
 
     static func time(_ ms: Int64) -> String {
@@ -328,6 +347,17 @@ enum Format {
     static func dayTitle(_ date: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(date) { return "Today" }
         if calendar.isDateInYesterday(date) { return "Yesterday" }
-        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return day(date)
+    }
+
+    /// "Mon 9 Dec".
+    static func day(_ date: Date) -> String {
+        together(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+    }
+
+    /// A date with its day and month on one line: a line never ends in "Dec" with "22" on the next.
+    private static func together(_ date: String) -> String {
+        guard let space = date.lastIndex(of: " ") else { return date }
+        return date.replacingCharacters(in: space...space, with: "\u{00A0}")
     }
 }

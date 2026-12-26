@@ -260,6 +260,9 @@ private enum TodayChecks {
               "the hour between the parts is time awake in the list of stages, as in the efficiency: \(minutes)")
         check(night.wakes.map(\.minutes) == [90] && minutes.reduce(0, +) == night.inBedMinutes,
               "and in the wake-ups, so the list adds up to the time in bed")
+        let report = DoctorReport.make(s, now: now, days: 14).stages
+        check(report?.awake == 22 && report?.light == 57 && report?.deep == 21 && report?.rem == 0,
+              "the doctor's report counts the same time awake: \(String(describing: report))")
     }
 
     // MARK: Readings
