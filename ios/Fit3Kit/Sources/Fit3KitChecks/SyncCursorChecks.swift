@@ -57,8 +57,8 @@ func runSyncCursorChecks() {
         let reopened = HealthStore(fileURL: url)
         check(reopened.lastSync == t3 && reopened.lastAsked == t2 && reopened.lastFullSync == t0, "all three are saved")
         let copy = HealthStore(fileURL: nil)
-        check(copy.restore(store.backupHealth(), now: t3) && copy.lastAsked == t2 && copy.lastFullSync == t0,
-              "a backup carries them, so a restored phone asks only for what came after it")
+        check(copy.restore(store.backupHealth(now: t3), now: t3) && copy.lastSync == t3 && copy.lastAsked == nil
+              && copy.lastFullSync == nil, "after a restore the next sync asks for everything, for the days since the backup")
         store.clear()
         check(store.lastAsked == nil && store.lastFullSync == nil, "deleting the data forgets them: the next sync asks for everything")
     }

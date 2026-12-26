@@ -505,7 +505,7 @@ do { // kept batches are read again once Tether can read them
     check(HealthStore(fileURL: dir.appendingPathComponent("health.json"), timeZone: india).latestSleep() != nil,
           "the night read from the copy was saved")
     check(store.rereadUnread(now: now) == 0 && store.unreadBatchCount == 1, "nothing new to read leaves the file alone")
-    for i in 0..<30 { store.addUnreadBatch([0x82, 3, 0xe0, UInt8(i), 1, 16, 7], type: 16, now: now) }
+    for i in 0..<30 { store.addUnreadBatch([0x82, 3, 0xe0, 1, 1, 16, UInt8(i)], type: 16, now: now) }
     check(store.unreadBatchCount == 20, "unread copies capped at the newest 20")
     let big = [UInt8](repeating: 7, count: 5 * 1024 * 1024)
     check(store.addUnreadBatch([0x82, 3, 0xe0, 0x0a, 0, 10] + big, type: 10, now: now) && store.unreadBatchCount == 1,
@@ -592,15 +592,22 @@ do {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let store = HealthStore(fileURL: dir.appendingPathComponent("health.json"))
-    check(store.addSleepDetail(payload, info: info, now: Date()), "sleep detail stored")
+    let now = Date(timeIntervalSince1970: TimeInterval(detailAt) / 1000 + 10 * 3600)
+    check(store.addSleepDetail(payload, info: info, now: now), "sleep detail stored")
     check(store.sleepDetail(detailUuid.hex) == payload, "sleep detail kept byte for byte")
-    for i in 0..<40 {
-        store.addSleepDetail([UInt8(i)], info: SleepDetailInfo(uuid: "n\(i)", sleepId: nil, at: Int64(i) * 1000, bytes: 1),
-                             now: Date())
+    // Four sleeps a day for the 32 days before, the newest first.
+    for i in 1...128 {
+        let at = detailAt - Int64(i) * 6 * 3_600_000
+        store.addSleepDetail([UInt8(i)], info: SleepDetailInfo(uuid: "n\(i)", sleepId: nil, at: at, bytes: 1), now: now)
     }
-    check(store.sleepDetailCount == 30 && store.sleepDetail(detailUuid.hex) != nil, "sleep detail capped at the newest 30 nights")
+    check(store.sleepDetailCount == 120 && store.sleepDetail(detailUuid.hex) == payload && store.sleepDetail("n119") != nil
+          && store.sleepDetail("n120") == nil, "sleep detail is kept for four sleeps a day over 30 days, the newest first")
+    let old = SleepDetailInfo(uuid: "old", sleepId: nil, at: detailAt - 32 * 86_400_000, bytes: 1)
+    let few = HealthStore(fileURL: nil)
+    check(few.addSleepDetail(payload, info: info, now: now) && few.addSleepDetail([1], info: old, now: now)
+          && few.sleepDetailCount == 1, "sleep detail older than the nights it belongs to isn't kept")
     let broken = HealthStore(fileURL: dir.appendingPathComponent("missing/health.json"))
-    check(!broken.addSleepDetail(payload, info: info, now: Date()), "a failed sleep detail save is reported")
+    check(!broken.addSleepDetail(payload, info: info, now: now), "a failed sleep detail save is reported")
 
     // Through the sync: confirmed after it was stored, and not confirmed when it couldn't be.
     let clock = FakeClock(Date(timeIntervalSince1970: 1_797_000_000))
@@ -707,6 +714,14 @@ runBackupChecks()
 runSyncCursorChecks()
 runGoalSyncChecks()
 runDoctorReportChecks()
+runCoreChecks()
+runChecksInsights()
+runChecksBackup()
+runChecksApple()
+runChecksBand()
+runChecksMedia()
+runChecksProtocol()
+runChecksToday()
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

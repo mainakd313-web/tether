@@ -21,7 +21,7 @@ public struct WeekReport: Equatable, Sendable {
         public let hasSteps: Bool
         /// Minutes asleep in the night that ended that day, naps apart.
         public let sleepMinutes: Int?
-        /// The day's lowest 10-minute average heart rate: close to the resting heart rate.
+        /// The resting heart rate of the night that ended that day.
         public let resting: Int?
         /// Today, which isn't over.
         public let isToday: Bool
@@ -170,8 +170,7 @@ extension WeekReport {
         let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
         let offset = (cal.component(.weekday, from: noon) - cal.firstWeekday + 7) % 7
         let start = cal.date(byAdding: .day, value: -offset - 7 * back, to: noon) ?? noon
-        var sleep: [String: Int] = [:]
-        for night in store.sleepNights() where night.minutes > 0 { sleep[night.day] = night.minutes }
+        let sleep = store.restDays().mapValues(\.minutes).filter { $0.value > 0 }
 
         func week(from first: Date) -> [Day] {
             (0..<7).map { i in
@@ -181,8 +180,7 @@ extension WeekReport {
                 let s = future ? HealthStore.DaySummary() : store.daySummary(key)
                 return Day(day: key, date: date, steps: s.steps, activeMinutes: s.activeMinutes, distance: s.distance,
                            hasSteps: s.hasData, sleepMinutes: future ? nil : sleep[key],
-                           resting: future ? nil : store.heartDay(key).resting, isToday: key == today,
-                           isFuture: future)
+                           resting: future ? nil : store.restingHeart(key), isToday: key == today, isFuture: future)
             }
         }
         let days = week(from: start)
@@ -239,7 +237,7 @@ extension WeekReport {
     /// up to the night before.
     static func sleepStreak(_ store: HealthStore, now: Date, goal: Int, sleep: [String: Int]) -> Streak? {
         guard goal > 0 else { return nil }
-        let keys = (0...Int(HealthStore.keepHistoryDays)).reversed().map { store.dayKey(daysBack: $0, from: now) }
+        let keys = (0..<Int(HealthStore.keepDays)).reversed().map { store.dayKey(daysBack: $0, from: now) }
         return streak(keys.map { (sleep[$0] ?? 0) >= goal }, skipToday: sleep[keys.last ?? ""] == nil)
     }
 

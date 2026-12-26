@@ -39,11 +39,11 @@ public enum SleepInsights {
             out.append("REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, close to the usual \(remUsual).")
         }
 
-        let inBed = max(night.inBedMinutes, 1)
-        if stages.awake * 100 >= inBed * 15 {
-            let longest = night.blocks.filter { $0.kind == HealthCodec.SleepStageKind.awake }.map(\.minutes).max() ?? 0
-            out.append("You lay awake or restless for \(minutes(stages.awake)), \(share(stages.awake, of: inBed))% of the night; "
-                       + "the longest stretch was \(minutes(longest)).")
+        let inBed = max(night.inBedMinutes, 1), awake = night.awakeMinutes ?? 0
+        if awake * 100 >= inBed * 15 {
+            let line = "You lay awake or restless for \(minutes(awake)), \(share(awake, of: inBed))% of the night"
+            let longest = night.wakes.map(\.minutes).max()
+            out.append(line + (longest.map { "; the longest stretch was \(minutes($0))." } ?? "."))
         }
 
         let earlier = nights.filter { $0.day < night.day && ($0.stages?.asleep ?? 0) > 0 }.suffix(7)
@@ -55,6 +55,17 @@ public enum SleepInsights {
                            + "average of \(minutes(average)) over the \(earlier.count) nights before.")
             }
         }
+        return out
+    }
+
+    /// Each part's share of all of them together, in whole percents that add up to 100: rounded down, and the points
+    /// left over go to the parts that lost the most. All 0 when there is nothing to share.
+    public static func percents(_ parts: [Int]) -> [Int] {
+        let parts = parts.map { max(0, $0) }, whole = parts.reduce(0, +)
+        guard whole > 0 else { return parts.map { _ in 0 } }
+        var out = parts.map { $0 * 100 / whole }
+        let byLoss = parts.indices.sorted { (parts[$0] * 100 % whole, $1) > (parts[$1] * 100 % whole, $0) }
+        for index in byLoss.prefix(100 - out.reduce(0, +)) { out[index] += 1 }
         return out
     }
 

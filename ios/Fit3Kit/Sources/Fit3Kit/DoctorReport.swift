@@ -61,7 +61,8 @@ public struct DoctorReport: Equatable, Sendable {
     public let firstDate: Date
     public let lastDate: Date
 
-    /// The lowest 10-minute average of each day with heart rate, oldest first.
+    /// The resting heart rate of each night, the lowest 10-minute average while asleep, by the day it ended on,
+    /// oldest first.
     public let resting: [DayValue]
     public let restingAverage: Int?
     public let restingLowest: Int?
@@ -79,7 +80,7 @@ public struct DoctorReport: Equatable, Sendable {
     public let bedtime: Int?
     public let wake: Int?
     public let stages: Stages?
-    /// Sleeps apart from the main one of their day.
+    /// Sleeps apart from the nights.
     public let naps: Int
 
     public let spo2: [Point]
@@ -117,7 +118,7 @@ extension DoctorReport {
     /// The report on the `days` days up to and including today: 14 or 28, at most 30.
     public static func make(_ store: HealthStore, now: Date, days: Int) -> DoctorReport {
         let days = min(max(days, 1), Int(HealthStore.keepHistoryDays))
-        let cal = store.makeCalendar()
+        let clock = store.localTime
         let today = store.dayKey(now)
         let keys = (0..<days).reversed().map { store.dayKey(daysBack: $0, from: now) }
         let firstDay = keys.first ?? today
@@ -136,7 +137,8 @@ extension DoctorReport {
         }
         let restingValues = resting.map(\.value)
 
-        let nights = store.sleepNights().filter { $0.day >= firstDay && $0.day <= today && $0.minutes > 0 }
+        let sleeps = store.sleepNights().filter { $0.day >= firstDay && $0.day <= today && $0.minutes > 0 }
+        let nights = sleeps.filter(\.isNight)
         var stages: Stages?
         let staged = nights.compactMap { night in night.stages.map { (minutes: $0, estimated: night.estimated) } }
             .filter { $0.minutes.asleep + $0.minutes.awake > 0 }
@@ -178,9 +180,9 @@ extension DoctorReport {
             sleep: nights.map { DayValue(day: $0.day, date: noon($0.day), value: $0.minutes) },
             sleepAverage: WeekReport.average(nights.map(\.minutes)),
             shortNights: nights.filter { $0.minutes < shortNight }.count,
-            bedtime: median(nights.map { SleepHabits.clockOffset($0.start, day: $0.day, cal) }),
-            wake: median(nights.map { SleepHabits.clockOffset($0.end, day: $0.day, cal) }),
-            stages: stages, naps: nights.reduce(0) { $0 + $1.naps.count },
+            bedtime: median(nights.map { SleepHabits.clockOffset($0.start, day: $0.day, clock) }),
+            wake: median(nights.map { SleepHabits.clockOffset($0.end, day: $0.day, clock) }),
+            stages: stages, naps: sleeps.reduce(0) { $0 + $1.naps.count + ($1.isNight ? 0 : 1) },
             spo2: spo2, spo2Average: WeekReport.average(spo2.map(\.value)), spo2Lowest: spo2.map(\.value).min(),
             spo2Under95: spo2.filter { $0.value < 95 }.count, spo2Under90: spo2.filter { $0.value < 90 }.count,
             stress: stress, stressAverage: WeekReport.average(stress.map(\.value)),

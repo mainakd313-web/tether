@@ -76,7 +76,8 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Backups are one JSON file a day ("Tether backup YYYY-MM-DD.json") in a folder the person picks, the newest
   7 kept; no other file in the folder is touched. Restoring checks the whole file first (size, kind,
   version, how many entries, and every time, day, number and text) and makes the picture again from its
-  pixels. With daily backups on, what was on the iPhone is saved first as "… before restoring".
+  pixels. With daily backups on, what was on the iPhone is saved first as "… before restoring". Restoring adds to
+  what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
 - Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
   for small controls.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
@@ -162,7 +163,20 @@ Say what a reading means, plainly, without diagnosing:
 - Stress, on the band's 0 to 100 scale: 0 to 33 "Low", 34 to 66 "Medium", 67 to 100 "High".
 - Sleep: total time asleep, time in each stage, how many times awake, and efficiency (time asleep over
   time in bed). Stages Tether worked out itself (the band sends none) always say "Estimated by Tether";
-  the band's own sleep time is never changed by them.
+  the band's own sleep time is never changed by them. Times awake and efficiency show only for a night where
+  something tells the time awake: its stages, or a gap between its parts.
+- A sleep belongs to the day it ended on. The day's night is its longest sleep that counts as one: 4 hours or
+  more; or 30 minutes or more between midnight and 6:00; or 2 hours or more begun before 9:00. Any other sleep is
+  a nap, and a day with only naps has no night. Parts up to 90 minutes apart are one sleep, up to 3 hours apart
+  when the gap begins between midnight and 5:00.
+- Resting heart rate is the lowest 10-minute average of the night that ended that day, so staying up late or
+  leaving the band off never raises it. A day without a night has none. Only on the days before the first night
+  Tether has (the band hands over its heart rates from before it was connected, but not the nights) is it the
+  lowest between 1:00 and 6:00.
+- Past times stay on the clock they were lived by: after a flight a night still says the bedtime the iPhone
+  showed then.
+- Tether keeps the details for 30 days, and each day's steps and each night's length, score and resting heart
+  rate for 400 days. Delete health data lasts: what the band recorded before it stays out of later syncs.
 - Say who wrote a line. The Health tab and the sleep notes are written by Tether's rules from the band's
   numbers, on the iPhone, and say so; nothing claims an AI wrote it until one does.
 - "Your normal" (on screen, "Your usual") is the middle of the last 4 weeks and the range 8 in 10 days fell
@@ -189,7 +203,7 @@ Say what a reading means, plainly, without diagnosing:
   an hour "Fairly steady", else "Irregular". Sleep owed is the goal less the sleep of each night recorded
   in the last 7 days. A short night is an hour or more under the goal; the days after them are compared
   with the days after the others only with 3 of each in the last 30 days.
-- The profile stays on the iPhone and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
+- The profile stays on the iPhone, except in the backups the person turns on, and says so. A chosen picture is checked, shrunk and saved as a new JPEG,
   so nothing from the original file comes along but its pixels.
 - Each detail screen ends with: "Tether isn't a medical device. Readings come from your band and can be
   off."

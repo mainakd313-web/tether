@@ -253,7 +253,11 @@ private enum WorkoutCheckSuite {
         newer.id = "newer"
         newer.start = millis(later) - 3_600_000
         newer.end = newer.start + 600_000
-        check(ordered.addWorkouts([newer], now: later) == 1 && ordered.workouts.map(\.id) == ["newer"],
+        var before = newer
+        before.id = "before"
+        before.start -= 2 * day
+        before.end -= 2 * day
+        check(ordered.addWorkouts([before, newer], now: later) == 2 && ordered.workouts.map(\.id) == ["newer", "before"],
               "workouts over 400 days old are dropped")
 
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tether-workouts-\(UUID().uuidString)")

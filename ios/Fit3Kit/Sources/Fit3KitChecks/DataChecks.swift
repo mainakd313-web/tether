@@ -49,6 +49,12 @@ private enum DataCheckSuite {
                 calories: Double(steps) * 0.25, duration: 60_000)
     }
 
+    /// A minute of steps every day from `start` to `end`, as from a band still worn: how long things are kept counts
+    /// back from the newest records.
+    static func wear(_ store: HealthStore, from start: Int64, to end: Int64) {
+        store.addStepBins(stride(from: start, through: end, by: Int(day)).map { bin($0, 1) }, now: date(end))
+    }
+
     static func tempDir() -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("tether-data-\(UUID().uuidString)", isDirectory: true)
@@ -220,7 +226,7 @@ private enum DataCheckSuite {
         replays.addStepBins(month, now: date(now))
         let days = (1...28).map { replays.dayKey(daysBack: $0, from: date(now)) }
         check(days.allSatisfy { replays.daySummary($0).steps == 100 }, "four weeks of minutes stored, 100 steps a day")
-        for later in 1...3 { replays.addStepBins(month, now: date(now + Int64(later) * day)) }
+        for later in Int64(1)...3 { replays.addStepBins(month + [bin(now + later * day, 1)], now: date(now + later * day)) }
         check(days.allSatisfy { replays.daySummary($0).steps == 100 },
               "three more four-week replays on the next days add nothing to any day")
         let oldest = days[27]
@@ -238,7 +244,8 @@ private enum DataCheckSuite {
         let junk = [bin(now + 6 * minute, 10), bin(now - minute, 1_001), bin(now - minute, -1), bin(ms("1999-12-31T12:00:00Z"), 10)]
         check(edge.addStepBins(junk, now: date(now)) == 0 && !edge.daySummary("2026-12-13").hasData,
               "minutes from the future, impossible counts and times before 2000 are skipped")
-        edge.addStepBins([], now: date(now + day))
+        edge.addStepBins([bin(now - hour, 1)], now: date(now))
+        edge.addStepBins([bin(now + day - minute, 1)], now: date(now + day))
         check(edge.hourlySteps("2026-11-13") == nil && edge.daySummary("2026-11-13").steps == 50,
               "the 30th day folds once it leaves the window")
         edge.addStepBins([bin(kept, 50)], now: date(now + day))
@@ -365,11 +372,12 @@ private enum DataCheckSuite {
               "markSynced saves at once")
         store.addSleepDetail([1, 2, 3], info: SleepDetailInfo(uuid: "n1", sleepId: nil, at: now, bytes: 3), now: date(now))
         check(exists(detail) && store.sleepDetailCount == 1, "a night's sleep detail goes in its own file")
-        store.clear()
-        check(!exists(url) && !exists(detail), "clear deletes both files")
+        check(store.clear(now: date(now)) && !exists(detail), "clear deletes the sleep detail")
         check(store.daySummaries().isEmpty && store.lastSync == nil && store.stress == nil && store.sleepDetailCount == 0,
               "and all the data")
-        check(store.save() && !exists(url), "a cleared store has nothing to save")
+        check(HealthStore(fileURL: url, timeZone: india).backupHealth(now: Date()).isEmpty, "and what's left of the file has no data in it")
+        remove(url)
+        check(store.save() && !exists(url), "a cleared store has nothing more to save")
     }
 
     // MARK: Loading
@@ -420,7 +428,7 @@ private enum DataCheckSuite {
         let stamp = aside.first.flatMap { Int($0.dropFirst("health.json.bad-".count)) }
         check(!damaged.loadFailed && damaged.daySummaries().isEmpty && damaged.lastError != nil,
               "a corrupt file starts an empty store and says why")
-        check(aside.count == 1 && !exists(damagedURL), "the corrupt file is moved aside (\(names(damagedDir)))")
+        check(aside.count == 1 && (try? Data(contentsOf: damagedURL)) != garbage, "the corrupt file is moved aside (\(names(damagedDir)))")
         check(stamp.map { $0 >= before && $0 <= after } == true, "as health.json.bad-<unix time>")
         check(aside.first.flatMap { try? Data(contentsOf: damagedDir.appendingPathComponent($0)) } == garbage,
               "with its bytes untouched")
@@ -435,7 +443,7 @@ private enum DataCheckSuite {
             let oddURL = oddDir.appendingPathComponent("health.json")
             try? Data(text.utf8).write(to: oddURL)
             let odd = HealthStore(fileURL: oddURL, timeZone: utc)
-            check(!odd.loadFailed && odd.daySummaries().isEmpty && !exists(oddURL) &&
+            check(!odd.loadFailed && odd.daySummaries().isEmpty && (try? Data(contentsOf: oddURL)) != Data(text.utf8) &&
                   names(oddDir).contains { $0.hasPrefix("health.json.bad-") }, "\(label) is kept aside and the store starts empty")
             remove(oddDir)
         }
@@ -663,7 +671,11 @@ private enum DataCheckSuite {
         check(store.heartRate?.value == 88 && store.heartRate?.at == eleven + 30 * minute, "but it is the latest heart rate")
         let summary = store.heartDay("2026-12-13")
         check(summary.buckets.count == 3 && summary.lowest == 55 && summary.highest == 90, "the day's lowest and highest")
-        check(summary.resting == 58 && summary.average == 69, "the day's resting and average")
+        check(summary.resting == nil && summary.average == 69, "the day's average; no resting heart rate without a night")
+        store.addVitals([VitalRecord(type: 16, start: nine - 4 * hour, end: half + 10 * minute, value: nil, uuid: "late")], now: date(now))
+        check(store.heartDay("2026-12-13").resting == 58, "the resting heart rate is the lowest 10-minute average of the night")
+        store.addVitals([VitalRecord(type: 16, start: nine - 4 * hour, end: half, value: nil, uuid: "late")], now: date(now))
+        check(store.heartDay("2026-12-13").resting == 70, "and leaves out what came after it")
         let before = store.changes
         store.addVitals([hourly, plain], now: date(now))
         check(store.changes == before, "replayed heart-rate records change nothing")
@@ -672,7 +684,7 @@ private enum DataCheckSuite {
                          VitalRecord(type: 10, start: now - 10 * minute, end: now - 5 * minute, value: 251)], now: date(now))
         check(store.heartRates(from: old - hour, to: old + hour).isEmpty && store.heartRates(from: now - hour, to: now).isEmpty &&
               store.heartRate?.value == 88, "a 40-day-old record fills no bucket, and an impossible value is ignored")
-        store.addVitals([], now: date(now + 31 * day))
+        wear(store, from: now + day, to: now + 32 * day)
         check(store.heartDay("2026-12-13").buckets.isEmpty && store.heartRate?.value == 88,
               "buckets are kept 30 days; the latest reading stays")
 
@@ -707,7 +719,7 @@ private enum DataCheckSuite {
         let before = store.changes
         store.addVitals([stress(day, 30, min: 10, max: 101), stress(10 * day, 50)], now: date(now))
         check(store.changes == before, "replayed stress readings change nothing")
-        store.addVitals([], now: date(now + 25 * day))
+        wear(store, from: now + day, to: now + 25 * day)
         check(store.stressReadings(now: date(now + 25 * day), days: 365).map(\.value) == [50, 30],
               "a reading leaves the log once it is 120 days old")
 
@@ -812,7 +824,7 @@ private enum DataCheckSuite {
         ], now: date(now))
         let night = store.sleepNight("2026-12-13")
         check(night.map { $0.minutes == 480 && $0.start == ist("2026-12-12 23:00") && $0.end == ist("2026-12-13 07:00") } == true &&
-              night?.score == 84, "the day's night is its longest sleep, and its times and score are the night's")
+              night?.score == 84 && night?.isNight == true, "the day's night, with its own times and score")
         check(night.map { $0.naps.count == 1 && $0.naps[0].start == ist("2026-12-13 13:00") && $0.naps[0].end == ist("2026-12-13 14:30") &&
                           $0.naps[0].minutes == 90 && $0.napMinutes == 90 && $0.totalMinutes == 570 } == true,
               "an afternoon nap shows with the night it follows, and the day's total counts both")
@@ -831,8 +843,8 @@ private enum DataCheckSuite {
         // band sends later. The night shows in the morning; the evening sleep joins that day once it ends.
         let owner = HealthStore(fileURL: nil, timeZone: india)
         owner.addVitals([episode("o-night", "2026-12-12 23:20", "2026-12-13 06:35")], now: date(ist("2026-12-13 07:00")))
-        let morning = owner.latestSleep()
-        check(morning.map { $0.day == "2026-12-13" && $0.minutes == 435 && $0.naps.isEmpty } == true,
+        let ended = owner.latestSleep()
+        check(ended.map { $0.day == "2026-12-13" && $0.minutes == 435 && $0.naps.isEmpty } == true,
               "the night shows the morning it ends: 7 h 15 min")
         owner.addVitals([episode("o-evening", "2026-12-13 16:40", "2026-12-13 18:10")], now: date(ist("2026-12-13 18:30")))
         let evening = owner.latestSleep()
@@ -844,12 +856,18 @@ private enum DataCheckSuite {
         parts.addVitals([episode("p1", "2026-12-08 23:00", "2026-12-09 02:00"),
                          episode("p2", "2026-12-09 03:15", "2026-12-09 07:00"),
                          episode("q1", "2026-12-09 23:00", "2026-12-10 02:00"),
-                         episode("q2", "2026-12-10 03:45", "2026-12-10 07:00")], now: date(now))
+                         episode("q2", "2026-12-10 03:45", "2026-12-10 07:00"),
+                         episode("r1", "2026-12-10 23:00", "2026-12-11 06:30"),
+                         episode("r2", "2026-12-11 08:15", "2026-12-11 09:00")], now: date(now))
         let joined = parts.sleepNight("2026-12-09"), split = parts.sleepNight("2026-12-10")
+        let morning = parts.sleepNight("2026-12-11")
         check(joined.map { $0.minutes == 405 && $0.start == ist("2026-12-08 23:00") && $0.awakenings == 1 && $0.naps.isEmpty } == true,
               "waking for 75 minutes in the night keeps one night, with one wake-up")
-        check(split.map { $0.minutes == 195 && $0.start == ist("2026-12-10 03:45") && $0.napMinutes == 180 } == true,
-              "waking for 105 minutes makes two sleeps: the longer one is the night (got \(split?.minutes ?? -1) min)")
+        check(split.map { $0.minutes == 375 && $0.start == ist("2026-12-09 23:00") && $0.wakes.map(\.minutes) == [105]
+                          && $0.awakeMinutes == 105 && $0.naps.isEmpty } == true,
+              "lying awake for 105 minutes in the small hours doesn't end the night (got \(split?.minutes ?? -1) min)")
+        check(morning.map { $0.minutes == 450 && $0.awakenings == 0 && $0.napMinutes == 45 } == true,
+              "being up for 105 minutes in the morning does: what comes after is a nap (got \(morning?.minutes ?? -1) min)")
 
         // The band may send a sleep again with new times (the same uuid): the newest version counts.
         let moved = HealthStore(fileURL: nil, timeZone: india)
@@ -867,8 +885,9 @@ private enum DataCheckSuite {
         kept.addVitals([episode("old", "2026-11-12 23:00", "2026-11-13 06:00"),
                         episode("kept", "2026-11-14 23:00", "2026-11-15 06:00")], now: date(now))
         check(kept.sleepNights().map(\.day) == ["2026-11-15"], "a night that ended over 30 days ago isn't stored")
-        kept.addVitals([], now: date(now + 2 * day))
-        check(kept.sleepNights().isEmpty, "a kept night leaves once it ended 30 days ago")
+        wear(kept, from: now + day, to: now + 3 * day)
+        check(kept.sleepNights().isEmpty && kept.restDays()["2026-11-15"]?.minutes == 420,
+              "a kept night leaves once it ended 30 days ago, and its length stays")
 
         // A night with a wake-up before midnight: both parts belong to the night that ends the next morning.
         store.addVitals([
@@ -946,8 +965,8 @@ private enum DataCheckSuite {
         check(plain.map { $0.stages == nil && $0.minutes == 450 && $0.efficiency == 94 && $0.awakenings == 1 } == true,
               "a night in two parts without stages: the gap is one wake-up and isn't sleep")
         let single = store.sleepNight("2026-11-18")
-        check(single.map { $0.awakenings == 0 && $0.efficiency == 100 && $0.minutes == 420 } == true,
-              "a night without stages counts all of it as sleep")
+        check(single.map { $0.awakenings == 0 && $0.minutes == 420 && $0.awakeMinutes == nil && $0.efficiency == nil } == true,
+              "a night without stages counts all of it as sleep, and says nothing about the time awake")
     }
 
     // MARK: Hourly steps and floors
@@ -999,7 +1018,7 @@ private enum DataCheckSuite {
         let point = floors.recentDays(now: date(now), count: 1).first
         check(point.map { $0.floors == 5 && $0.steps == 100 && $0.distance == 75 && $0.day == "2026-12-13" } == true,
               "a day's point carries steps, distance and floors")
-        floors.addStepBins([], now: date(now + 31 * day))
+        wear(floors, from: now + day, to: now + 31 * day)
         let folded = floors.daySummary("2026-12-13")
         check(folded.floors == 5 && folded.steps == 100 && floors.hourlySteps("2026-12-13") == nil, "floors fold with their day's steps")
         floors.addFloors([FloorRecord(at: eight, floors: 3)], now: date(now + 31 * day))
@@ -1044,8 +1063,11 @@ private enum DataCheckSuite {
         check(moving.daySummary("2026-12-12").steps == 25 && moving.hourlySteps("2026-12-12")?[20] == 25,
               "in UTC the minute is on the 12th at 20:00")
         moving.timeZone = india
-        check(moving.daySummary("2026-12-13").steps == 25 && !moving.daySummary("2026-12-12").hasData &&
-              moving.hourlySteps("2026-12-13")?[1] == 25, "a new time zone moves it to the 13th at 01:00 at once")
+        check(moving.daySummary("2026-12-12").steps == 25 && !moving.daySummary("2026-12-13").hasData &&
+              moving.hourlySteps("2026-12-12")?[20] == 25, "it stays there when the iPhone comes to another time zone")
+        moving.addStepBins([bin(ist("2026-12-13 14:05"), 40)], now: date(ist("2026-12-13 15:00")))
+        check(moving.hourlySteps("2026-12-13")?[14] == 40 && moving.daySummary("2026-12-12").steps == 25,
+              "steps from then on count by the new clock")
         check(HealthStore(fileURL: nil, timeZone: nil).dayKey(date(evening)) == HealthStore(fileURL: nil, timeZone: .current).dayKey(date(evening)),
               "no time zone means the phone's own")
 
@@ -1091,7 +1113,7 @@ private enum DataCheckSuite {
             SleepStageRecord(sleepId: "rt", start: ist("2026-12-13 03:00"), end: ist("2026-12-13 06:00"), kind: HealthCodec.SleepStageKind.deep),
         ], now: date(now))
         a.markSynced(date(now))
-        a.addStepBins([], now: date(now + 2 * day))  // 2026-11-14 leaves the window and folds
+        wear(a, from: now + day, to: now + 2 * day)  // 2026-11-14 leaves the window and folds
         check(a.hourlySteps("2026-11-14") == nil && a.daySummary("2026-11-14").steps == 300, "a folded day is part of the data")
         check(a.save() && fileVersion(url) == 2, "everything saves, as version 2")
         let b = HealthStore(fileURL: url, timeZone: india)

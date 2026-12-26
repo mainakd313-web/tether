@@ -16,7 +16,6 @@ struct BandView: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var updates = UpdateCheck.shared
     @Namespace private var namespace
-    @State private var showVersion = false
 
     var body: some View {
         NavigationStack {
@@ -62,10 +61,6 @@ struct BandView: View {
                 BandRouteScreen(route: route, namespace: namespace)
                     .zoomDestination(route, in: namespace)
             }
-            // On the stack, not the row: a row of a lazy stack can be let go while its pop-up is open.
-            .sheet(isPresented: $showVersion) {
-                VersionSheet()
-            }
             .task {
                 await permissions.refresh()
             }
@@ -102,7 +97,7 @@ struct BandView: View {
     /// Opens the Version pop-up: this build, a newer one when GitHub has it, and the button that installs it.
     private var versionButton: some View {
         Button {
-            showVersion = true
+            UpdateInstaller.shared.showVersion = true
         } label: {
             BandRowLabel(title: "Version",
                          systemName: updates.available == nil ? "info.circle" : "arrow.down.circle.fill",
