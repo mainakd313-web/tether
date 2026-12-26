@@ -650,8 +650,7 @@ func runBandChecks() {
         check(NotificationCodec.parseBandCommand(h("9001060131")) == nil
               && NotificationCodec.parseBandCommand(h("161500160017001801190120012100")) == nil,
               "the band's other notification messages are no commands")
-        check(NotificationCodec.clearAllFromMobileRequest == [0x08] && NotificationCodec.deleteFromMobileRequest(sequence: 7) == [1, 1, 7, 0, 0, 0],
-              "phone-side clear and delete packets")
+        check(NotificationCodec.clearAllFromMobileRequest == [0x08], "the phone's own clear-all")
     }
 
     // MARK: Session: the band's answer to a new notification

@@ -26,7 +26,6 @@ final class TiltSource: ObservableObject {
     private var users = 0
     private var resting: Double?
     private var smoothed = 0.0
-    private var observers: [NSObjectProtocol] = []
     /// Tether is in front, as iOS last announced it. The app's own state can't be asked instead: when iOS announces
     /// that Tether is about to leave the front, it still reads active.
     private var front: Bool
@@ -44,9 +43,9 @@ final class TiltSource: ObservableObject {
         let center = NotificationCenter.default
         for notice in notices {
             let isFront = notice.front
-            observers.append(center.addObserver(forName: notice.name, object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: notice.name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.heard(front: isFront) }
-            })
+            }
         }
     }
 

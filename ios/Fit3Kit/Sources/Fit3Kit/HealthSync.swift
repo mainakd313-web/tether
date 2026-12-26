@@ -1,8 +1,8 @@
 // Tether for iPhone. The health part of a band session: answers the band's capability questions,
 // asks for data once per sync, stores every batch before acknowledging it, and reports progress and how
-// each sync ended. A port of the health flow in Tether's js/band.js, which synced a month of backlog
-// from a real Galaxy Fit3 (270 chunks of steps, 142 of heart rate). Timers go through `schedule`, so
-// the checks can run the whole exchange on a fake clock.
+// each sync ended. A port of the health flow in js/band.js of Tether's former web app (in the git
+// history), which synced a month of backlog from a real Galaxy Fit3 (270 chunks of steps, 142 of heart
+// rate). Timers go through `schedule`, so the checks can run the whole exchange on a fake clock.
 import Foundation
 
 public final class HealthSync {

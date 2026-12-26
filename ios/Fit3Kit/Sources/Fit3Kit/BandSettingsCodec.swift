@@ -239,18 +239,6 @@ public enum BandSettingsCodec {
         return out.isEmpty ? nil : out
     }
 
-    /// Reply to sleepModeRequest (`4B 16 <0/1>`): whether sleep mode is on.
-    public static func parseSleepMode(_ message: [UInt8]) -> Bool? {
-        guard SAMessage.parseHeader(message)?.id == Message.sleepModeNow else { return nil }
-        return parseChangeReply(message)?[Param.sleepModeOn].map { $0 != 0 }
-    }
-
-    /// Reply to theatreModeRequest (`4D 1B <0/1>`): whether theatre mode is on.
-    public static func parseTheatreMode(_ message: [UInt8]) -> Bool? {
-        guard SAMessage.parseHeader(message)?.id == Message.theatreModeNow else { return nil }
-        return parseChangeReply(message)?[Param.theatreModeOn].map { $0 != 0 }
-    }
-
     private static func display(_ param: Int, _ on: Bool) -> [UInt8] {
         SAParams.fixedRequest(UInt8(Message.display), SAParams.boolParam(UInt8(param), on))
     }

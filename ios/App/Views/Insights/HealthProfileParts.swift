@@ -41,35 +41,6 @@ extension HealthStatus.Part {
     }
 }
 
-extension HealthNormal.Metric {
-    /// A name short enough for a half-width tile.
-    var shortName: String {
-        switch self {
-        case .sleep: return "Sleep"
-        case .deepSleep: return "Deep sleep"
-        case .steps: return "Steps"
-        case .restingHeart: return "Resting heart"
-        }
-    }
-
-    var systemName: String {
-        switch self {
-        case .sleep: return "bed.double.fill"
-        case .deepSleep: return "moon.zzz.fill"
-        case .steps: return "figure.walk"
-        case .restingHeart: return "heart.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .sleep, .deepSleep: return Palette.sleep
-        case .steps: return Palette.steps
-        case .restingHeart: return Palette.heart
-        }
-    }
-}
-
 extension HeartZone {
     /// The zone's colour: the heart colour, deeper with each zone.
     var tint: Color { Palette.heart.opacity(0.25 + 0.15 * Double(number)) }

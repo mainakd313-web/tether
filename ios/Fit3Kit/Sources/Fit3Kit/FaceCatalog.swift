@@ -5,7 +5,6 @@
 import Foundation
 
 public enum FaceCatalog {
-    public static let previewHost = "img.samsungapps.com"
     static let previewPrefix = "https://img.samsungapps.com/productNew/"
 
     /// The face's name in the store, or nil for a face the catalogue doesn't list.

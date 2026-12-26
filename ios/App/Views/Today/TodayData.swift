@@ -89,7 +89,6 @@ struct HeartPoint: Identifiable, Equatable {
 
 /// One day on the Heart rate screen.
 struct HeartDayDetail: Equatable {
-    let day: String
     /// The day's first and last moment, for the chart.
     let start: Date
     let end: Date
@@ -225,10 +224,8 @@ enum StressLevel: Equatable {
 // MARK: - Sleep
 
 /// Sleep stages in the order sleep charts list them, top to bottom.
-enum SleepStage: Int, CaseIterable, Identifiable {
+enum SleepStage: Int, CaseIterable {
     case awake, rem, light, deep
-
-    var id: Int { rawValue }
 
     var name: String {
         switch self {
@@ -257,7 +254,6 @@ struct SleepSegment: Identifiable, Equatable {
     let stage: SleepStage
     let start: Date
     let end: Date
-    let minutes: Int
 }
 
 /// A time the band saw you wake up in the night.
@@ -289,7 +285,7 @@ struct SleepNap: Identifiable, Equatable {
 }
 
 /// One day's sleep, ready to show: its night, or its longest nap on a day without one, and its other sleeps.
-struct SleepNightDetail: Identifiable, Equatable {
+struct SleepNightDetail: Equatable {
     /// The local day the sleep ended on, "YYYY-MM-DD".
     let day: String
     /// False on a day without a night: this is a nap then.
@@ -319,7 +315,6 @@ struct SleepNightDetail: Identifiable, Equatable {
     let notes: [String]
     /// The day's other sleeps, oldest first.
     let naps: [SleepNap]
-    var id: String { day }
 
     var napMinutes: Int { naps.reduce(0) { $0 + $1.minutes } }
     /// Asleep that day, the night and the naps together.
@@ -479,7 +474,7 @@ enum HealthReader {
                        low: Swift.min(reading.min ?? reading.value, reading.value),
                        high: Swift.max(reading.max ?? reading.value, reading.value))
         }.sorted { $0.at < $1.at }
-        return HeartDayDetail(day: day, start: span?.start ?? noon, end: span?.end ?? noon, points: points,
+        return HeartDayDetail(start: span?.start ?? noon, end: span?.end ?? noon, points: points,
                               lowest: heart.lowest, highest: heart.highest, average: heart.average,
                               resting: heart.resting, restingNote: HealthRules.restingNote(heart))
     }
@@ -493,8 +488,7 @@ enum HealthReader {
         var segments: [SleepSegment] = []
         for (index, block) in night.blocks.enumerated() {
             guard block.end > block.start, let stage = SleepStage(kind: block.kind) else { continue }
-            segments.append(SleepSegment(id: index, stage: stage, start: since(block.start), end: since(block.end),
-                                         minutes: block.minutes))
+            segments.append(SleepSegment(id: index, stage: stage, start: since(block.start), end: since(block.end)))
         }
         var shares: [SleepStageShare] = []
         for share in HealthRules.stageShares(night) {

@@ -77,16 +77,6 @@ public enum BatteryCodec {
     }
 }
 
-public enum SettingsCodec {
-    public static let msgLanguage = 1
-    public static let msgFullSettings = 32
-    public static let fullSettingsRequest = SAMessage.fixedRequest(msgFullSettings)
-
-    public static func languagePacket(localeId: Int) -> [UInt8] {
-        SAMessage.fixedRequest(msgLanguage, SAMessage.shortParam(4, localeId))
-    }
-}
-
 /// Language IDs the R390 firmware understands (Samsung LocaleUtils IDs).
 public enum BandLanguages {
     public static let ids: [String: Int] = [

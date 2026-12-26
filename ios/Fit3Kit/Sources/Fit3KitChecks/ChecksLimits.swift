@@ -129,18 +129,24 @@ private enum LimitChecks {
     }
 
     static func workoutSamples() {
-        func workout(_ n: Int, _ samples: Int) -> Workout {
-            let start = now - Int64(n + 1) * 50 * hour
+        func workout(_ id: String, _ start: Int64, hours: Int64, _ samples: Int) -> Workout {
             let count = Array(1...samples)
-            return Workout(id: "w\(n)", kind: 1001, start: start, end: start + 47 * hour, steps: 5_000, at: count.map { $0 * 8 },
+            return Workout(id: id, kind: 1001, start: start, end: start + hours * hour, steps: 5_000, at: count.map { $0 * 8 },
                            heart: Array(repeating: 100, count: samples), metres: count)
         }
+        func curves(_ s: HealthStore) -> [String] { s.workouts.filter { !$0.at.isEmpty }.map(\.id) }
         let s = store()
-        s.addWorkouts((0..<25).map { workout($0, 20_000) }, now: date(now))
+        s.addWorkouts((0..<25).map { workout("w\($0)", now - Int64($0 + 1) * 50 * hour, hours: 47, 20_000) }, now: date(now))
         check(s.workouts.count == 25 && s.workouts.allSatisfy { $0.steps == 5_000 }, "25 very long workouts are all kept")
-        check(s.workouts.filter { !$0.at.isEmpty }.map(\.id) == (0..<20).map { "w\($0)" },
-              "the newest of them with their curves, up to 400,000 samples in all")
+        check(curves(s) == (0..<20).map { "w\($0)" }, "the newest of them with their curves, up to 400,000 samples in all")
         check(restores(s), "a backup of them can be restored")
+
+        let busy = store()
+        busy.addWorkouts((0..<4).map { workout("today \($0)", now - Int64($0 + 1) * 2 * hour, hours: 1, 15_000) }
+                         + [workout("yesterday", now - day, hours: 1, 15_000)], now: date(now))
+        check(curves(busy) == ["today 0", "today 1", "yesterday"], "a day has room for 40,000 samples: \(curves(busy))")
+        check(busy.workouts.count == 5 && busy.workouts.allSatisfy { $0.steps == 5_000 },
+              "its older workouts keep their numbers")
     }
 
     /// Everything the band can send, far too often, all of it from today: the real days before stay as they were.

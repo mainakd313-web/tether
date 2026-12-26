@@ -78,7 +78,7 @@ final class TodayModel: ObservableObject {
         }
         guard let store else {
             let now = Date()
-            return HeartDayDetail(day: day, start: now, end: now, points: [], lowest: nil, highest: nil,
+            return HeartDayDetail(start: now, end: now, points: [], lowest: nil, highest: nil,
                                   average: nil, resting: nil, restingNote: "")
         }
         let value = HealthReader.heartDay(store, day: day)

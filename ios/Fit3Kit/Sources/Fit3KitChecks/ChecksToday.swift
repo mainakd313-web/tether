@@ -69,7 +69,7 @@ private enum TodayChecks {
         s.addVitals([sleep(start, start + 300 * minute, id.hex)], now: now)
         let message = sleepRecordMessage(minutes: madeUpNight(), uuid: [UInt8](repeating: 0x77, count: 16), night: id,
                                          at: start)
-        s.addSleepDetail(message, info: HealthCodec.parseSleepDetail(message)?.first, now: now)
+        s.addSleepDetail(message, info: HealthCodec.parseSyncData(message).sleepDetails.first, now: now)
         return s
     }
 

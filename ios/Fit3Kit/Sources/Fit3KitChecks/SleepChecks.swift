@@ -4,6 +4,13 @@
 import Foundation
 import Fit3Kit
 
+extension HealthStore {
+    /// The sleep that ended on a local day.
+    func sleepNight(_ day: String) -> SleepNight? { sleepNights().first { $0.day == day } }
+    /// The most recent day with sleep data.
+    func latestSleep() -> SleepNight? { sleepNights().last }
+}
+
 /// A made-up type 139 message: one record whose field 173 holds `minutes`, each with six empty slots.
 func sleepRecordMessage(minutes: [[Int]], uuid: [UInt8], night: [UInt8], at: Int64) -> [UInt8] {
     var blob: [UInt8] = []
@@ -79,7 +86,7 @@ func runSleepEstimateChecks() {
     store.addVitals([VitalRecord(type: 16, start: start, end: end, value: nil, uuid: nightId.hex)], now: now)
     check(store.latestSleep()?.stages == nil && store.latestSleep()?.estimated == false,
           "without its minute record a night has no stages")
-    store.addSleepDetail(message, info: HealthCodec.parseSleepDetail(message)?.first, now: now)
+    store.addSleepDetail(message, info: HealthCodec.parseSyncData(message).sleepDetails.first, now: now)
     let night = store.latestSleep()
     check(night?.estimated == true && night?.stages != nil, "a night with its minute record gets estimated stages")
     check(night?.minutes == 295, "estimated stages leave the band's sleep time as it was")
@@ -90,7 +97,7 @@ func runSleepEstimateChecks() {
 
     let other = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
     other.addVitals([VitalRecord(type: 16, start: start, end: end, value: nil, uuid: recordId.hex)], now: now)
-    other.addSleepDetail(message, info: HealthCodec.parseSleepDetail(message)?.first, now: now)
+    other.addSleepDetail(message, info: HealthCodec.parseSyncData(message).sleepDetails.first, now: now)
     check(other.latestSleep()?.estimated == false, "a minute record only counts for its own night")
 
     // Notes on the night's stages.

@@ -553,7 +553,7 @@ private enum CoreChecks {
             let id = uuid(1_000 + record)
             s.addVitals([sleep(start, end, id.hex)], now: date(now))
             let message = sleepRecordMessage(minutes: Array(madeUpNight().prefix(minutes)), uuid: uuid(record), night: id, at: start)
-            s.addSleepDetail(message, info: HealthCodec.parseSleepDetail(message)?.first, now: date(now))
+            s.addSleepDetail(message, info: HealthCodec.parseSyncData(message).sleepDetails.first, now: date(now))
             return id
         }
         for back in (0..<30).reversed() {

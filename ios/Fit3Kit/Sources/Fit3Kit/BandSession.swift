@@ -1,9 +1,9 @@
 // Tether for iPhone. One band session over the SAP link: the handshake, the four-step setup,
 // battery, health sync, notifications with their app icons, the call agent, watch faces and the band's
-// screen settings. A port of the protocol
-// half of Tether's js/band.js, which runs against a real Galaxy Fit3 (firmware R390XXU0AZE2); the icon
-// exchange, the band's notification commands and the capability retries follow Fit3BleClient.kt from
-// yuriyurin/Fit3-App (GPL-3.0-only). The app hands it every notification from the band and writes the
+// screen settings. A port of the protocol half of js/band.js in Tether's former web app (in the git
+// history), which ran against a real Galaxy Fit3 (firmware R390XXU0AZE2); the icon exchange, the band's
+// notification commands and the capability retries follow Fit3BleClient.kt from yuriyurin/Fit3-App
+// (GPL-3.0-only). The app hands it every notification from the band and writes the
 // frames it produces; it knows nothing about Bluetooth. Timers go through `schedule`, so the checks can
 // run a whole session on a fake clock.
 import Foundation
