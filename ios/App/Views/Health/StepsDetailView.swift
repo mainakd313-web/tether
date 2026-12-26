@@ -32,7 +32,7 @@ struct StepsDetailView: View {
         } content: {
             switch range {
             case .day:
-                StepsDayContent(detail: day)
+                StepsDayContent(detail: day, waiting: waiting(snapshot, day: day))
                 if day.currentHour != nil || day.activity.hasData {
                     UsualRangeCard(rows: usualRows(snapshot, day: day), tint: Palette.steps,
                                    waiting: "After a week with your band, Tether learns your usual steps and shows "
@@ -50,11 +50,20 @@ struct StepsDetailView: View {
         }
     }
 
+    /// The day on screen is today, and the band hasn't synced today.
+    private func waiting(_ snapshot: TodaySnapshot, day: StepsDayDetail) -> Bool {
+        day.currentHour != nil && !snapshot.knowsToday
+    }
+
     /// What the big number says for the chosen range.
     private func hero(_ snapshot: TodaySnapshot, day: StepsDayDetail) -> StepsHero {
         switch range {
         case .day:
             let steps = day.activity.steps
+            if waiting(snapshot, day: day) {
+                return StepsHero(caption: "Steps", value: 0, unit: goal > 0 ? "of \(Format.number(goal))" : "steps",
+                                 detail: "Not synced today", tint: .secondary)
+            }
             guard goal > 0 else { return StepsHero(caption: "Steps", value: steps, unit: "steps", detail: nil) }
             var detail: String?
             if steps >= goal {
@@ -75,7 +84,8 @@ struct StepsDetailView: View {
     private func usualRows(_ snapshot: TodaySnapshot, day: StepsDayDetail) -> [UsualRow] {
         guard let normal = snapshot.normal(.steps) else { return [] }
         let today = day.currentHour != nil
-        return [UsualRow(name: "Steps", normal: normal, value: Double(day.activity.steps),
+        return [UsualRow(name: "Steps", normal: normal,
+                         value: waiting(snapshot, day: day) ? nil : Double(day.activity.steps),
                          valueName: today ? "Today so far" : "This day", byNow: today)]
     }
 
@@ -93,6 +103,7 @@ private struct StepsHero {
     let value: Int
     let unit: String
     let detail: String?
+    var tint: Color = Palette.steps
 }
 
 /// Day, week or month; on the Day view, the day; then the big number.
@@ -118,7 +129,7 @@ private struct StepsHeader: View {
                                   onForward: { withMotion(Motion.snappy) { daysBack -= 1 } })
             }
             HealthHero(caption: hero.caption, detail: hero.detail) {
-                HealthNumber(value: hero.value, unit: hero.unit, tint: Palette.steps)
+                HealthNumber(value: hero.value, unit: hero.unit, tint: hero.tint)
             }
         }
     }
@@ -128,6 +139,7 @@ private struct StepsHeader: View {
 
 private struct StepsDayContent: View {
     let detail: StepsDayDetail
+    let waiting: Bool
 
     var body: some View {
         if detail.activity.steps > 0 || detail.hours.contains(where: { $0.steps > 0 }) {
@@ -142,8 +154,10 @@ private struct StepsDayContent: View {
                 .scrollReveal()
         } else {
             HealthEmptyState(systemName: "figure.walk",
-                             title: detail.currentHour == nil ? "No steps on this day" : "No steps yet today",
-                             message: "Wear your band during the day to see your steps here.",
+                             title: waiting ? "Nothing from today yet"
+                                 : detail.currentHour == nil ? "No steps on this day" : "No steps yet today",
+                             message: waiting ? "Your band hasn't synced today. Your steps show here after the next sync."
+                                 : "Wear your band during the day to see your steps here.",
                              tint: Palette.steps)
                 .scrollReveal()
         }

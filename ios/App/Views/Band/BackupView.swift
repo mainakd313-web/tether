@@ -85,18 +85,14 @@ struct BackupView: View {
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
                 .disabled(backups.working)
-                HStack(spacing: 10) {
-                    Button {
-                        choose(.folder)
-                    } label: {
-                        Label("Change folder", systemImage: "folder")
-                            .frame(maxWidth: .infinity)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        changeButton
+                        stopButton.fixedSize()
                     }
-                    Button(role: .destructive) {
-                        confirmStop = true
-                    } label: {
-                        Label("Stop", systemImage: "stop.circle")
-                            .frame(maxWidth: .infinity)
+                    VStack(spacing: 10) {
+                        changeButton
+                        stopButton
                     }
                 }
                 .buttonStyle(.glass)
@@ -117,6 +113,24 @@ struct BackupView: View {
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
             }
+        }
+    }
+
+    private var changeButton: some View {
+        Button {
+            choose(.folder)
+        } label: {
+            Label("Change folder", systemImage: "folder")
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var stopButton: some View {
+        Button(role: .destructive) {
+            confirmStop = true
+        } label: {
+            Label("Stop", systemImage: "stop.circle")
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -172,7 +186,7 @@ struct BackupView: View {
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
             if let earlier = backups.earlier.first, let folder = backups.folderName {
-                Label("\(folder) has a backup made \(BackupManager.when(earlier)), with data this iPhone doesn't have. To add it, choose the file with that day and \"earlier\" in its name.", systemImage: "info.circle.fill")
+                Label("The folder \(folder) has a backup made \(BackupManager.when(earlier)), with data this iPhone doesn't have. To add it, choose the file with that day and \"earlier\" in its name.", systemImage: "info.circle.fill")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

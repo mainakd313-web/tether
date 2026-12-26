@@ -14,6 +14,8 @@ struct ActivityCard: View {
     let activity: ActivityDay
     let hours: [StepsHour]
     let currentHour: Int
+    /// False until the band has synced today: the zeros are grey then, and the card says why.
+    let known: Bool
     @AppStorage("goal.steps") private var stepsGoal = 6000
     @AppStorage("goal.activeMinutes") private var activeGoal = 90
     @AppStorage("goal.calories") private var caloriesGoal = 500
@@ -23,8 +25,13 @@ struct ActivityCard: View {
         Card(tint: Palette.steps) {
             CardTitle(title: "Activity", systemName: "figure.walk", tint: Palette.steps, opens: true)
             headline
-            ActivityMetrics(activity: activity)
-            if !hours.isEmpty {
+            ActivityMetrics(activity: activity, known: known)
+            if !known {
+                Text("Nothing from today yet. It comes with the next sync.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if hours.contains(where: { $0.steps > 0 }) {
                 StepsHourBars(hours: hours, currentHour: currentHour)
                     .padding(.top, 2)
             }
@@ -38,7 +45,7 @@ struct ActivityCard: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         return layout {
             VStack(alignment: .leading, spacing: 2) {
-                RollingNumber(value: activity.steps, font: nil, tint: Palette.steps)
+                RollingNumber(value: activity.steps, font: nil, tint: known ? Palette.steps : Color.secondary)
                     .numberFont(size: 48)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -96,6 +103,7 @@ struct ActivityRings: View {
 /// another, when that is too wide for a row.
 private struct ActivityMetrics: View {
     let activity: ActivityDay
+    let known: Bool
 
     var body: some View {
         let items = Self.items(activity)
@@ -128,7 +136,7 @@ private struct ActivityMetrics: View {
     }
 
     private func cell(_ item: HealthStat) -> some View {
-        Metric(value: item.value, label: item.label, tint: item.tint)
+        Metric(value: item.value, label: item.label, tint: known ? item.tint : Color.secondary)
     }
 
     /// Always four, in this order.

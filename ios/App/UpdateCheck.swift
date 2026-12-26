@@ -1,6 +1,6 @@
 // Tells the owner when a newer Tether build is on GitHub, so they know to install it again with siboot.
-// One small request to GitHub's public releases API, at most every 30 minutes, when the app comes to the
-// front. Nothing about the owner, the phone or the band is sent. It also knows until when this install opens.
+// One small request to GitHub, at most every 30 minutes, when the app comes to the front. Nothing about the
+// owner, the phone or the band is sent. It also knows until when this install opens.
 import Fit3Kit
 import Foundation
 
@@ -69,6 +69,8 @@ final class UpdateCheck: ObservableObject {
     }()
 
     private static let releaseAPI = URL(string: "https://api.github.com/repos/mainakd313-web/tether/releases/latest")!
+    /// The newest release's page: GitHub leads this address on to ".../releases/tag/ios-41".
+    private static let releasePage = URL(string: "https://github.com/mainakd313-web/tether/releases/latest")!
     private static let checkedKey = "update.checkedAt"
     private static let latestKey = "update.latestBuild"
 
@@ -97,13 +99,7 @@ final class UpdateCheck: ObservableObject {
         guard !checking else { return }
         checking = true
         defer { checking = false }
-        var request = URLRequest(url: Self.releaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Tether-iOS", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let release = try? JSONDecoder().decode(Release.self, from: data),
-              let build = Self.build(fromTag: release.tagName) else {
+        guard let build = await Self.newestBuild() else {
             lastCheckFailed = true
             return
         }
@@ -113,6 +109,26 @@ final class UpdateCheck: ObservableObject {
         checkedAt = now
         latest = build
         available = build > Self.installedBuild ? build : nil
+    }
+
+    /// The newest build's number, from GitHub's API. The API takes 60 questions an hour from one internet address, which
+    /// a mobile network shares among many phones: past that, the address of the newest release's page tells it.
+    private static func newestBuild() async -> Int? {
+        var request = URLRequest(url: releaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Tether-iOS", forHTTPHeaderField: "User-Agent")
+        if let (data, response) = try? await URLSession.shared.data(for: request),
+           (response as? HTTPURLResponse)?.statusCode == 200,
+           let release = try? JSONDecoder().decode(Release.self, from: data),
+           let build = build(fromTag: release.tagName) {
+            return build
+        }
+        var page = URLRequest(url: releasePage, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        page.httpMethod = "HEAD"
+        page.setValue("Tether-iOS", forHTTPHeaderField: "User-Agent")
+        guard let (_, answer) = try? await URLSession.shared.data(for: page),
+              (answer as? HTTPURLResponse)?.statusCode == 200, let address = answer.url else { return nil }
+        return build(fromTag: address.lastPathComponent)
     }
 
     /// "ios-15" → 15. Anything else → nil.
