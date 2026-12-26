@@ -106,6 +106,10 @@ field, white light split into its spectrum behind the glass (see Glass below):
   back, and so does a battery that has charged. When copying to Apple Health is on and a new install can't go
   on with it, one notification for that install says so, and a tap opens its page. An install that can, or
   Stop copying, takes it back.
+- Installing an update stays the way the owner knows it: the button in Version and on Today opens siboot in a-Shell
+  mini with Tether's link copied, and the person pastes it into Custom .ipa. Builds 50 and 53 had one button that did
+  all of it instead, and the owner asked for the old way back. Only Turn on Apple Health has Tether's helper
+  (`tools/siboot`) do the install, because Apple Health's permission needs HealthKit turned on before Tether is signed.
 - Until when an install opens stands in the profile inside the app. siboot's Refresh gives the iPhone a new
   profile and leaves the app as it is, so Tether can't see that end. Its own helper tells it
   (`tether-fit3://siboot?done=<Unix seconds>`); any app can open that address, so only a moment in the next

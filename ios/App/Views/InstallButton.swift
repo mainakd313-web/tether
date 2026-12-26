@@ -1,59 +1,39 @@
-// The button that has siboot install Tether again (UpdateInstaller), and the steps that go with it: in the Version
-// pop-up, on Today's card and on the Apple Health page. An update, 7 more days and Apple Health's permission are all
-// the same install, so they share one button and one set of words.
+// The buttons that have siboot install Tether again (UpdateInstaller). ShellButton opens siboot with Tether's link copied:
+// in the Version pop-up and on Today's card. InstallButton, on the Apple Health page, has Tether's helper do all of it.
 import SwiftUI
 
-struct InstallButton: View {
+/// A button that opens a-Shell mini, and says so when that didn't work.
+struct ShellButton: View {
     let title: String
     var systemImage = "arrow.down.circle"
     var prominent = true
-    /// What a tap does: the plain install, or the one that also waits for Apple Health (AppleHealth.setUp).
-    var start: () async -> Bool = { await UpdateInstaller.shared.start() }
+    var start: () async -> Bool = { await UpdateInstaller.shared.openSiboot() }
 
-    @ObservedObject private var installer = UpdateInstaller.shared
     @State private var opening = false
     @State private var notOpened = false
 
     var body: some View {
-        // Looked at again now and then, so "at work" goes away by itself while the page is open.
-        TimelineView(.periodic(from: .now, by: 10)) { context in
-            let waiting = installer.isWaiting(at: context.date)
-            VStack(alignment: .leading, spacing: 12) {
-                if waiting { underWay }
-                if prominent || waiting {
-                    button(waiting: waiting).buttonStyle(.glassProminent)
-                } else {
-                    button(waiting: waiting).buttonStyle(.glass)
-                }
-                if notOpened {
-                    Text("a-Shell mini didn't open. Get it from the App Store, then tap the button again.")
-                        .font(.footnote)
-                        .foregroundStyle(Palette.statusFair.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transition(.opacity)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            if prominent {
+                button.buttonStyle(.glassProminent)
+            } else {
+                button.buttonStyle(.glass)
+            }
+            if notOpened {
+                Text("a-Shell mini didn't open. Get it from the App Store, then tap the button again.")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.statusFair.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
         }
     }
 
-    /// Back in Tether before the install ended. a-Shell stops while another app is in front.
-    private var underWay: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("siboot is at work in a-Shell mini", systemImage: "hourglass")
-                .font(.subheadline.weight(.semibold))
-            Text("Go back to a-Shell mini and stay there until Tether opens by itself. If nothing moves there, swipe a-Shell mini away in the app switcher, then tap Start again.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.quiet)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func button(waiting: Bool) -> some View {
+    private var button: some View {
         Button {
             Task { await tapped() }
         } label: {
-            Label(waiting ? "Start again" : title, systemImage: waiting ? "arrow.clockwise" : systemImage)
+            Label(title, systemImage: systemImage)
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
@@ -71,7 +51,41 @@ struct InstallButton: View {
     }
 }
 
-/// What to do around the tap, the same everywhere the button is.
+/// The button that has Tether's helper do the whole install, and what to do while it's at work.
+struct InstallButton: View {
+    let title: String
+    let systemImage: String
+    let start: () async -> Bool
+
+    @ObservedObject private var installer = UpdateInstaller.shared
+
+    var body: some View {
+        // Looked at again now and then, so "at work" goes away by itself while the page is open.
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+            let waiting = installer.isWaiting(at: context.date)
+            VStack(alignment: .leading, spacing: 12) {
+                if waiting { underWay }
+                ShellButton(title: waiting ? "Start again" : title,
+                            systemImage: waiting ? "arrow.clockwise" : systemImage, start: start)
+            }
+        }
+    }
+
+    /// Back in Tether before the install ended. a-Shell stops while another app is in front.
+    private var underWay: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("siboot is at work in a-Shell mini", systemImage: "hourglass")
+                .font(.subheadline.weight(.semibold))
+            Text("Go back to a-Shell mini and stay there until Tether opens by itself. If nothing moves there, swipe a-Shell mini away in the app switcher, then tap Start again.")
+                .font(.subheadline)
+                .foregroundStyle(Palette.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What to do around the tap on InstallButton.
 struct InstallSteps: View {
     let button: String
 

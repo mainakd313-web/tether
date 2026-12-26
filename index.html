@@ -91,29 +91,28 @@ footer p { margin: 0 0 8px; }
 
   <section class="card" aria-labelledby="renew-title">
     <h2 id="renew-title">Renew or update Tether</h2>
-    <p>One button does both, even when Tether no longer opens. Your data stays.</p>
+    <p>This works even when Tether no longer opens. Your data stays.</p>
     <ol class="todo">
-      <li>If a-Shell mini is open, close it: swipe it away in the app switcher.</li>
-      <li>Turn on Wi-Fi, then Loopback in WireGuard.</li>
-      <li>Tap the button. If iOS asks to open a-Shell mini, tap Open.</li>
-      <li>Stay there. Tether opens by itself, usually in 1 to 3 minutes.</li>
+      <li>Have Wi-Fi on, and Loopback on in WireGuard.</li>
+      <li>Tap the button. If iOS asks to open a-Shell mini, tap Open. It starts siboot by itself, with Tether's link already copied.</li>
+      <li>Wait a few seconds for siboot's page. Tap Install, then the app's name, then Custom .ipa. Paste the link into Paste a download link, tap Get, then Install.</li>
+      <li>Open Tether again afterwards.</li>
     </ol>
     <!-- An ashellmini: link runs the command it carries in a-Shell mini, as if typed (a-Shell's SceneDelegate strips
-         the scheme and decodes it). The command runs tools/siboot/tether.sh, which this page publishes too. The buttons
-         in Tether open the same link. -->
-    <a class="btn go" data-run href="ashellmini:curl%20-fsSL%20https://mainakd313-web.github.io/tether/tether.sh%20%7C%20sh">Renew Tether</a>
+         the scheme and decodes it). This one copies Tether's link and runs siboot's own install line, as the button in
+         Tether does. a-Shell's pbcopy copies its argument, so it goes first in the pipe. -->
+    <a class="btn go" data-run href="ashellmini:pbcopy%20https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa%20%7C%20curl%20-fsSL%20https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh%20%7C%20sh">Renew Tether</a>
     <p class="status" id="build" role="status"></p>
     <p class="note">Don't delete Tether from your iPhone, even when it has expired: that deletes its data. Renewing keeps it.</p>
     <details>
       <summary>If it doesn't work</summary>
       <ul>
-        <li>Nothing happens in a-Shell mini: something still runs there. Swipe a-Shell mini away in the app switcher, then tap the button again.</li>
-        <li>The page in a-Shell mini stays white: wait half a minute. Tether shows its own page then, or the installer's again.</li>
+        <li>siboot doesn't come up, or its page stays white: swipe a-Shell mini away in the app switcher, then tap the button again.</li>
+        <li>It says "command not found": the link went into a-Shell's text screen. It goes only in siboot's box.</li>
         <li>It asks for your Apple Account: sign in there, with the account you used the first time. The code Apple sends shows on this iPhone.</li>
-        <li>It says why it stopped: do what it says, then tap the button again. Its page also says when it was made, so you can tell an old one.</li>
         <li>The button does nothing at all: copy this line, open a-Shell mini, paste it and press Return.</li>
       </ul>
-      <code id="line">curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh</code>
+      <code id="line">pbcopy https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa | curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
       <button class="btn" id="copy-line" type="button">Copy the line</button>
       <p class="status" id="line-status" role="status"></p>
     </details>
@@ -141,7 +140,8 @@ footer p { margin: 0 0 8px; }
     <li class="step"><div>
       <h2>Start the install</h2>
       <p>Tap the button below. If iOS asks to open a-Shell mini, tap Open. It gets siboot, the free tool that installs Tether, starts it, and has it fetch Tether. You paste nothing.</p>
-      <a class="btn" data-run href="ashellmini:curl%20-fsSL%20https://mainakd313-web.github.io/tether/tether.sh%20%7C%20sh">Install Tether</a>
+      <!-- Tether's helper (tools/siboot/tether.sh, which this page publishes too) has siboot do what the taps would. -->
+      <a class="btn" data-run id="first" href="ashellmini:curl%20-fsSL%20https://mainakd313-web.github.io/tether/tether.sh%20%7C%20sh">Install Tether</a>
       <p class="status" role="status"></p>
       <p>If iOS asks to find devices on your local network, tap Allow, even though its message talks about Relay: pairing needs it.</p>
     </div></li>
@@ -183,14 +183,16 @@ footer p { margin: 0 0 8px; }
   </footer>
 </main>
 <script>
-// The moment of the tap goes with the command: a-Shell runs one command at a time, and a tap that waited too long
-// behind another is skipped (tools/siboot/tether.py).
 for (const button of document.querySelectorAll("a[data-run]")) {
   const status = button.nextElementSibling;
   let before = "", waiting = 0;
   button.addEventListener("click", () => {
-    const line = "curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh -s " + Math.floor(Date.now() / 1000);
-    button.href = "ashellmini:" + encodeURI(line);
+    // The moment of the tap goes with the helper's command: a-Shell runs one command at a time, and a tap that waited
+    // too long behind another is skipped (tools/siboot/tether.py).
+    if (button.id === "first") {
+      const line = "curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh -s " + Math.floor(Date.now() / 1000);
+      button.href = "ashellmini:" + encodeURI(line);
+    }
     if (waiting) return;
     before = status.textContent;
     waiting = setTimeout(() => {

@@ -30,11 +30,16 @@ On the iPhone, open **[mainakd313-web.github.io/tether](https://mainakd313-web.g
 
 ### Renew or update it
 
-One button does both, once a week or when a new build is out: **Renew Tether** on [the same page](https://mainakd313-web.github.io/tether/), which works even when Tether no longer opens, or in Tether under **Band** tab › **Version**. Close a-Shell mini first (swipe it away in the app switcher), and turn on Wi-Fi and Loopback in WireGuard. a-Shell mini opens and siboot does the rest; stay there until Tether opens by itself. Your data stays. Don't delete Tether, even when it has expired: that deletes its data.
+Do this once a week, or when a new build is out:
 
-The button runs [tools/siboot/tether.sh](tools/siboot/tether.sh) in a-Shell mini. That brings siboot up to date, then has it fetch the newest Tether, turn on HealthKit for it and install it. If the install fails, it asks siboot to refresh the Tether that's there. When it stops, its page says why.
+1. Turn on Wi-Fi, and Loopback in WireGuard.
+2. In Tether, open **Band** tab › **Version** and tap **Install build N** (**Install again** when there's no newer one). a-Shell mini opens and starts siboot by itself, with Tether's link already copied.
+3. In siboot, tap **Install**, then the app's name, choose **Custom .ipa**, paste the link into **Paste a download link**, tap **Get**, then **Install**.
+4. Open Tether again. Your data stays.
 
-By hand: turn on Loopback in WireGuard and type `siboot` in a-Shell mini. **Refresh all** under **My apps** gives Tether 7 more days. To update it, tap **Install**, then the app's name, choose **Custom .ipa**, paste `https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa` into **Paste a download link**, tap **Get**, then **Install**.
+If siboot doesn't come up, swipe a-Shell mini away in the app switcher and tap again. When Tether no longer opens, [its page](https://mainakd313-web.github.io/tether/) has the same button, **Renew Tether**. Don't delete Tether, even when it has expired: that deletes its data. To renew it without a new build, type `siboot` in a-Shell mini: **Refresh all** under **My apps** gives Tether 7 more days.
+
+**Install Tether** on the page and **Turn on Apple Health** in Tether run a helper instead, [tools/siboot/tether.sh](tools/siboot/tether.sh). It has siboot do all of this by itself, and turns on HealthKit for Tether first, because Apple Health's permission needs that before Tether is signed. When it stops, its page says why.
 
 If you already use SideStore, download Tether.ipa from the [latest release](https://github.com/mainakd313-web/tether/releases/latest) and add it in SideStore under **My Apps** with **+**.
 

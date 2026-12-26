@@ -1,6 +1,6 @@
 // The Version pop-up, opened from the Band tab, from Today's card and from the reminder that this install ends: this
-// build, whether a newer one is on GitHub, until when this install opens, and the button that has siboot install
-// Tether again: the newest build, for 7 more days.
+// build, whether a newer one is on GitHub, until when this install opens, and the button that opens siboot in a-Shell
+// mini with Tether's link copied.
 import Fit3Kit
 import SwiftUI
 import UIKit
@@ -100,9 +100,9 @@ struct VersionSheet: View {
         let text: String
         switch state {
         case .open, .soon:
-            text = "This install opens until \(when). Renewing gives it 7 more days. Tether reminds you a day before."
+            text = "This install opens until \(when). Tether reminds you a day before. Installing again, even the same build, renews it."
         case .over:
-            text = "This install ended on \(when). Tether runs until iOS closes it, and then it won't open. Renew it now."
+            text = "This install ended on \(when). Tether runs until iOS closes it, and then it won't open. Install again to renew it."
         case .renewed:
             text = "This install was made to open until \(when). It still opens, so siboot has refreshed it since. Tether can't see for how long. The button below gives it 7 days from now."
         }
@@ -119,51 +119,32 @@ struct VersionSheet: View {
     // MARK: - Installing
 
     private var installTitle: String {
-        updates.available.map { "Install build \($0)" } ?? "Renew Tether"
+        updates.available.map { "Install build \($0)" } ?? "Install again"
     }
 
     private var installCard: some View {
-        Card(tint: Palette.accent) {
-            CardTitle(title: updates.available == nil ? "Renew Tether" : "Install the update",
+        Card(tint: updates.available == nil ? nil : Palette.accent) {
+            CardTitle(title: updates.available == nil ? "Install again" : "Install the update",
                       systemName: "arrow.down.app.fill", tint: Palette.accent)
-            InstallSteps(button: installTitle)
-            InstallButton(title: installTitle, prominent: updates.available != nil || UpdateCheck.endsSoon())
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 10) {
-                    trouble("Nothing happens in a-Shell mini: something else still runs there. Swipe a-Shell mini away, then tap the button again.")
-                    trouble("It asks for your Apple Account: sign in there, with the account you used the first time.")
-                    trouble("It says why it stopped: do what it says, then tap the button again.")
-                    trouble("By hand: type siboot in a-Shell mini and press Return. Tap Install, then the app's name, choose Custom .ipa, paste the link, tap Get, then Install.")
-                    Button {
-                        UIPasteboard.general.string = UpdateCheck.installLink
-                        withMotion(Motion.snappy) { copied = true }
-                    } label: {
-                        Label(copied ? "Link copied" : "Copy the link", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-                    .sensoryFeedback(.success, trigger: copied) { _, isCopied in isCopied }
-                }
-                .padding(.top, 8)
+            ShellButton(title: installTitle, prominent: updates.available != nil || UpdateCheck.endsSoon())
+            VStack(alignment: .leading, spacing: 10) {
+                NumberedStep(1, "Have Wi-Fi on, and Loopback on in WireGuard.")
+                NumberedStep(2, "Tap \(installTitle). a-Shell mini opens and starts siboot by itself, with Tether's link already copied.")
+                NumberedStep(3, "Wait a few seconds for siboot's page. Then: Install › tap the app's name › Custom .ipa › paste the link into Paste a download link › Get › Install it.")
+                NumberedStep(4, "Tether closes while siboot installs it. Open it again afterwards: your band and health data stay.")
+            }
+            Text("The link goes only in siboot's box. a-Shell's text screen takes commands, and answers \"command not found\" to a link. siboot doesn't come up? Swipe a-Shell mini away in the app switcher, then tap \(installTitle) again.")
+                .font(.footnote)
+                .foregroundStyle(Palette.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                UIPasteboard.general.string = UpdateCheck.installLink
+                withMotion(Motion.snappy) { copied = true }
             } label: {
-                Text("If it doesn't work")
-                    .multilineTextAlignment(.leading)
+                Label(copied ? "Link copied" : "Copy the link instead", systemImage: copied ? "checkmark" : "doc.on.doc")
             }
             .font(.subheadline.weight(.semibold))
-            .tint(Palette.accent)
-            Link(destination: UpdateInstaller.webPage) {
-                Label("The same button in Safari, for when Tether no longer opens", systemImage: "safari")
-                    .multilineTextAlignment(.leading)
-            }
-            .font(.footnote.weight(.semibold))
+            .sensoryFeedback(.success, trigger: copied) { _, isCopied in isCopied }
         }
-    }
-
-    private func trouble(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline.weight(.regular))
-            .foregroundStyle(.primary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -1,14 +1,16 @@
-// Has siboot install Tether again, in one tap. An update, 7 more days and Apple Health's permission are all the same
-// install: the newest build, signed again with HealthKit on. The button opens a-Shell mini with a line that a-Shell
-// runs by itself: an ashellmini: link runs the command it carries, as if it were typed (a-Shell's SceneDelegate,
-// openURLContexts). The line runs Tether's helper (tools/siboot/tether.sh), the same one as the button on Tether's
-// web page. It comes from that page, so a fix to it reaches this build too. It brings siboot up to date, has it fetch
-// Tether, turn on HealthKit for it and install it, then opens tether-fit3://siboot?done=<until when Tether opens now>.
-// When it stops, its page in a-Shell mini says why and what to do.
+// Has siboot install Tether again: an update and 7 more days are the same install. a-Shell mini runs a line by itself
+// when an ashellmini: link carries it, as if it were typed (a-Shell's SceneDelegate, openURLContexts). Two lines:
 //
-// a-Shell runs one command at a time, and iOS stops it while another app is in front. So the line carries the moment
-// of the tap: a second tap waits behind the first run and is skipped once that run went well, and one that waited too
-// long is skipped too. While an install is under way, Tether says to go back to a-Shell mini.
+// - The Version pop-up and Today's card open siboot itself, with Tether's install link copied. The person pastes it
+//   into Custom .ipa. The owner asked for this way to stay exactly as it is (26 December 2026).
+// - Turn on Apple Health runs Tether's helper (tools/siboot/tether.sh), because Apple Health's permission needs HealthKit
+//   turned on for Tether before it's signed. It comes from Tether's web page, so a fix to it reaches this build too. It
+//   brings siboot up to date, has it fetch Tether, turn on HealthKit for it and install it, then opens
+//   tether-fit3://siboot?done=<until when Tether opens now>. When it stops, its page in a-Shell mini says why.
+//
+// a-Shell runs one command at a time, and iOS stops it while another app is in front. So the helper's line carries the
+// moment of the tap: a second tap waits behind the first run and is skipped once that run went well, and one that
+// waited too long is skipped too. While the helper is at work, Tether says to go back to a-Shell mini.
 import Fit3Kit
 import Foundation
 import UIKit
@@ -17,8 +19,6 @@ import UIKit
 final class UpdateInstaller: ObservableObject {
     static let shared = UpdateInstaller()
 
-    /// Tether's web page: its Renew button works even when this install no longer opens.
-    static let webPage = URL(string: "https://mainakd313-web.github.io/tether/")!
     nonisolated static let script = "https://mainakd313-web.github.io/tether/tether.sh"
 
     /// When an install was last handed to a-Shell mini, until Tether was installed again or it's too old to wait for.
@@ -57,7 +57,10 @@ final class UpdateInstaller: ObservableObject {
 
     // MARK: - Starting
 
-    /// What a-Shell mini runs: the helper, by a-Shell's dash as siboot's own install line is, with the tap's Unix time.
+    /// Copies Tether's install link, then installs or updates siboot and opens it: siboot's own install line.
+    static let sibootLine = "pbcopy \(UpdateCheck.installLink) | curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh"
+
+    /// The helper, by a-Shell's dash as siboot's own install line is, with the tap's Unix time.
     nonisolated static func command(at tap: Date = Date()) -> String {
         "curl -fsSL \(script) | sh -s \(Int(tap.timeIntervalSince1970))"
     }
@@ -72,17 +75,30 @@ final class UpdateInstaller: ObservableObject {
         return URL(string: scheme + ":" + encoded)
     }
 
-    /// Opens a-Shell mini (or a-Shell), which runs the helper as if it were typed. False when neither is installed.
+    /// Copies Tether's link and opens siboot in a-Shell mini, for the person to paste it there. False when neither
+    /// a-Shell is installed.
+    func openSiboot() async -> Bool {
+        UIPasteboard.general.string = UpdateCheck.installLink
+        guard await open(Self.sibootLine) else { return false }
+        Logbook.shared.add("install: siboot opened with Tether's link copied")
+        return true
+    }
+
+    /// Has the helper do all of it. False when neither a-Shell is installed.
     func start() async -> Bool {
         let tap = Date()
+        guard await open(Self.command(at: tap)) else { return false }
+        handoff = tap
+        defaults.set(tap, forKey: Self.handoffKey)
+        Logbook.shared.add("install: handed to the helper")
+        return true
+    }
+
+    /// Opens a-Shell mini (or a-Shell), which runs `line` as if it were typed.
+    private func open(_ line: String) async -> Bool {
         for scheme in Self.schemes {
-            guard let url = Self.link(scheme: scheme, command: Self.command(at: tap)) else { continue }
-            if await UIApplication.shared.open(url) {
-                handoff = tap
-                defaults.set(tap, forKey: Self.handoffKey)
-                Logbook.shared.add("install: handed to \(scheme == "ashellmini" ? "a-Shell mini" : "a-Shell")")
-                return true
-            }
+            guard let url = Self.link(scheme: scheme, command: line) else { continue }
+            if await UIApplication.shared.open(url) { return true }
         }
         Logbook.shared.add("install: a-Shell mini didn't open")
         return false
