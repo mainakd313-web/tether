@@ -1,6 +1,7 @@
 // Help and data, opened from the Band tab: what to try when the band won't connect, the log of what Tether
 // and the band said, the permissions once all of them are allowed (while one isn't, the Band tab shows them
 // itself), backups, copying to Apple Health, deleting the health data kept on this iPhone, and forgetting the band.
+import Fit3Kit
 import SwiftUI
 
 struct HelpAndDataView: View {
@@ -35,7 +36,8 @@ struct HelpAndDataView: View {
                     .appearReveal(3)
                 if appleHealth.status != .unavailable {
                     BandRouteRow(route: .appleHealth, title: "Apple Health", systemName: "heart.text.square",
-                                 tint: appleHealth.problem == nil ? Palette.accent : Palette.statusFair,
+                                 tint: appleHealth.problem == nil && !appleHealth.stopped
+                                     ? Palette.accent : Palette.statusFair,
                                  subtitle: appleHealthSubtitle, namespace: namespace)
                         .appearReveal(4)
                 }
@@ -58,8 +60,12 @@ struct HelpAndDataView: View {
 
     private var appleHealthSubtitle: String {
         switch appleHealth.status {
-        case .needsSiboot: return "Copy your band's data into Apple Health. One tap sets it up."
-        case .on: return "Copies your band's data after each sync."
+        case .needsSiboot:
+            return appleHealth.stopped ? "Stopped: this install can't use Apple Health. Open this to fix it."
+                : "Copy your band's data into Apple Health. One tap sets it up."
+        case .on:
+            return appleHealth.problem == nil ? "Copies your band's data after each sync."
+                : "The last copy didn't work. Open this to see why."
         case .off, .unavailable: return "Copy your band's data into Apple Health."
         }
     }
@@ -69,17 +75,18 @@ struct HelpAndDataView: View {
             confirmDelete = true
         } label: {
             BandRowLabel(title: "Delete health data", systemName: "trash", tint: Color.red,
-                         subtitle: "Steps, heart rate, sleep, blood oxygen and stress stay on this iPhone. Nothing is uploaded.",
+                         subtitle: "Steps, heart rate, sleep, blood oxygen, stress and workouts stay on this iPhone, except in the backups you turn on. Nothing is uploaded.",
                          destructive: true)
         }
         .buttonStyle(.pressable)
         .confirmationDialog("Delete health data?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete health data", role: .destructive) {
                 band.deleteData()
-                band.notice = "Health data deleted."
+                band.notice = band.store.lastError == nil ? "Health data deleted."
+                    : "Tether couldn't save the deletion. Check that your iPhone has free storage, then try again."
             }
         } message: {
-            Text("This removes the steps, heart rate, sleep, blood oxygen and stress kept on this iPhone. It can't be undone.")
+            Text("This removes the steps, heart rate, sleep, blood oxygen, stress, workouts and daily totals kept on this iPhone. What your band recorded before now stays out too. It can't be undone. Backups and copies in Apple Health stay.")
         }
     }
 
