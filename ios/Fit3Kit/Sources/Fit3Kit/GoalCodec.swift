@@ -21,6 +21,24 @@ public struct ActivityGoals: Equatable, Codable, Sendable {
         GoalCodec.stepsRange.contains(steps) && GoalCodec.activeMinutesRange.contains(activeMinutes)
             && GoalCodec.caloriesRange.contains(calories)
     }
+
+    /// One of the goals, by the kind the band's records use.
+    public subscript(kind: GoalCodec.Observation.Kind) -> Int {
+        get {
+            switch kind {
+            case .steps: return steps
+            case .activeMinutes: return activeMinutes
+            case .calories: return calories
+            }
+        }
+        set {
+            switch kind {
+            case .steps: steps = newValue
+            case .activeMinutes: activeMinutes = newValue
+            case .calories: calories = newValue
+            }
+        }
+    }
 }
 
 public enum GoalCodec {
@@ -33,12 +51,19 @@ public enum GoalCodec {
 
     /// A goal the band reported in its own SYNC_DATA.
     public struct Observation: Equatable, Sendable {
-        public enum Kind: Int, Sendable {
+        public enum Kind: Int, CaseIterable, Sendable {
             case steps = 0x09, calories = 0x7c, activeMinutes = 0x7d
         }
         public let kind: Kind
         public let value: Int
+        /// When the goal was set.
         public let updated: Date
+
+        public init(kind: Kind, value: Int, updated: Date) {
+            self.kind = kind
+            self.value = value
+            self.updated = updated
+        }
     }
 
     static let epoch1990: Int64 = 631_152_000

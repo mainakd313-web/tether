@@ -15,7 +15,7 @@ final class WeatherService: ObservableObject {
 
     /// The forecast the band has, or gets once it connects.
     @Published private(set) var report: WeatherReport?
-    /// When the band last got a forecast.
+    /// When the band last got this forecast; nil while it doesn't have it yet.
     @Published private(set) var sentAt: Date?
     @Published private(set) var working = false
     /// What stops the weather, for the Band tab; nil when nothing does.
@@ -33,7 +33,11 @@ final class WeatherService: ObservableObject {
     private var forecast: Data?
     private var forecastPlace: WeatherPlace?
     private var fetchedAt: Date?
+    /// The place has to be looked up: it can only be while Tether is in front, and the location doesn't always come.
+    private var placeWanted = false
     private var running: Task<Void, Never>?
+    /// A forecast was asked for while an update ran: another follows it, for the smallest age that was asked for.
+    private var nextAge: TimeInterval?
     private var timer: Timer?
 
     private enum Key {
@@ -54,10 +58,11 @@ final class WeatherService: ObservableObject {
 
     // MARK: When to send
 
-    /// The band connected: send what Tether has, fetch a fresh forecast if it's old, and keep it fresh.
+    /// The band connected: send what Tether has, fetch a fresh forecast if it's old, and keep it fresh. The iPhone may
+    /// have moved while the band was away, on a flight say.
     func bandConnected() {
         send()
-        update(maxAge: Self.maxAge)
+        update(maxAge: Self.maxAge, checkPlace: true)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: Self.maxAge, repeats: true) { _ in
             Task { @MainActor in WeatherService.shared.tick() }
@@ -70,10 +75,13 @@ final class WeatherService: ObservableObject {
         update(maxAge: request == .refresh ? Self.refreshAge : Self.maxAge)
     }
 
-    /// Tether came to the front: the place may have changed, and only now can the location be read.
+    /// Tether came to the front: the place may have changed, and only now can the location be read. The Weather row
+    /// shows this hour's forecast, also while the band is away.
     func appBecameActive() {
+        rebuild()
+        placeWanted = true
         guard BandManager.shared.isReady else { return }
-        update(maxAge: Self.maxAge, checkPlace: true)
+        update(maxAge: Self.maxAge)
     }
 
     /// The Weather row on the Band tab: fetch now and send.
@@ -87,29 +95,39 @@ final class WeatherService: ObservableObject {
             timer = nil
             return
         }
-        update(maxAge: Self.maxAge)
+        // The last forecast came a moment after the last tick, so it isn't quite half an hour old: without the minute
+        // less, every second tick would fetch nothing.
+        update(maxAge: Self.maxAge - 60)
     }
 
     // MARK: Fetching
 
     /// Finds the place when it may have changed, fetches the forecast if it's older than `maxAge`, and
-    /// sends it. One at a time.
+    /// sends it. One at a time: what is asked for meanwhile comes after it, and is sent if it brings a new forecast.
     private func update(maxAge: TimeInterval, checkPlace: Bool = false) {
-        guard running == nil else { return }
+        if checkPlace { placeWanted = true }
+        guard running == nil else {
+            nextAge = min(nextAge ?? maxAge, maxAge)
+            return
+        }
         running = Task {
             working = true
-            await refreshPlace(always: checkPlace || place == nil)
-            await fetchIfNeeded(maxAge: maxAge)
-            rebuild()
+            await refreshPlace()
+            _ = await fetchIfNeeded(maxAge: maxAge)
             send()
+            while let age = nextAge {
+                nextAge = nil
+                await refreshPlace()
+                if await fetchIfNeeded(maxAge: age) { send() }
+            }
             working = false
             running = nil
         }
     }
 
-    /// Reads the iPhone's location, if allowed and Tether is in front, and looks up the place's name when
-    /// the iPhone has moved.
-    private func refreshPlace(always: Bool) async {
+    /// Reads the iPhone's location when it's wanted, if allowed and Tether is in front, and looks up the place's name
+    /// when the iPhone has moved.
+    private func refreshPlace() async {
         guard locator.allowed else {
             if place == nil {
                 problem = locator.refused
@@ -118,13 +136,18 @@ final class WeatherService: ObservableObject {
             }
             return
         }
-        guard always, UIApplication.shared.applicationState == .active,
-              let here = await locator.current(timeout: 15) else { return }
+        guard placeWanted || place == nil, UIApplication.shared.applicationState == .active else { return }
+        guard let here = await locator.current(timeout: 15) else {
+            if place == nil { problem = "Couldn't find where your iPhone is. Try again in a moment." }
+            return
+        }
+        placeWanted = false
         if let place, !place.city.isEmpty,
            here.distance(from: CLLocation(latitude: place.latitude, longitude: place.longitude)) < Self.moveDistance {
             return
         }
         let names = await Self.names(of: here)
+        if names == nil { placeWanted = true }       // without internet, say: the name is still missing
         let near = place.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) < 30_000 } ?? false
         let found = WeatherPlace(latitude: OpenMeteo.rounded(here.coordinate.latitude),
                                  longitude: OpenMeteo.rounded(here.coordinate.longitude),
@@ -136,32 +159,39 @@ final class WeatherService: ObservableObject {
         log("weather: the place changed")
     }
 
-    private func fetchIfNeeded(maxAge: TimeInterval) async {
-        guard let place else { return }
-        if let fetchedAt, forecastPlace == place, Date().timeIntervalSince(fetchedAt) < maxAge { return }
-        guard let url = OpenMeteo.forecastURL(latitude: place.latitude, longitude: place.longitude) else { return }
+    /// True when a new forecast came.
+    private func fetchIfNeeded(maxAge: TimeInterval) async -> Bool {
+        guard let place else { return false }
+        if forecastPlace == place, OpenMeteo.isFresh(fetchedAt, maxAge: maxAge, now: Date()) { return false }
+        guard let url = OpenMeteo.forecastURL(latitude: place.latitude, longitude: place.longitude) else {
+            return false
+        }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("Tether (Galaxy Fit3 companion)", forHTTPHeaderField: "User-Agent")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
-                problem = "Couldn't get the forecast (the weather service answered \(status)). Tether tries again soon."
+                problem = "Couldn't get the latest forecast (the weather service answered \(status)). "
+                    + "Tap to try again later."
                 log("weather: the forecast request failed with HTTP \(status)")
-                return
+                return false
             }
             _ = try OpenMeteo.report(from: data, place: place, now: Date())   // only keep one that reads
             forecast = data
             forecastPlace = place
             fetchedAt = Date()
+            sentAt = nil
             problem = nil
             let defaults = UserDefaults.standard
             defaults.set(data, forKey: Key.forecast)
             if let raw = try? JSONEncoder().encode(place) { defaults.set(raw, forKey: Key.forecastPlace) }
             defaults.set(fetchedAt, forKey: Key.fetchedAt)
+            return true
         } catch {
-            problem = "Couldn't get the forecast. Check the internet connection; Tether tries again soon."
+            problem = "Couldn't get the latest forecast. Check the internet connection, then tap to try again."
             log("weather: the forecast request failed (\(BandManager.describe(error)))")
+            return false
         }
     }
 

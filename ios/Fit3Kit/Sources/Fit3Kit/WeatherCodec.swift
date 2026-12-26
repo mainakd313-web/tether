@@ -277,7 +277,7 @@ public enum WeatherCodec {
         }
         for id in UInt8(44)...49 { word(id, 0) }   // air quality: not available, left empty
         word(50, r.uvIndex ?? 0)
-        text(51, r.uvIndex.map(uvDescription) ?? "")
+        text(51, r.uvIndex.map { $0.isFinite ? uvDescription(Double(rounded($0))) : "" } ?? "")  // for the number shown
         word(52, r.windKph ?? 0)
         text(53, "")                               // wind text
         word(54, Double(min(max(r.humidity ?? 0, 0), 100)))

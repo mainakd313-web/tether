@@ -136,6 +136,16 @@ struct WatchFaceScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await refresh() }
         .task { await refresh() }
+        .onChange(of: band.isReady) { _, ready in
+            guard ready else { return }
+            // The band connected while this screen is open. Its settings are one short answer, asked for after the
+            // battery (0.3 s) and before the first sync (1.2 s). The long list of faces comes after that sync by
+            // itself, so it never lands in the middle of the band's health data.
+            Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                band.refreshSettings()      // does nothing when the link is gone again
+            }
+        }
     }
 
     /// Asks the band for its faces, then its settings a moment later, so the two answers don't arrive on top

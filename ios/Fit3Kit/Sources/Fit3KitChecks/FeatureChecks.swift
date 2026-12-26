@@ -250,7 +250,7 @@ private func faceChecks() {
 
 /// Splits a weather packet into its parameters, independently of the encoder. Nil unless the count matches
 /// and every byte is used.
-private func weatherParams(_ p: [UInt8]) -> [(id: Int, value: [UInt8])]? {
+func weatherParams(_ p: [UInt8]) -> [(id: Int, value: [UInt8])]? {
     guard p.count >= 3, p[0] == 0xc1 else { return nil }
     let count = Int(p[1]) << 8 | Int(p[2])
     let bytes: Set<Int> = [6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 29, 30, 32, 34, 35, 36, 37, 39, 40, 41]
