@@ -516,6 +516,10 @@ private struct Checker {
         try number(r.value, 0...10_000, what)
         if let v = r.min { try number(v, 0...10_000, what) }
         if let v = r.max { try number(v, 0...10_000, what) }
+        if let spots = r.spots {
+            try count(spots.count, 600, "values in one reading")
+            for v in spots { try number(v, 0...10_000, what) }
+        }
         try time(r.at, what)
     }
 

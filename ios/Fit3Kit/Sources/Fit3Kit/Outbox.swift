@@ -38,8 +38,8 @@ public struct Outbox {
         }
     }
 
-    /// More than a busy group writes in those 10 minutes. The band shows that many in about 8 seconds.
-    public static let capacity = 50
+    /// They all go to the band in one go, so this isn't more than a band can be expected to take.
+    public static let capacity = 20
     public static let lifetime: TimeInterval = 10 * 60
 
     /// Oldest first.
@@ -87,29 +87,42 @@ public struct Outbox {
 public struct RecentMessages {
     /// Through the other shortcut the same message comes a little later.
     public static let window: TimeInterval = 30
-    /// The same words again through the same shortcut are a new message, unless they come as quickly as this.
+    /// Shortcuts runs a shortcut again only after its last run. The same words through the same one are a new message,
+    /// unless they come as soon as this after that.
     public static let repeatWindow: TimeInterval = 3
 
-    /// What the messages said is only kept as a number.
-    private var seen: [(words: Int, app: ForwardedApp, at: Date)] = []
+    /// What the messages said is only kept as a number. `at` is when a message came, then when its shortcut was through.
+    private var seen: [(words: Int, app: ForwardedApp, at: Date, isRunning: Bool)] = []
 
     public init() {}
 
-    /// Whether this one is on the band already. Remembers it when it isn't.
+    /// Whether this one is on the band already, or on its way there. Remembers it when it isn't.
     public mutating func isDuplicate(_ item: Outbox.Item, now: Date) -> Bool {
-        var hasher = Hasher()
-        hasher.combine(item.title)
-        hasher.combine(item.text)
-        let words = hasher.finalize()
+        let words = Self.words(of: item)
         seen.removeAll { Elapsed.seconds(since: $0.at, now: now) > Self.window }
         for other in seen where other.words == words {
             if other.app == item.app {
-                if Elapsed.seconds(since: other.at, now: now) < Self.repeatWindow { return true }
+                if other.isRunning || Elapsed.seconds(since: other.at, now: now) < Self.repeatWindow { return true }
             } else if other.app == .messages || item.app == .messages {
                 return true
             }
         }
-        seen.append((words: words, app: item.app, at: now))
+        seen.append((words: words, app: item.app, at: now, isRunning: true))
         return false
+    }
+
+    /// The shortcut that brought the message is through: up to 14 seconds later when the band is away or silent.
+    public mutating func finished(_ item: Outbox.Item, now: Date) {
+        let words = Self.words(of: item)
+        guard let index = seen.lastIndex(where: { $0.words == words && $0.app == item.app }) else { return }
+        seen[index].at = now
+        seen[index].isRunning = false
+    }
+
+    private static func words(of item: Outbox.Item) -> Int {
+        var hasher = Hasher()
+        hasher.combine(item.title)
+        hasher.combine(item.text)
+        return hasher.finalize()
     }
 }

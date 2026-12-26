@@ -753,11 +753,11 @@ public final class BandSession {
         return true
     }
 
-    /// The call was answered on the phone.
+    /// The call was answered on the phone. The band is quiet from then on, whichever call it rang for.
     public func callAnswered() {
         let unheard = isJustHeard
         call = nil
-        guard phase == .ready, !unheard else { return }
+        guard phase == .ready, !unheard || (ringing && ringsForCall) else { return }
         let wasRinging = ringing
         ringing = false
         ringToken += 1
@@ -766,13 +766,15 @@ public final class BandSession {
     }
 
     /// The call ended. A call that was never answered also shows as missed on the band, or once the band is ready: as
-    /// `lateName` when Tether heard of all of it only now, because then nobody knows when it was.
-    public func callEnded(missed: Bool, name: String = "", lateName: String? = nil, number: String = "") {
+    /// `lateName` when Tether heard of all of it only now, because then nobody knows when it was. `at` is when it was,
+    /// when that isn't now.
+    public func callEnded(missed: Bool, name: String = "", lateName: String? = nil, number: String = "",
+                          at time: Date? = nil) {
         let unheard = isJustHeard
         call = nil
         if phase != .ready { dropOldMissedCalls() }
         if missed {
-            missedCalls.append(Call(name: unheard ? lateName ?? name : name, number: number, at: clock()))
+            missedCalls.append(Call(name: unheard ? lateName ?? name : name, number: number, at: time ?? clock()))
         }
         guard phase == .ready else { return }
         if unheard || (ringing && !ringsForCall) {

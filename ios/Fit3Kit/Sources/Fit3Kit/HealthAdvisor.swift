@@ -452,7 +452,7 @@ public enum HealthAdvisor {
         // The habits count minutes after noon: written as a time on a day whose clocks don't change.
         let format = timeFormat(TimeZone(secondsFromGMT: 0) ?? .current)
         func clock(_ minutes: Int) -> String {
-            format.string(from: Date(timeIntervalSince1970: TimeInterval(minutes + 720) * 60))
+            Date(timeIntervalSince1970: TimeInterval(minutes + 720) * 60).formatted(format)
         }
         return "Over the last 2 weeks you usually fell asleep \(bedtime.words(clock)) and woke up \(wake.words(clock))."
     }
@@ -661,24 +661,14 @@ public enum HealthAdvisor {
     /// "1 h 5 min", "2 h", "45 min".
     static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
-    /// Writes times in the iPhone's own style: "8:00 PM" or "20:00".
-    static func timeFormat(_ zone: TimeZone) -> DateFormatter {
-        let format = DateFormatter()
-        format.dateStyle = .none
-        format.timeStyle = .short
-        format.timeZone = zone
-        return format
+    /// Writes times in the iPhone's own style, as Tether's screens do: "8:00 PM" or "20:00".
+    static func timeFormat(_ zone: TimeZone, locale: Locale = .autoupdatingCurrent) -> Date.FormatStyle {
+        Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: zone)
     }
 
-    /// 12,480.
-    static func grouped(_ n: Int) -> String {
-        let digits = String(abs(n))
-        var out = ""
-        for (i, c) in digits.enumerated() {
-            if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
-            out.append(c)
-        }
-        return (n < 0 ? "-" : "") + out
+    /// "12,480", or "12.480" and the like where the iPhone's region writes it that way, as on Tether's screens.
+    public static func grouped(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
+        n.formatted(.number.locale(locale))
     }
 
     /// The middle value, and the range between the 10th and 90th percentiles, widened to `minWidth` around
@@ -760,7 +750,7 @@ public enum HealthAdvisor {
             spo2 = store.spo2Readings(now: now, days: 30)
             let zone = store.timeZone ?? .autoupdatingCurrent
             let time = HealthAdvisor.timeFormat(zone)
-            clock = { time.string(from: store.clockDate(ms: $0)) }
+            clock = { store.clockDate(ms: $0).formatted(time) }
             let localDay: (Int64) -> String = { store.dayKey(Date(timeIntervalSince1970: TimeInterval($0) / 1000)) }
             dayOf = localDay
             dayName = { key in

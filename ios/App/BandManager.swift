@@ -966,6 +966,7 @@ final class BandManager: NSObject, ObservableObject {
             return
         }
         _ = await deliverMessage(item)
+        recentMessages.finished(item, now: Date())
     }
 
     @MainActor
@@ -1305,10 +1306,11 @@ final class BandManager: NSObject, ObservableObject {
         endRingHoldSoon()
     }
 
-    func callEnded(missed: Bool) {
-        log("call: ended\(missed ? ", missed" : "")")
+    /// `rang` is when a missed call rang, when iOS told of its end only much later.
+    func callEnded(missed: Bool, rang: Date? = nil) {
+        log("call: ended\(missed ? ", missed" : "")\(rang == nil ? "" : ", but Tether heard of it late")")
         // iOS may tell a Tether that slept of the whole call at once, long after it: nobody knows when it was then.
-        session.callEnded(missed: missed, name: "Missed call", lateName: "Missed call earlier")
+        session.callEnded(missed: missed, name: "Missed call", lateName: "Missed call earlier", at: rang)
         // The missed call goes to the band 2 s later, also when the band had stopped ringing long before.
         if missed { holdWhileRinging() }
         endRingHoldSoon()

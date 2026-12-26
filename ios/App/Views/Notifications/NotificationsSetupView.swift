@@ -238,7 +238,7 @@ struct NotificationKeepAliveCard: View {
             }
             words("iOS tells Tether about a call only while Tether is awake, and puts it to sleep soon after you leave it. This keeps Tether awake: calls ring your band, notifications arrive faster, and new sleep and steps come in every 20 minutes. Uses a little more battery.")
             if keepAlive.enabled {
-                words("The red button on the band only quiets the band: Tether can't decline a call on the iPhone. If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
+                words("Declining a call on the band only quiets the band; your iPhone rings on. If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
             }
         }
     }

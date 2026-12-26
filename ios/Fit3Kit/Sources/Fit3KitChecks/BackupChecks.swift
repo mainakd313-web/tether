@@ -121,6 +121,11 @@ func runBackupChecks() {
           && damaged(editedHealth { $0["heartRate"] = ["value": 60, "at": -1] }), "a reading at an impossible time")
     check(damaged(editedHealth { $0["heartRate"] = ["value": -4, "at": today] })
           && damaged(editedHealth { $0["heartRate"] = ["value": 50_000, "at": today] }), "a reading out of range")
+    func spots(_ values: [Int]) -> Data? {
+        editedHealth { $0["heartRate"] = ["value": 60, "at": today, "spots": values] as [String: Any] }
+    }
+    check(refusal(spots([58, 62])) == nil && damaged(spots([58, -1])) && damaged(spots([58, 50_000]))
+          && damaged(spots(Array(repeating: 60, count: 601))), "what a reading was averaged from is checked too")
     check(damaged(editedHealth { $0["episodes"] = [["id": "x", "start": today + hour, "end": today]] })
           && damaged(editedHealth { $0["episodes"] = [["id": "x", "start": today - 3 * day, "end": today]] }),
           "a sleep whose times are out of order or too long")

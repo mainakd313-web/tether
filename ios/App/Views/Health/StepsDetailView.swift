@@ -216,9 +216,15 @@ private struct StepsHourChart: View {
                 .opacity(highlight == nil || highlight == hour.hour ? 1 : 0.55)
         }
         .chartXSelection(value: $selected)
-        .healthHourAxis(every: 6)
+        .healthHourAxis(every: 6, in: span)
         .healthValueAxis()
         .frame(height: 220)
+    }
+
+    /// From the first hour to the end of the last.
+    private var span: ClosedRange<Date> {
+        let first = hours.first?.start ?? Date()
+        return first...Swift.max(first, (hours.last?.start ?? first).addingTimeInterval(3600))
     }
 }
 
@@ -331,9 +337,15 @@ private struct StepsDaysChart: View {
         }
         .chartXSelection(value: $selected)
         .chartYScale(domain: 0...top)
-        .healthDayAxis(every: labelEvery, format: labelFormat)
+        .healthDayAxis(every: labelEvery, format: labelFormat, in: span)
         .healthValueAxis()
         .frame(height: 220)
+    }
+
+    /// From the first day to the end of the last.
+    private var span: ClosedRange<Date>? {
+        guard let first = days.first?.date, let last = days.last?.date, first <= last else { return nil }
+        return first...last.addingTimeInterval(86_400)
     }
 
     /// Room for the tallest bar and the goal line.

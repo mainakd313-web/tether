@@ -160,6 +160,9 @@ final class BackupManager: ObservableObject {
             problem = "Tether can't reach \(folderName) any more. Choose the folder again."
         case .unwritable:
             problem = "Tether couldn't write to \(folderName). Check there's space, or choose another folder."
+        case .unreadable:
+            problem = "Tether can't read back the backup it just made, so all the older ones in \(folderName) stay. "
+                + "To have this repaired, open Help and data, then Log, and share the log."
         case .earlierNotKept:
             problem = "Tether couldn't make sure the backups already in \(folderName) are kept, so it wrote nothing. "
                 + "Check that you're online and there's space, then back up again, or choose another folder."
@@ -220,7 +223,7 @@ final class BackupManager: ObservableObject {
     }
 
     private enum WriteFailure: Sendable {
-        case unreachable, unwritable, earlierNotKept
+        case unreachable, unwritable, unreadable, earlierNotKept
     }
 
     private struct WriteResult: Sendable {
@@ -246,10 +249,13 @@ final class BackupManager: ObservableObject {
             Logbook.shared.add("backup: \(name) couldn't be encoded (\(describe(error)))")
             return WriteResult(failure: .unwritable)
         }
-        // A backup Tether can't read back would be a bug in Tether: say so in the log, and write it anyway.
+        // A backup Tether can't read back would be a bug in Tether. It is written anyway, for a build that can read it, but
+        // no other backup makes room for it: they may be the only ones that can be restored.
+        var isReadable = true
         do {
             _ = try TetherBackup.decode(raw, now: Date())
         } catch {
+            isReadable = false
             Logbook.shared.add("backup: \(name) wouldn't restore (\(detail(error)))")
         }
         var stale = false
@@ -273,6 +279,10 @@ final class BackupManager: ObservableObject {
         }
         var missing: [Date]?
         switch target {
+        case .daily where !isReadable:
+            if let today = contents(of: name, in: folder), (try? TetherBackup.decode(today, now: Date())) != nil {
+                return WriteResult(failure: .unreadable, freshBookmark: fresh)
+            }
         case .daily(_, let before):
             guard let before else { break }
             guard let files = fileNames(in: folder),
@@ -293,6 +303,7 @@ final class BackupManager: ObservableObject {
         }
         Logbook.shared.add("backup: wrote \(name), \(raw.count / 1024) KB")
         if case .daily(let day, _) = target {
+            guard isReadable else { return WriteResult(failure: .unreadable, freshBookmark: fresh) }
             missing = removeOutdated(in: folder, today: day, beside: backup) ?? missing
         }
         return WriteResult(failure: nil, freshBookmark: fresh, earlier: missing)

@@ -163,7 +163,7 @@ private struct HeartDayChart: View {
         .chartXSelection(value: $selected)
         .chartXScale(domain: detail.start...detail.end)
         .chartYScale(domain: scale)
-        .healthHourAxis(every: 6)
+        .healthHourAxis(every: 6, in: detail.start...detail.end)
         .healthValueAxis()
         .frame(height: 230)
     }

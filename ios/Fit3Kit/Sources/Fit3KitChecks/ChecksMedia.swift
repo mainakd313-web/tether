@@ -417,8 +417,9 @@ private struct ForecastSample {
         + "\"apparent_temperature\":36.2,\"is_day\":1,\"weather_code\":0,\"wind_speed_10m\":4.1"
     /// Answers kept from earlier builds don't have the last three hourly lists.
     var hasAllLists = true
-    /// Hours, counted from the first one, without a temperature.
+    /// Hours, counted from the first one, without a temperature, and what stands there.
     var gaps: Set<Int> = []
+    var gapValue = "null"
     var rain = "20"
     var firstTime = "\(midnight)"
 
@@ -433,7 +434,7 @@ private struct ForecastSample {
         return Data("""
             {"timezone":"Asia/Kolkata","current":{\(current)},
              "hourly":{"time":\(list { $0 == 0 ? firstTime : String(Self.midnight + $0 * 3600) }),
-                       "temperature_2m":\(list { gaps.contains($0) ? "null" : Self.night($0) ? "19.0" : "31.0" }),
+                       "temperature_2m":\(list { gaps.contains($0) ? gapValue : Self.night($0) ? "19.0" : "31.0" }),
                        "precipitation_probability":\(list { _ in rain }),
                        "weather_code":\(list { Self.night($0) ? "95" : "2" }),
                        "is_day":\(list { Self.night($0) ? "0" : "1" })\(hasAllLists ? more : "")},
@@ -519,6 +520,9 @@ private func forecastChecks() {
     gap.gaps = [46]
     check(text(gap.report(after: 8.6)) == measured,
           "weather: without a value for this hour the measured ones stay (got \(text(gap.report(after: 8.6))))")
+    gap.gapValue = "1e300"
+    check(text(gap.report(after: 8.6)) == measured,
+          "weather: nor does one that can't be a temperature count (got \(text(gap.report(after: 8.6))))")
     var undated = ForecastSample()
     undated.current = undated.current.replacingOccurrences(of: "\"time\":\(ForecastSample.fetched),", with: "")
     check(text(undated.report(after: 0.5)) == measured

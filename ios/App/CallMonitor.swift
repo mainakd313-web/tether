@@ -22,10 +22,9 @@ final class CallMonitor: NSObject, CXCallObserverDelegate {
         case .ringing?:
             band.callRinging()
         case .answered?:
-            band.callAnswered()
-            ringForAnother(than: call, in: callObserver.calls)
-        case .ended(let missed)?:
-            band.callEnded(missed: missed)
+            band.callAnswered()   // the band stays quiet then, also when another call still rings
+        case .ended(let missed, let rang)?:
+            band.callEnded(missed: missed, rang: rang)
             ringForAnother(than: call, in: callObserver.calls)
         case nil:
             break

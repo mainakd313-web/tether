@@ -54,21 +54,29 @@ private func checkOutbox() {
           "a message waits its 10 minutes in full")
     box.removeAll()
     var dropped: [String] = []
-    for index in 0..<53 {
+    for index in 0..<23 {
         dropped += box.add(message("\(index)", at: noon.addingTimeInterval(Double(index))), now: noon).map(\.text)
     }
-    check(dropped == ["0", "1", "2"] && box.count == 50 && box.items.last?.text == "52",
-          "at most 50 wait, and the oldest are given up first")
+    check(dropped == ["0", "1", "2"] && box.count == 20 && box.items.last?.text == "22",
+          "at most 20 wait, and the oldest are given up first")
 }
 
 /// What came twice shows once, and what was written twice shows twice.
 private func checkRepeatedMessages() {
-    /// Which of these messages show: the text, the app it came from, and when it came.
-    func shown(_ messages: [(String, ForwardedApp, Double)]) -> [Double] {
+    /// Which of these messages show: the text, the app it came from, and when it came. Shortcuts was busy with each
+    /// one that shows for `busy` seconds, less when the next one comes sooner.
+    func shown(_ messages: [(String, ForwardedApp, Double)], busy: Double = 0.3) -> [Double] {
         var recent = RecentMessages()
+        var running: (item: Outbox.Item, until: Double)?
         return messages.filter { text, app, second in
-            let at = noon.addingTimeInterval(second)
-            return !recent.isDuplicate(message(text, at: at, app: app), now: at)
+            if let last = running, last.until <= second {
+                recent.finished(last.item, now: noon.addingTimeInterval(last.until))
+                running = nil
+            }
+            let at = noon.addingTimeInterval(second), item = message(text, at: at, app: app)
+            guard !recent.isDuplicate(item, now: at) else { return false }
+            running = (item, second + busy)
+            return true
         }.map(\.2)
     }
     check(shown([("hi", .messages, 0), ("hi", .other, 0.4)]) == [0], "a text through both shortcuts shows once")
@@ -80,6 +88,12 @@ private func checkRepeatedMessages() {
           "a word written twice shows twice, also through both shortcuts")
     check(shown([("ok", .whatsapp, 0), ("ok", .telegram, 1)]) == [0, 1], "the same word in two chat apps is two messages")
     check(shown([("ok", .messages, 0), ("ok", .other, 31)]) == [0, 31], "half a minute later it's a new one in any case")
+    // While the band is away, a shortcut is busy for 10 seconds with each message, and with 14 when it doesn't answer.
+    check(shown([("hi", .messages, 0), ("hi", .messages, 14.3)], busy: 14) == [0],
+          "a shortcut that ran twice shows its message once, also when the band is away")
+    check(shown([("hi", .messages, 0), ("hi", .messages, 5)], busy: 14) == [0], "and when both runs are at it together")
+    check(shown([("hi", .messages, 0), ("hi", .other, 14.3)], busy: 14) == [0], "or when the other shortcut comes after it")
+    check(shown([("hi", .messages, 0), ("hi", .messages, 18)], busy: 14) == [0, 18], "but later it is a new message")
 }
 
 private func checkMessageWords() {
@@ -334,6 +348,20 @@ private func checkCallTracker() {
     _ = [report(first), report(second), report(second, connected: true)]
     check(report(second, connected: true, ended: true) == .ended(missed: false),
           "an older call whose end iOS never told doesn't keep a later one from ending")
+
+    // When a missed call was.
+    func missed(after seconds: Double, connected: Bool = false) -> CallTracker.Event? {
+        var tracker = CallTracker()
+        let id = UUID()
+        _ = tracker.update(id, outgoing: false, connected: false, ended: false, now: noon)
+        return tracker.update(id, outgoing: false, connected: connected, ended: true, now: noon.addingTimeInterval(seconds))
+    }
+    check(missed(after: 45) == .ended(missed: true, rang: nil) && missed(after: 90) == .ended(missed: true, rang: nil),
+          "a call that rings out was missed now")
+    check(missed(after: 1200) == .ended(missed: true, rang: noon),
+          "one whose end iOS tells 20 minutes later was missed when it rang")
+    check(missed(after: 1200, connected: true) == .ended(missed: false, rang: nil), "one that was answered wasn't")
+    check(missed(after: -3600) == .ended(missed: true, rang: nil), "nor does a clock set back make it late")
 }
 
 // MARK: Times

@@ -176,7 +176,7 @@ private struct SleepStagesChart: View {
         .chartYScale(domain: HealthStyle.stageRows)
         .chartXScale(domain: span)
         .chartLegend(.hidden)
-        .healthHourAxis(every: labels.every, labels.unit)
+        .healthHourAxis(every: labels.every, labels.unit, in: span)
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
@@ -377,7 +377,7 @@ private struct SleepWeekChart: View {
         }
         .chartForegroundStyleScale(domain: HealthStyle.sleepLabels, range: HealthStyle.sleepColors)
         .chartLegend(.hidden)
-        .healthDayAxis(every: 1, format: Date.FormatStyle.dateTime.weekday(.narrow))
+        .healthDayAxis(every: 1, format: Date.FormatStyle.dateTime.weekday(.narrow), in: nil)
         .chartYAxis {
             AxisMarks(position: .leading) { value in
                 AxisGridLine().foregroundStyle(Palette.hairline)

@@ -418,6 +418,28 @@ private func callChecks() {
             $0.say(SapService.call, [1])
         }
         check(declined == [ring, idle, ring, idle, missed], "or once the band was told to be quiet (\(declined))")
+
+        let two = told {
+            $0.link()
+            rings($0)
+            $0.clock.advance(10)
+            rings($0)                       // another call, and the first one is answered at once
+            $0.clock.advance(0.2)
+            $0.session.callAnswered()
+            $0.clock.advance(70)
+        }
+        check(two == [ring, talk], "an answer quiets the band, also when another call has just come (\(two))")
+        let slept = SessionRig()
+        slept.link()
+        rings(slept)
+        slept.clock.advance(20)
+        slept.session.stopRinging(reason: "timeout")   // iOS is about to suspend Tether
+        let rang = slept.clock.now.addingTimeInterval(-20)
+        slept.clock.advance(1200)
+        slept.session.callEnded(missed: true, name: "Missed call", lateName: "Missed call earlier", at: rang)
+        slept.clock.advance(3)
+        check(slept.callMessages.last == CallCodec.missedCallPacket(name: "Missed call", number: "", when: rang),
+              "a call whose end Tether hears of 20 minutes later shows with the time it rang")
     }
 
     do { // the phone's clock is set back

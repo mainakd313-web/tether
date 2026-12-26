@@ -7,12 +7,22 @@ public struct CallTracker {
     public enum Event: Equatable {
         case ringing
         case answered
-        case ended(missed: Bool)
+        /// `rang` is when a missed call rang, when Tether hears so much later that it's over that nobody would have let
+        /// it ring that long. Nil: it's over now.
+        case ended(missed: Bool, rang: Date? = nil)
     }
 
-    /// The calls that ring and the answered ones, each with its place in the order they came in.
-    private var ringing: [UUID: Int] = [:]
-    private var answered: [UUID: Int] = [:]
+    /// Nobody lets a call ring longer than this. When Tether hears of the end later, iOS had suspended it meanwhile.
+    public static let longestUnanswered: TimeInterval = 90
+
+    /// A call's place in the order they came in, and when Tether heard that it rings.
+    private struct Heard {
+        let place: Int
+        let at: Date
+    }
+
+    private var ringing: [UUID: Heard] = [:]
+    private var answered: [UUID: Heard] = [:]
     private var count = 0
 
     public init() {}
@@ -20,22 +30,23 @@ public struct CallTracker {
     /// What one report means for the band; nil when the band has nothing to do. `connected` is still true in the
     /// report of the end of a call that was answered, so such a call isn't missed, whether or not Tether was told
     /// when it was answered. When such a call ends while a later one rings, the band rings on for that one.
-    public mutating func update(_ id: UUID, outgoing: Bool, connected: Bool, ended: Bool) -> Event? {
+    public mutating func update(_ id: UUID, outgoing: Bool, connected: Bool, ended: Bool, now: Date = Date()) -> Event? {
         if ended {
             let rang = ringing.removeValue(forKey: id)
-            guard let place = rang ?? answered.removeValue(forKey: id) else { return nil }
+            guard let call = rang ?? answered.removeValue(forKey: id) else { return nil }
             let missed = rang != nil && !connected
-            if !missed && ringing.values.contains(where: { $0 > place }) { return nil }
-            return .ended(missed: missed)
+            if !missed && ringing.values.contains(where: { $0.place > call.place }) { return nil }
+            let late = missed && now.timeIntervalSince(call.at) > Self.longestUnanswered
+            return .ended(missed: missed, rang: late ? call.at : nil)
         }
         if connected {
-            guard let place = ringing.removeValue(forKey: id) else { return nil }
-            answered[id] = place
+            guard let call = ringing.removeValue(forKey: id) else { return nil }
+            answered[id] = call
             return .answered
         }
         guard !outgoing, ringing[id] == nil else { return nil }
         count += 1
-        ringing[id] = count
+        ringing[id] = Heard(place: count, at: now)
         return .ringing
     }
 }

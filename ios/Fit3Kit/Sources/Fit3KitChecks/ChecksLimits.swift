@@ -63,6 +63,11 @@ private enum LimitChecks {
         let stored = saved.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         check((stored?["stages"] as? [Any])?.count == 10_000,
               "at most 10,000 stages are stored: \(String(describing: (stored?["stages"] as? [Any])?.count))")
+
+        // The band sends the night again, and has thought better of its stages.
+        s.addSleepStages([SleepStageRecord(sleepId: "night", start: from, end: to, kind: 40_002)], now: date(now))
+        let again = s.latestSleep()?.stages
+        check(again?.light == 420 && again?.deep == 0, "sent again with others, only the new ones count: \(String(describing: again))")
     }
 
     static func manyReadings() {

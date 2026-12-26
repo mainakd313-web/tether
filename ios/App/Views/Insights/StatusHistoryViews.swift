@@ -106,7 +106,7 @@ private struct StatusHistoryChart: View {
                 AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
-        .healthDayAxis(every: 7, format: Date.FormatStyle.dateTime.day().month(.abbreviated))
+        .healthDayAxis(every: 7, format: Date.FormatStyle.dateTime.day().month(.abbreviated), in: domain)
         .frame(height: 180)
     }
 

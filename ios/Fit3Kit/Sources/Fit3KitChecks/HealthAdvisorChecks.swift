@@ -33,6 +33,10 @@ func runHealthAdvisorChecks() {
     store.addStepBins(bins, now: now)
     store.addVitals(vitals, now: now)
 
+    func grouped(_ n: Int, _ region: String) -> String { HealthAdvisor.grouped(n, locale: Locale(identifier: region)) }
+    check(grouped(7_421, "en_US") == "7,421" && grouped(7_421, "en_DE") == "7.421" && grouped(128_421, "en_IN") == "1,28,421",
+          "numbers are written as the iPhone's region writes them")
+
     let brief = HealthAdvisor.brief(store, now: now)
     check(brief.normal(.sleep)?.typical == 450 && brief.normal(.sleep)?.days == 14, "your normal sleep from past nights")
     check(brief.normal(.steps)?.typical == 7_800 && brief.normal(.steps)?.typicalByNow == 4_200,
