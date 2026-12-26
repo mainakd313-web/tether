@@ -10,6 +10,7 @@ struct HelpAndDataView: View {
     @ObservedObject private var backups = BackupManager.shared
     @ObservedObject private var appleHealth = AppleHealth.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The Band tab's namespace: the screens these rows open grow out of them.
     let namespace: Namespace.ID
     @State private var confirmDelete = false
@@ -53,6 +54,8 @@ struct HelpAndDataView: View {
         }
         .screenBackground()
         .navigationTitle("Help and data")
+        // Too long for a large title at the accessibility text sizes: it would be cut off.
+        .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
         .task {
             await permissions.refresh()
         }

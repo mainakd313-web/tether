@@ -175,6 +175,7 @@ struct ShortcutStepCard<Extra: View>: View {
     let text: String
     private let extra: Extra
     @ScaledMetric(relativeTo: .subheadline) private var badge: CGFloat = 28
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(number: Int, text: String, @ViewBuilder extra: () -> Extra) {
         self.number = number
@@ -184,7 +185,10 @@ struct ShortcutStepCard<Extra: View>: View {
 
     var body: some View {
         let spoken = "Step \(number). \(text.replacingOccurrences(of: "**", with: ""))"
-        HStack(alignment: .top, spacing: 14) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        layout {
             Text("\(number)")
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()

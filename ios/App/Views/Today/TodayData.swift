@@ -364,6 +364,8 @@ struct TodaySnapshot: Equatable {
     /// How many past days or nights of those 4 weeks have each number: a usual needs a week of them.
     var usualDays: [HealthNormal.Metric: Int] = [:]
     var lastSync: Date?
+    /// The band has synced today, or something from today is here. Before that a 0 isn't measured, only not known yet.
+    var knowsToday = false
 
     /// The newest sleep: last night's, an older one, or a nap on a day without a night.
     var lastNight: SleepNightDetail? { nights.last }
@@ -431,6 +433,7 @@ enum HealthReader {
         s.normals = usual.normals
         s.usualDays = usual.days
         s.lastSync = store.lastSync
+        s.knowsToday = s.activity.hasData || store.lastSync.map { store.dayKey($0) == today } ?? false
         return s
     }
 

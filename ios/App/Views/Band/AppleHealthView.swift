@@ -124,7 +124,7 @@ struct AppleHealthView: View {
             }
             InstallButton(title: health.setupStopped == nil ? install : "Try again",
                           systemImage: "heart.text.square", start: { await AppleHealth.shared.setUp() })
-            DisclosureGroup("Do it by hand") {
+            DisclosureGroup {
                 VStack(alignment: .leading, spacing: 10) {
                     NumberedStep(1, "Turn on Loopback in WireGuard. In a-Shell mini, type siboot and press Return.")
                     NumberedStep(2, "In siboot, tap Tools, then Entitlements, then Load App IDs. Tap Tether, tick HealthKit and tap Enable 1.")
@@ -142,6 +142,9 @@ struct AppleHealthView: View {
                     .padding(.top, 4)
                 }
                 .padding(.top, 8)
+            } label: {
+                Text("Do it by hand")
+                    .multilineTextAlignment(.leading)
             }
             .font(.subheadline.weight(.semibold))
             .tint(Palette.accent)

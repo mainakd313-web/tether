@@ -27,7 +27,7 @@ struct BandHeroCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if link == .noBand && band.found.isEmpty {
+            if link == .noBand && band.found.isEmpty && band.statusText != BandManager.noneFound {
                 Text("Wake the band's screen and keep it next to your iPhone, then search.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -174,6 +174,7 @@ struct BandChooser: View {
                 if searching {
                     HStack(spacing: 8) {
                         ProgressView()
+                            .tint(.white)
                         Text("Stop searching")
                     }
                     .frame(maxWidth: .infinity)
