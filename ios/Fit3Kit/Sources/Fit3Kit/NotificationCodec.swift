@@ -8,7 +8,6 @@ import Foundation
 /// Notification Agent (service 7) packets.
 public enum NotificationCodec {
     public static let newWithPopup = 0
-    public static let deleteFromMobile = 1
     public static let deleteFromBand = 2
     public static let iconRequestId = 3
     public static let showOnDevice = 4
@@ -251,11 +250,6 @@ public enum NotificationCodec {
     }
 
     // MARK: Delete and clear
-
-    /// Official makeNotiDeletedFromMobileComponent: fixed request 1, parameter 1 = sequence (LE32).
-    public static func deleteFromMobileRequest(sequence: Int32) -> [UInt8] {
-        SAMessage.fixedRequest(deleteFromMobile, SAMessage.intParam(1, sequence))
-    }
 
     /// Clears every notification on the band.
     public static let clearAllFromMobileRequest: [UInt8] = SAMessage.fixedRequest(clearAllFromMobile)

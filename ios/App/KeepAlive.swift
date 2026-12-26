@@ -25,7 +25,6 @@ final class KeepAlive: ObservableObject {
 
     private static let enabledKey = "keepAlive.enabled"
     private var player: AVAudioPlayer?
-    private var observers: [NSObjectProtocol] = []
     private var restartPending = false
 
     private init() {
@@ -99,8 +98,7 @@ final class KeepAlive: ObservableObject {
 
     private func observe() {
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
-                                            queue: .main) { [weak self] note in
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
             if type == .began {
@@ -108,18 +106,17 @@ final class KeepAlive: ObservableObject {
             } else {
                 self?.restartSoon()
             }
-        })
-        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil,
-                                            queue: .main) { [weak self] _ in
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil,
+                           queue: .main) { [weak self] _ in
             guard let self else { return }
             self.player = nil
             self.setRunning(false)
             self.restartSoon()
-        })
-        observers.append(center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil,
-                                            queue: .main) { [weak self] _ in
+        }
+        center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             self?.reconcile()
-        })
+        }
     }
 
     /// One second of 8 kHz, 16-bit mono silence as a WAV file, made in memory.

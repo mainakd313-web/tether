@@ -97,7 +97,7 @@ extension UIColor {
     }
 }
 
-/// The link's colour and symbol, for status dots, the band's halo and the status capsule.
+/// The link's colour, for status dots, the band's halo and the status capsule.
 extension BandManager.Link {
     var tint: Color {
         switch self {
@@ -105,17 +105,6 @@ extension BandManager.Link {
         case .failed: return .red
         case .bluetoothOff, .noBand: return .gray
         default: return .orange       // on its way: searching, connecting, setting up, out of reach
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .ready: return "checkmark.circle.fill"
-        case .waiting: return "wave.3.right"
-        case .failed: return "exclamationmark.triangle.fill"
-        case .bluetoothOff: return "bolt.horizontal.circle"
-        case .noBand: return "plus.circle"
-        default: return "antenna.radiowaves.left.and.right"
         }
     }
 
@@ -169,7 +158,6 @@ extension View {
 enum Radius {
     static let card: CGFloat = 26
     static let inner: CGFloat = 16
-    static let chip: CGFloat = 12
 }
 
 enum Spacing {
@@ -371,10 +359,6 @@ enum Format {
             return Swift.min(moment, Date()).formatted(.relative(presentation: .named))
         }
         return "on " + together(clock.formatted(.dateTime.day().month(.abbreviated)))
-    }
-
-    static func time(_ ms: Int64) -> String {
-        date(ms).formatted(date: .omitted, time: .shortened)
     }
 
     static func clock(_ date: Date) -> String {

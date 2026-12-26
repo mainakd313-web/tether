@@ -63,7 +63,7 @@ private enum ClockChecks {
                                distance: 2_000)], now: now)
         s.addStepBins([steps(walk, 90)], now: now)
         let week = WeekReport.make(s, now: now, firstWeekday: 2), last = WeekReport.make(s, now: now, weeksBack: 1, firstWeekday: 2)
-        check(week.first == "2026-12-28" && week.workouts.isEmpty && last.workouts.map(\.id) == ["sunday"],
+        check(week.days.first?.day == "2026-12-28" && week.workouts.isEmpty && last.workouts.map(\.id) == ["sunday"],
               "a walk on Sunday evening in London belongs to the week that ends, although it was Monday at home before the flight")
         check(week.totalSteps == 40 && last.totalSteps == 590, "as its steps do")
     }

@@ -198,7 +198,6 @@ public enum OpenMeteo {
             sunrise: date(r.daily.sunrise.flatMap { value($0, today) }),
             sunset: date(r.daily.sunset.flatMap { value($0, today) }),
             hours: hours,
-            fahrenheit: false,
             days: days,
             uvIndex: r.daily.uvIndex.flatMap { value($0, today) },
             windKph: wind,

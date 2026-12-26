@@ -61,10 +61,10 @@ check(limited.allSatisfy { $0.count <= 182 }, "maxFrame respected")
 check(OobeCodec.deviceStatusRequest == [0x02, 0x01, 0x00], "device status")
 check(OobeCodec.userAgreementRequest == [0x84, 0x01, 0x01], "agreement")
 let initSettings = OobeCodec.initSettingsRequest(date: Date(timeIntervalSince1970: 1_700_000_000),
-                                                 timeZone: TimeZone(identifier: "Europe/Moscow")!, localeId: 57)
+                                                 offset: 10_800, localeId: 57, hour24: true)
 check(initSettings.hex == "830139000200030a313730303030303030300400302a0501", "init settings matches PC client (got \(initSettings.hex))")
 let ist = OobeCodec.initSettingsRequest(date: Date(timeIntervalSince1970: 1_700_000_000),
-                                        timeZone: TimeZone(identifier: "Asia/Kolkata")!, localeId: 13, hour24: false)
+                                        offset: 19_800, localeId: 13, hour24: false)
 check(ist.suffix(6) == [4, 0, 0x58, 0x4d, 5, 0], "IST offset +19800s (got \(ist.hex))")
 check(OobeCodec.responseId([0x43]) == 3 && OobeCodec.responseId([0x03]) == nil && OobeCodec.responseId([]) == nil, "oobe response ids")
 
@@ -81,7 +81,6 @@ check(BandLanguages.localeId(forLanguageTag: "en-IN") == 13, "en-IN -> en")
 check(BandLanguages.localeId(forLanguageTag: "en-US") == 100, "en-US")
 check(BandLanguages.localeId(forLanguageTag: "hi-IN") == 24, "hi")
 check(BandLanguages.localeId(forLanguageTag: "ta-IN") == 13, "unsupported -> en")
-check(SettingsCodec.languagePacket(localeId: 100) == [0x01, 4, 100, 0], "language packet")
 
 // --- Notifications ------------------------------------------------------------
 check(NotificationCodec.iconCapabilityRequest == [0x0d], "icon capability request")
@@ -96,27 +95,24 @@ check(withCategory[1] == 11, "category bumps param count")
 check(try SapCodec.decodeFrame(SapCodec.encodeSingle(service: 7, message: n, transportMtu: 500)).serviceId == 7, "notification frames")
 let longText = String(repeating: "नमस्ते ", count: 50)
 let truncated = NotificationCodec.newNotification(sequence: 1, title: longText, text: longText, appName: "x", packageName: "y", when: Date(), appId: 20)
-check(String(bytes: truncated, encoding: .utf8) != nil || true, "long text encodes")
 check(truncated.count < 300, "long text truncated (\(truncated.count))")
 
 check(NotificationCodec.parseAck([0x40, 1, 42, 0, 0, 0, 11, 1])! == (42, true), "ack")
 check(NotificationCodec.parseAck([0x40, 1, 42]) == nil, "short ack rejected")
 check(NotificationCodec.parseBandCommand([0x02, 0x01, 5, 0, 0, 0]) == .delete(sequence: 5), "band delete")
 check(NotificationCodec.parseBandCommand([0x09]) == .clearAll, "band clear all")
-check(NotificationCodec.deleteFromMobileRequest(sequence: 5) == [0x01, 1, 5, 0, 0, 0], "delete from mobile")
 
 // --- Software version ---------------------------------------------------------
 check(SapCodec.findSoftwareVersion(Array("xxR390XXU0AZA3\0yy".utf8)) == "R390XXU0AZA3", "software version")
 
 // --- Watch faces -----------------------------------------------------------------
 let faceEntry = "18080450050130060e77665f6e616d652d303030383000080209000a020b010c00"
-let inst = WatchFaceCodec.parseInstalledFaces(h("c10301" + faceEntry))
-check(inst?.count == 1 && inst?[0].id == 80 && inst?[0].sampler == 2 && inst?[0].current == true, "installed faces")
 let allFaces = WatchFaceCodec.parseAllFacesInfo(h("c00050010a02010301" + faceEntry))
 check(allFaces?.maximum == 10 && allFaces?.currentId == 80 && allFaces?.faces.count == 1, "all faces info")
-check(WatchFaceCodec.parseInstalledFaces(h("410301180204161d03"))?.first?.id == 22, "simple face list")
-check(WatchFaceCodec.parseInstalledFaces(h("c10302180204160800")) == nil, "missing entry rejected")
-check(WatchFaceCodec.parseInstalledFaces(h("c1030118020416080000")) == nil, "trailing data rejected")
+check(allFaces?.faces.first?.id == 80 && allFaces?.faces.first?.sampler == 2 && allFaces?.faces.first?.current == true, "its face")
+check(WatchFaceCodec.parseAllFacesInfo(h("400016010a02010301180304161d030b01"))?.faces.first?.id == 22, "simple face list")
+check(WatchFaceCodec.parseAllFacesInfo(h("c00016010a02020302180304160800" + "0b01")) == nil, "missing entry rejected")
+check(WatchFaceCodec.parseAllFacesInfo(h("c00016010a02010301180304160800" + "0b0100")) == nil, "trailing data rejected")
 check(WatchFaceCodec.parseAllFacesInfo(h("c00016010a02020300")) == nil, "count mismatch rejected")
 check(WatchFaceCodec.setCurrentFaceRequest(id: 22, sampler: 3) == h("0304161d03"), "set face request")
 let faceSel = WatchFaceCodec.parseSelection(h("4304161d03"))
@@ -201,7 +197,7 @@ let capturedSteps = hx("""
     14 00 00 00 00 15 15 00 00 00 16 E0 38 00 00 17 03 00
     """)
 do {
-    let bins = HealthCodec.parseStepBins(capturedSteps) ?? []
+    let bins = HealthCodec.parseSyncData(capturedSteps).steps
     check(bins.map(\.count) == [8, 21], "captured step bins")
     check(bins.reduce(0) { $0 + $1.walk } == 29, "captured walk steps")
     check(abs((bins.first?.distance ?? 0) - 7.565) < 0.01, "captured distance")
@@ -221,7 +217,7 @@ do {
         13 6B 4E 64 3F 14 00 00 00 00 15 18 00 00 00 16 80 3E 00 00 17 03 05 19
         01 19 02 4C 27 03 05 03 04 66 A8 19 45 05 DB A8 19 45 06 DB A8 19 45 07 00
         """)
-    let bins = HealthCodec.parseStepBins(beta15) ?? []
+    let bins = HealthCodec.parseSyncData(beta15).steps
     check(bins.map(\.count) == [11, 21, 11, 24], "beta15 trace across midnight")
     let moscow = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "Europe/Moscow"))
     let steps27 = bins.filter { moscow.dayKey(Date(timeIntervalSince1970: TimeInterval($0.start) / 1000)) == "2026-09-27" }
@@ -251,7 +247,7 @@ do { // two 3F chunks carrying 118 steps, plus trailing bytes that look like a s
     check(a != nil && a?.payload == nil && a?.reply == nil, "first chunk buffered")
     let b = rx.accept(chunk(2, 1, payload[90...]))
     check(b?.payload == payload && b?.reply == [0x3e, 0x09, 2, 0, 0, 0], "large data reassembled + acked")
-    check((HealthCodec.parseStepBins(b?.payload ?? []) ?? []).reduce(0) { $0 + $1.count } == 118, "118 steps from chunks")
+    check(HealthCodec.parseSyncData(b?.payload ?? []).steps.reduce(0) { $0 + $1.count } == 118, "118 steps from chunks")
     check(HealthCodec.replyFor(b?.payload ?? []).reply == [0x42, 2, 0xe0, 0x6d, 0x28, 4, 2, 1, 1], "chunked batch inner ack")
     let rx2 = LargeDataReceiver()
     _ = rx2.accept([0x3f, 0x08, 0, 0, 0, 0, 1, 2])
@@ -289,20 +285,21 @@ do { // vitals
         return out
     }
     let now = ms("2026-09-27T08:00:00Z")
-    let hr = HealthCodec.parseVitals(vital(10, [[1] + bandSeconds(now - 120_000), [2] + bandSeconds(now - 60_000), [32, 75], [33, 60], [34, 90]]))?.first
+    let hr = HealthCodec.parseSyncData(vital(10, [[1] + bandSeconds(now - 120_000), [2] + bandSeconds(now - 60_000), [32, 75], [33, 60], [34, 90]])).vitals.first
     check(hr?.value == 75 && hr?.min == 60 && hr?.max == 90 && hr?.at == now - 60_000, "heart rate record")
-    let stress = HealthCodec.parseVitals(vital(19, [[1] + bandSeconds(now), [96, 42], [102, 20], [103, 70]]))?.first
-    let spo2 = HealthCodec.parseVitals(vital(112, [[1] + bandSeconds(now), [169, 97], [170, 78]]))?.first
+    let stress = HealthCodec.parseSyncData(vital(19, [[1] + bandSeconds(now), [96, 42], [102, 20], [103, 70]])).vitals.first
+    let spo2 = HealthCodec.parseSyncData(vital(112, [[1] + bandSeconds(now), [169, 97], [170, 78]])).vitals.first
     check(stress?.value == 42 && stress?.min == 20 && spo2?.value == 97, "stress + SpO2 records")
     let end = now - 60_000
-    let sl = HealthCodec.parseVitals(vital(16, [[1] + bandSeconds(end - 440 * 60_000), [2] + bandSeconds(end), [83, 82]]))?.first
+    let sl = HealthCodec.parseSyncData(vital(16, [[1] + bandSeconds(end - 440 * 60_000), [2] + bandSeconds(end), [83, 82]])).vitals.first
     check(sl.map { ($0.end ?? 0) - ($0.start ?? 0) } == 440 * 60_000 && sl?.score == 82, "sleep episode + score")
     var badPkt = vital(112, [[1] + bandSeconds(now), [169, 98]])
     badPkt[7] = 0x7f
-    check(HealthCodec.parseVitals(badPkt) == nil, "malformed length rejected")
+    let bad = HealthCodec.parseSyncData(badPkt)
+    check(bad.vitals.isEmpty && bad.params.map(\.read) == [false], "malformed length rejected")
     // A field Tether doesn't know ends its record: the fields before it count, and so do the next records.
-    let cutHeart = HealthCodec.parseVitals(vital(10, [[1] + bandSeconds(now - 60_000), [32, 75], [99, 1], [33, 60]]))
-    check(cutHeart?.count == 1 && cutHeart?.first?.value == 75 && cutHeart?.first?.min == nil,
+    let cutHeart = HealthCodec.parseSyncData(vital(10, [[1] + bandSeconds(now - 60_000), [32, 75], [99, 1], [33, 60]])).vitals
+    check(cutHeart.count == 1 && cutHeart.first?.value == 75 && cutHeart.first?.min == nil,
           "unknown field ends its record; the fields before it are kept")
     func vitals(_ type: UInt8, _ records: [[[UInt8]]]) -> [UInt8] {
         var out: [UInt8] = [0x82, 3, 0xe0, 1, 0, type]
@@ -320,15 +317,15 @@ do { // vitals
         [[117] + nightUuid, [1] + bandSeconds(nightEnd - 7 * 3_600_000), [2] + bandSeconds(nightEnd), [84, 9, 9, 9], [80] + le4(1)],
         [[1] + bandSeconds(nightEnd - 30 * 3_600_000), [2] + bandSeconds(nightEnd - 24 * 3_600_000), [83, 77]],
     ])
-    let nights = HealthCodec.parseVitals(twoNights) ?? []
+    let cutSync = HealthCodec.parseSyncData(twoNights), nights = cutSync.vitals
     check(nights.count == 2 && nights.first?.end == nightEnd && nights.first?.uuid == nightUuid.hex && nights.last?.score == 77,
           "a sleep record with an unknown field keeps its times, and the next record is read")
-    let cutSync = HealthCodec.parseSyncData(twoNights)
     check(cutSync.params.count == 1 && cutSync.params.first?.type == 16 && cutSync.params.first?.read == true &&
           cutSync.unknownFields.map { "\($0.type):\($0.field)" } == ["16:84"],
           "the batch counts as read and the unknown field is reported")
     let overrun = vitals(19, [[[1] + bandSeconds(now), [96, 42], [98] + le4(500), [102, 20]]])
-    check(HealthCodec.parseVitals(overrun)?.first?.value == 42 && HealthCodec.parseSyncData(overrun).unknownFields.count == 1,
+    let overran = HealthCodec.parseSyncData(overrun)
+    check(overran.vitals.first?.value == 42 && overran.unknownFields.count == 1,
           "a blob that runs past its record ends the record too")
     let s0 = ms("2026-10-02T23:00:00Z"), s1 = ms("2026-10-03T07:00:00Z")
     var stagePkt: [UInt8] = [0x82, 3, 0xe0, 1, 0, 17, 0]
@@ -340,10 +337,11 @@ do { // vitals
     stagePkt += [85]; stagePkt += [UInt8](repeating: 1, count: 16)
     stagePkt += [151]; stagePkt += le4(1)
     stagePkt += [153]; stagePkt += le4(1)
-    let stage = HealthCodec.parseSleepStages(stagePkt)?.first
+    let stage = HealthCodec.parseSyncData(stagePkt).stages.first
     check(stage?.start == s0 && stage?.end == s1 && stage?.kind == HealthCodec.SleepStageKind.deep &&
           stage?.sleepId == String(repeating: "01", count: 16), "sleep stage record")
-    check(HealthCodec.parseSleepStages(Array(stagePkt.dropLast())) == nil, "truncated stage rejected")
+    let cutStage = HealthCodec.parseSyncData(Array(stagePkt.dropLast()))
+    check(cutStage.stages.isEmpty && cutStage.params.map(\.read) == [false], "truncated stage rejected")
 }
 
 // --- Store: merging, de-duplication, day totals, sleep -----------------------------
@@ -352,7 +350,7 @@ do {
     defer { try? FileManager.default.removeItem(at: url) }
     let india = TimeZone(identifier: "Asia/Kolkata")
     let store = HealthStore(fileURL: url, timeZone: india)
-    let bins = HealthCodec.parseStepBins(capturedSteps) ?? []
+    let bins = HealthCodec.parseSyncData(capturedSteps).steps
     let nowMs = (bins.last?.start ?? 0) + 3_600_000
     let now = Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000)
     store.addStepBins(bins, now: now)
@@ -589,10 +587,11 @@ func sleepDetailPayload() -> [UInt8] {  // synthetic: the layout of a real recor
 }
 do {
     let payload = sleepDetailPayload()
-    let info = HealthCodec.parseSleepDetail(payload)?.first
-    check(info?.uuid == detailUuid.hex && info?.sleepId == detailNight.hex && info?.at == detailAt &&
-          info?.bytes == payload.count - 11, "sleep detail record read")
-    check(HealthCodec.parseSleepDetail(Array(payload.dropLast())) == nil, "truncated sleep detail rejected")
+    let info = HealthCodec.parseSyncData(payload).sleepDetails.first
+    check(info?.uuid == detailUuid.hex && info?.sleepId == detailNight.hex && info?.at == detailAt,
+          "sleep detail record read")
+    let cutDetail = HealthCodec.parseSyncData(Array(payload.dropLast()))
+    check(cutDetail.sleepDetails.isEmpty && cutDetail.hasSleepDetail, "truncated sleep detail rejected")
     check(HealthCodec.replyFor(payload).reply == [0x42, 2, 0xe0, 0x10, 0x00, 4, 2, 1, 1], "sleep detail ack bytes")
 
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tether-detail-\(UUID().uuidString)")
@@ -605,11 +604,11 @@ do {
     // Four sleeps a day for the 32 days before, the newest first.
     for i in 1...128 {
         let at = detailAt - Int64(i) * 6 * 3_600_000
-        store.addSleepDetail([UInt8(i)], info: SleepDetailInfo(uuid: "n\(i)", sleepId: nil, at: at, bytes: 1), now: now)
+        store.addSleepDetail([UInt8(i)], info: SleepDetailInfo(uuid: "n\(i)", sleepId: nil, at: at), now: now)
     }
     check(store.sleepDetailCount == 120 && store.sleepDetail(detailUuid.hex) == payload && store.sleepDetail("n119") != nil
           && store.sleepDetail("n120") == nil, "sleep detail is kept for four sleeps a day over 30 days, the newest first")
-    let old = SleepDetailInfo(uuid: "old", sleepId: nil, at: detailAt - 32 * 86_400_000, bytes: 1)
+    let old = SleepDetailInfo(uuid: "old", sleepId: nil, at: detailAt - 32 * 86_400_000)
     let few = HealthStore(fileURL: nil)
     check(few.addSleepDetail(payload, info: info, now: now) && few.addSleepDetail([1], info: old, now: now)
           && few.sleepDetailCount == 1, "sleep detail older than the nights it belongs to isn't kept")

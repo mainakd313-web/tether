@@ -1,13 +1,12 @@
-// Checks for the band-feature codecs: settings, tiles, quick panel, apps, watch faces, weather and goals.
+// Checks for the band-feature codecs: settings, watch faces, weather, goals and music.
 // main.swift calls this just before it prints the totals. Vectors come from the Fit3-App unit tests
-// (yuriyurin/Fit3-App, GPL-3.0) and from protocol bytes the owner's band sent (its tile, app and watch-face
-// lists, which carry no personal data).
+// (yuriyurin/Fit3-App, GPL-3.0) and from protocol bytes the owner's band sent (its watch-face list, which carries
+// no personal data).
 import Foundation
 import Fit3Kit
 
 func runFeatureChecks() {
     settingsChecks()
-    orderChecks()
     faceChecks()
     weatherChecks()
     goalChecks()
@@ -27,10 +26,9 @@ private func settingsChecks() {
     check(s?.brightness == 10 && s?.autoBrightness == true && s?.alwaysOnDisplay == false, "full settings: display")
     check(s?.raiseToWake == true && s?.touchToWake == false && s?.autoMedia == false, "full settings: wake and media")
     check(s?.screenTimeout == 60, "full settings: 16-bit timeout 3C 00 reads as 60 s")
-    check(s?.doublePress == 1 && s?.statusIndicator == 0 && s?.vibration == 0, "full settings: raw advanced values")
-    check(s?.wristRight == false && s?.buttonRight == true && s?.syncSleepMode == true, "full settings: wearing")
-    check(s?.showLastApp == 20 && s?.disconnectAlert == 0, "full settings: raw 16-bit parameters 15 and 16")
-    check(s?.sleepModeOn == nil && s?.theatreModeOn == nil, "full settings: mode state comes from its own read")
+    check(s?.raw[17] == 1 && s?.raw[18] == 0 && s?.raw[2] == 0, "full settings: raw advanced values")
+    check(s?.wristRight == false && s?.buttonRight == true, "full settings: wearing")
+    check(s?.raw[15] == 20 && s?.raw[16] == 0, "full settings: raw 16-bit parameters 15 and 16")
     check(BandSettingsCodec.parseFullSettings(Array(captured.dropLast())) == nil, "truncated full settings refused")
     check(BandSettingsCodec.parseFullSettings(captured + [0]) == nil, "full settings with extra bytes refused")
     var badCount = captured
@@ -58,13 +56,6 @@ private func settingsChecks() {
           "timeouts no reference writes are refused (60 s included)")
     check(req(.wristRight(true)) == [0x0a, 0x14, 0x01] && req(.buttonRight(false)) == [0x0a, 0x15, 0x00],
           "wrist and button use message 10")
-    check(req(.sleepMode(true)) == [0x4b, 0x16, 0x01] && req(.sleepMode(false)) == [0x4b, 0x16, 0x00] &&
-          req(.theatreMode(true)) == [0x4d, 0x1b, 0x01] && req(.theatreMode(false)) == [0x4d, 0x1b, 0x00],
-          "sleep and theatre mode sent as responses")
-    check(req(.language(localeId: 100)) == SettingsCodec.languagePacket(localeId: 100) &&
-          req(.language(localeId: 13)) == [0x01, 0x04, 0x0d, 0x00], "language write matches the setup codec")
-    check(req(.language(localeId: 3)) == nil && req(.language(localeId: 70_000)) == nil &&
-          req(.language(localeId: -1)) == nil, "unknown language ids refused")
 
     // Replies to single settings messages.
     check(BandSettingsCodec.parseChangeReply([0x47, 0x0e, 0x3c]) == [14: 60], "timeout reply is one byte")
@@ -78,29 +69,23 @@ private func settingsChecks() {
     check(BandSettingsCodec.parseChangeReply(captured) == nil && BandSettingsCodec.parseChangeReply([0x47]) == nil,
           "full settings and empty replies are not change replies")
     check(BandSettingsCodec.parseChangeReply([0x62, 0x21, 0x01]) == nil, "the band's own message 34 is ignored")
-    check(BandSettingsCodec.parseSleepMode([0x4b, 0x16, 0x01]) == true && BandSettingsCodec.parseTheatreMode([0x4d, 0x1b, 0x00]) == false,
-          "mode replies")
-    for on in [false, true] {
-        check(BandSettingsCodec.parseSleepMode(req(.sleepMode(on)) ?? []) == on, "sleep mode write reads back as \(on)")
-        check(BandSettingsCodec.parseTheatreMode(req(.theatreMode(on)) ?? []) == on, "theatre mode write reads back as \(on)")
+    for on: UInt8 in [0, 1] {
+        check(BandSettingsCodec.parseChangeReply([0x4b, 0x16, on]) == [22: Int(on)], "sleep mode reply \(on)")
+        check(BandSettingsCodec.parseChangeReply([0x4d, 0x1b, on]) == [27: Int(on)], "theatre mode reply \(on)")
     }
-    check(BandSettingsCodec.parseSleepMode([0x4d, 0x1b, 0x01]) == nil && BandSettingsCodec.parseTheatreMode([0x0d]) == nil,
+    check(BandSettingsCodec.parseChangeReply([0x4d, 0x16, 0x01]) == nil && BandSettingsCodec.parseChangeReply([0x0d]) == nil,
           "mode replies need the right message")
-    check(BandSettingsCodec.fullSettingsRequest == [0x20] && BandSettingsCodec.sleepModeRequest == [0x0b] &&
-          BandSettingsCodec.theatreModeRequest == [0x0d] && BandSettingsCodec.screenTimeoutRequest == [0x07], "reads")
+    check(BandSettingsCodec.fullSettingsRequest == [0x20] && BandSettingsCodec.screenTimeoutRequest == [0x07], "reads")
     check(BandSettingsCodec.readBack(after: .brightness(5)) == [0x20] && BandSettingsCodec.readBack(after: .wristRight(true)) == [0x20] &&
-          BandSettingsCodec.readBack(after: .screenTimeout(10)) == [0x07] && BandSettingsCodec.readBack(after: .sleepMode(true)) == [0x0b] &&
-          BandSettingsCodec.readBack(after: .theatreMode(false)) == [0x0d] && BandSettingsCodec.readBack(after: .language(localeId: 13)) == nil,
-          "read-back after each write, as Fit3-App does")
+          BandSettingsCodec.readBack(after: .screenTimeout(10)) == [0x07], "read-back after each write, as Fit3-App does")
 
     // Merging and optimistic updates.
     let full = s ?? BandSettings()
     let merged = full.merging(BandSettingsCodec.parseChangeReply([0x4b, 0x16, 0x01]) ?? [:]).merging([14: 15])
-    check(merged.sleepModeOn == true && merged.screenTimeout == 15 && merged.brightness == 10, "replies merge over full settings")
-    check(full.applying(.brightness(5)).brightness == 5 && full.applying(.theatreMode(true)).theatreModeOn == true,
+    check(merged.raw[22] == 1 && merged.screenTimeout == 15 && merged.brightness == 10, "replies merge over full settings")
+    check(full.applying(.brightness(5)).brightness == 5 && full.applying(.wristRight(true)).wristRight == true,
           "optimistic update")
-    check(full.applying(.brightness(11)) == full && full.applying(.language(localeId: 13)) == full,
-          "invalid or unreadable changes leave the settings alone")
+    check(full.applying(.brightness(11)) == full, "an invalid change leaves the settings alone")
     var edited = BandSettings()
     edited.alwaysOnDisplay = true
     check(edited.raw == [9: 1], "setting a switch writes its parameter")
@@ -112,82 +97,14 @@ private func settingsChecks() {
     for v in -2...70 { all += [.brightness(v), .screenTimeout(v)] }
     for on in [false, true] {
         all += [.autoBrightness(on), .alwaysOnDisplay(on), .raiseToWake(on), .touchToWake(on), .autoMedia(on),
-                .wristRight(on), .buttonRight(on), .sleepMode(on), .theatreMode(on)]
+                .wristRight(on), .buttonRight(on)]
     }
-    for id in -1...300 { all.append(.language(localeId: id)) }
     let writes = all.compactMap { BandSettingsCodec.request(for: $0) }
-    let languages = Set(BandLanguages.ids.values).count
-    check(writes.count == 10 + 5 + 18 + languages, "only in-range writes are built (\(writes.count))")
-    let produced = writes + all.compactMap { BandSettingsCodec.readBack(after: $0) } +
-        [BandSettingsCodec.fullSettingsRequest, BandSettingsCodec.sleepModeRequest, BandSettingsCodec.theatreModeRequest,
-         BandSettingsCodec.screenTimeoutRequest]
+    check(writes.count == 10 + 5 + 14, "only in-range writes are built (\(writes.count))")
+    let produced = writes + all.map { BandSettingsCodec.readBack(after: $0) } +
+        [BandSettingsCodec.fullSettingsRequest, BandSettingsCodec.screenTimeoutRequest]
     check(produced.allSatisfy { !$0.isEmpty && $0[0] & 0x3f != 33 && $0[0] & 0x3f != 43 },
           "no settings API produces reset (33) or restart (43)")
-}
-
-// MARK: - Tiles, quick panel, apps (services 15, 19, 24)
-
-private func orderChecks() {
-    // Sent by the owner's band on every connect.
-    let tilesMessage = h("00011403170201031c0202031d02030308020403040205030102060319020703160208031e02090315020a0302020b" +
-                         "0306020c030302ff030702ff030902ff031402ff031802ff031a02ff031b02ff031f02ff")
-    let appsMessage = h("c00201030a0001010100020102000301030004010400050105000701060008010700090108000c01090006010a")
-
-    let tiles = OrderCodec.parse(.tiles, tilesMessage)
-    check(tiles?.items.count == 20, "tiles: 20 listed")
-    check(tiles?.shown.map(\.id) == [23, 28, 29, 8, 4, 1, 25, 22, 30, 21, 2, 6], "tiles: 12 shown, in order")
-    check(tiles?.shown.map(\.order) == Array(1...12), "tiles: positions 1-12")
-    check(tiles?.items.filter { !$0.visible }.map(\.id) == [3, 7, 9, 20, 24, 26, 27, 31], "tiles: order 0xff is not shown")
-    check(tiles?.shown.map(\.name) == ["Activity", "Sleep", "Health", "Events", "Timer", "Alarm", "Heart rate", "Stress",
-                                       "Blood oxygen", "Exercise", "Weather", "Music"], "tile names")
-    check(tiles?.items.last?.name == "Together" && tiles?.items.last?.order == BandOrder.notShown, "hidden tiles last")
-    check(tiles.flatMap { OrderCodec.setRequest($0) } == [0x01, 0x01, 0x0c] + Array(tilesMessage[3..<51]),
-          "tiles: setting the same list sends the 12 shown tiles")
-
-    let apps = OrderCodec.parse(.apps, appsMessage)
-    check(apps?.items.map(\.id) == [1, 2, 3, 4, 5, 7, 8, 9, 12, 6] && apps?.items.map(\.order) == Array(1...10),
-          "apps: 10 in order")
-    check(apps?.items.map(\.name) == ["Timer", "Media controller", "Find my phone", "Weather", "Calendar", "Alarm",
-                                      "Stopwatch", "World clock", "Calculator", "Camera"], "app names")
-    check(apps.flatMap { OrderCodec.setRequest($0) } == [0x01] + Array(appsMessage.dropFirst()),
-          "apps: the set message mirrors the band's list (01 02 01 03 n, then 00 id 01 position)")
-
-    let two = tiles?.reordered([28, 23])
-    check(two?.shown.map(\.id) == [28, 23] && two?.shown.map(\.order) == [1, 2] && two?.items.count == 20, "tiles reordered")
-    check(two.flatMap { OrderCodec.setRequest($0) } == h("010102031c020103170202"), "two-tile set message")
-    check(tiles?.reordered([28, 3])?.shown.map(\.id) == [28, 3], "a listed but hidden tile can be shown")
-    check(tiles?.reordered([99]) == nil && tiles?.reordered([28, 28]) == nil && tiles?.reordered([]) == nil,
-          "unknown, repeated or no tiles refused")
-    check(tiles?.reordered(Array([23, 28, 29, 8, 4, 1, 25, 22, 30, 21, 2, 6, 3])) == nil, "more than 12 tiles refused")
-    let appsMoved = apps?.reordered([6, 1, 2, 3, 4, 5, 7, 8, 9, 12])
-    check(appsMoved.flatMap { OrderCodec.setRequest($0) }.map { Array($0.prefix(9)) } == h("010201030a00060101"),
-          "apps reordered")
-    check(apps?.reordered([1, 2]) == nil, "apps can't be hidden")
-
-    let panel = OrderCodec.parse(.quickPanel, h("00 0103 0301 0201 030f 0202 0311 02ff"))
-    check(panel?.items.map(\.name) == ["Always on display", "Torch", "Airplane mode"] && panel?.shown.count == 2,
-          "quick panel uses the tile layout")
-    check(panel.flatMap { OrderCodec.setRequest($0) } == h("010102 03010201 030f0202"), "quick panel set message")
-    check(OrderCodec.parse(.tiles, h("0001020305020203060201"))?.items.map(\.id) == [6, 5], "list sorted by position")
-    check(OrderCodec.parse(.tiles, [0x00]) == nil, "a bare header is not a list")
-    check(OrderCodec.parse(.tiles, h("000102")) == nil, "a count with no entries is refused")
-    check(OrderCodec.parse(.tiles, h("000100"))?.items.isEmpty == true, "an empty list is a list")
-    check(OrderCodec.parse(.tiles, h("01011403170201")) == nil, "other message ids are not lists")
-
-    func synthetic(_ ids: [Int], orders: [Int]? = nil) -> BandOrder {
-        BandOrder(kind: .tiles, items: ids.enumerated().map { BandOrder.Item(id: $1, order: orders?[$0] ?? $0 + 1, name: "") })
-    }
-    check(OrderCodec.setRequest(synthetic(Array(1...12))) != nil && OrderCodec.setRequest(synthetic(Array(1...13))) == nil,
-          "at most 12 tiles are set")
-    check(OrderCodec.setRequest(synthetic([4, 4])) == nil && OrderCodec.setRequest(synthetic([0])) == nil &&
-          OrderCodec.setRequest(synthetic([256])) == nil, "repeated or impossible ids refused")
-    check(OrderCodec.setRequest(synthetic([4, 5], orders: [1, 1])) == nil, "repeated positions refused")
-    check(OrderCodec.setRequest(synthetic([4, 5], orders: [0xff, 0xff])) == nil, "a list with nothing shown refused")
-    check(OrderCodec.request(.tiles) == [0x00] && OrderCodec.request(.apps) == [0x00], "list requests")
-    check(BandOrder.Kind.tiles.service == 15 && BandOrder.Kind.quickPanel.service == 19 && BandOrder.Kind.apps.service == 24,
-          "services")
-    check(OrderCodec.name(kind: .tiles, id: 99) == "Tile 99" && OrderCodec.name(kind: .quickPanel, id: 99) == "Quick setting 99" &&
-          OrderCodec.name(kind: .apps, id: 99) == "App 99", "unknown entries keep their number")
 }
 
 // MARK: - Watch faces (service 6)
@@ -218,15 +135,18 @@ private func faceChecks() {
     check(WatchFaceCodec.parseAllFacesInfo([0x00] + list.dropFirst()) == nil, "request header refused")
 
     // A face whose full id doesn't fit in a byte shares its low byte with face 22: never picked by it.
-    let big = hx("c10301 1804 0416 060e77665f6e616d652d303035333400 0802 0b01")
-    let bigFace = WatchFaceCodec.parseInstalledFaces(big)?.first
+    func only(_ entries: String, count: String = "01") -> [WatchFaceCodec.Face]? {
+        WatchFaceCodec.parseAllFacesInfo(hx("c00016 010a 02\(count) 03\(count)" + entries))?.faces
+    }
+    let bigFace = only("1804 0416 060e77665f6e616d652d303035333400 0802 0b01")?.first
     check(bigFace?.id == 534 && bigFace?.wireId == 22 && bigFace?.selectable == false, "full id from the name")
     check(bigFace.flatMap { WatchFaceCodec.selectRequest($0) } == nil && bigFace?.label == "Face 534", "large id not selectable")
-    check(WatchFaceCodec.parseInstalledFaces(hx("c10301 1803 0416 060e77665f6e616d652d303035333500 0802")) == nil,
+    check(only("1804 0416 060e77665f6e616d652d303035333500 0802 0b01") == nil,
           "name and low byte must agree")
-    check(WatchFaceCodec.parseInstalledFaces(hx("c10301 1803 0416 060e77665f6e616d652d2b3035333400 0802"))?.first?.id == 22,
+    check(only("1804 0416 060e77665f6e616d652d2b3035333400 0802 0b01")?.first?.id == 22,
           "only five digits count as a face number")
-    check(WatchFaceCodec.parseInstalledFaces(hx("c10302 1802 0416 0802 1802 0416 0802")) == nil, "repeated face refused")
+    check(only("1803 0416 0802 0b01 1802 0416 0802", count: "02") == nil
+          && only("1803 0416 0802 0b01 1802 0416 0803", count: "02")?.count == 2, "repeated face refused, two styles of it taken")
     check(WatchFaceCodec.Face(id: 300, wireId: 44, sampler: 0, name: nil, current: false).selectable == false &&
           WatchFaceCodec.Face(id: 22, wireId: 23, sampler: 0, name: nil, current: false).selectable == false &&
           WatchFaceCodec.Face(id: 22, wireId: 22, sampler: 0, name: nil, current: false).selectable, "selectable by full id")
@@ -292,7 +212,7 @@ private func weatherChecks() {
         wmoCode: 71, isDay: false, temperature: -3, feelsLike: -6, high: 1, low: -7, yesterdayHigh: 0, yesterdayLow: -5,
         sunrise: at(1_700_000_000), sunset: at(1_700_040_000),
         hours: [.init(time: at(1_700_000_000), temperature: -3, wmoCode: 71, isDay: false, rainChance: 60)],
-        fahrenheit: false, days: [.init(date: at(1_700_080_000), wmoCode: 3, high: 1, low: -5)],
+        days: [.init(date: at(1_700_080_000), wmoCode: 3, high: 1, low: -5)],
         uvIndex: 1, windKph: 12, humidity: 80)
     let packet = WeatherCodec.packet(moscow)
     let expected = hx("""
@@ -320,10 +240,7 @@ private func weatherChecks() {
     var warm = moscow
     warm.temperature = 20
     check(param(weatherParams(WeatherCodec.packet(warm)), 20) == [0x14, 0x00], "20 °C is 14 00, not 00 14 (5120 °C)")
-    var shownInF = warm
-    shownInF.fahrenheit = true
-    check(WeatherCodec.packet(shownInF) == WeatherCodec.packet(warm) && param(weatherParams(WeatherCodec.packet(shownInF)), 6) == [0],
-          "the band always gets °C (Fit3-App never sends °F)")
+    check(param(weatherParams(WeatherCodec.packet(warm)), 6) == [0], "the band always gets °C (Fit3-App never sends °F)")
     for (value, wire) in [(20.5, 21), (-2.5, -2), (-2.6, -3), (1e9, 32_767), (-1e9, -32_768), (Double.nan, 0)] {
         warm.temperature = value
         let bits = UInt16(bitPattern: Int16(wire))
@@ -335,8 +252,7 @@ private func weatherChecks() {
     let sparse = WeatherReport(city: "Testville", region: "Region", country: "Country", timeZoneId: "Asia/Kolkata",
                                updated: at(1_797_000_000), wmoCode: 2, isDay: true, temperature: 24, feelsLike: 25,
                                high: 30, low: 18, yesterdayHigh: nil, yesterdayLow: nil, sunrise: nil, sunset: nil,
-                               hours: [WeatherReport.Hour(time: at(1_797_000_000), temperature: 24, wmoCode: 2, isDay: true)],
-                               fahrenheit: false)
+                               hours: [WeatherReport.Hour(time: at(1_797_000_000), temperature: 24, wmoCode: 2, isDay: true)])
     let sp = weatherParams(WeatherCodec.packet(sparse))
     check(param(sp, 24) == param(sp, 21) && param(sp, 25) == param(sp, 22), "no yesterday: today's high and low")
     check(param(sp, 26) == [0, 0, 0, 0] && param(sp, 27) == [0, 0, 0, 0], "no sunrise or sunset: 0")
@@ -392,8 +308,7 @@ private func weatherChecks() {
     let icons: [Int: Int] = [0: 0, 1: 1, 2: 1, 3: 2, 45: 3, 48: 3, 51: 5, 53: 5, 55: 5, 56: 5, 57: 5, 61: 5, 63: 5, 80: 5,
                              81: 5, 65: 21, 82: 21, 66: 16, 67: 16, 71: 13, 73: 13, 75: 13, 77: 13, 85: 13, 86: 13, 95: 8,
                              96: 8, 99: 8, 52: 2, 97: 2, 100: 2, -1: 2]
-    check(icons.allSatisfy { WeatherCodec.bandIcon(wmoCode: $0.key, isDay: true) == $0.value &&
-                             WeatherCodec.bandIcon(wmoCode: $0.key, isDay: false) == $0.value }, "WMO to band icons")
+    check(icons.allSatisfy { WeatherCodec.bandIcon(wmoCode: $0.key) == $0.value }, "WMO to band icons")
     check(WeatherCodec.conditionName(wmoCode: 2) == "Partly cloudy" && WeatherCodec.conditionName(wmoCode: 96) == "Thunderstorm with hail",
           "condition names")
     check(WeatherCodec.symbolName(wmoCode: 0, isDay: true) == "sun.max.fill" && WeatherCodec.symbolName(wmoCode: 0, isDay: false) == "moon.stars.fill" &&

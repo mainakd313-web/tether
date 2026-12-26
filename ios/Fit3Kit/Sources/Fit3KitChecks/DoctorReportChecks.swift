@@ -13,7 +13,7 @@ func runDoctorReportChecks() {
     check(!empty.hasData && empty.restingAverage == nil && empty.sleepAverage == nil && empty.bedtime == nil
           && empty.spo2Average == nil && empty.stepsAverage == nil && empty.workouts.isEmpty,
           "a report from an empty store has nothing in it")
-    check(empty.days == 14 && empty.firstDay == "2026-12-07" && empty.lastDay == "2026-12-20",
+    check(empty.days == 14 && emptyStore().dayKey(empty.firstDate) == "2026-12-07" && empty.lastDay == "2026-12-20",
           "a two-week report runs up to today")
     check(DoctorReport.make(emptyStore(), now: now, days: 90).days == 30,
           "a report reaches back no further than the 30 days of heart rate and sleep Tether keeps")
@@ -64,9 +64,8 @@ func runDoctorReportChecks() {
     check(two.heartLowest == 58 && two.heartHighest == 90, "the lowest and highest heart rate in the two weeks")
     check(two.sleep.count == 14 && two.sleepAverage == 459 && two.shortNights == 2 && two.naps == 1,
           "two weeks of nights: the average, the short ones under 6 h and the nap")
-    let bed = DoctorReport.clock(two.bedtime ?? 0), up = DoctorReport.clock(two.wake ?? 0)
-    check(two.bedtime == 660 && bed.hour == 23 && bed.minute == 0 && two.wake == 1140 && up.hour == 7 && up.minute == 0,
-          "the middle times of falling asleep and waking up")
+    // In minutes after noon the day before: 23:00 and 7:00.
+    check(two.bedtime == 660 && two.wake == 1140, "the middle times of falling asleep and waking up")
     check(two.stages == nil, "nights without stages give no stage split")
     check(two.spo2.map(\.value) == [89, 93, 97] && two.spo2Average == 93 && two.spo2Lowest == 89
           && two.spo2Under95 == 2 && two.spo2Under90 == 1, "blood oxygen readings in the two weeks, oldest first")
@@ -79,12 +78,8 @@ func runDoctorReportChecks() {
           && two.workouts.first?.heart == nil, "the workouts in the two weeks")
 
     let four = DoctorReport.make(store, now: now, days: 28)
-    check(four.firstDay == "2026-11-23" && four.sleep.count == 28 && four.restingLowest == 50 && four.heartLowest == 50,
+    check(store.dayKey(four.firstDate) == "2026-11-23" && four.sleep.count == 28 && four.restingLowest == 50 && four.heartLowest == 50,
           "four weeks reach the lower resting heart rate of 30 November")
     check(four.spo2.count == 4 && four.stress.count == 4 && four.workouts.map(\.id) == ["walk", "run"],
           "four weeks of readings, and the workouts newest first")
-
-    let midnight = DoctorReport.clock(720), late = DoctorReport.clock(-30), past = DoctorReport.clock(2200)
-    check(midnight.hour == 0 && midnight.minute == 0 && late.hour == 11 && late.minute == 30
-          && past.hour == 0 && past.minute == 40, "times after noon the day before as a clock")
 }

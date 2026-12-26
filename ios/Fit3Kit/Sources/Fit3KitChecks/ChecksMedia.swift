@@ -570,7 +570,7 @@ private func uvChecks() {
         var report = WeatherReport(city: "", region: "", country: "", timeZoneId: "UTC",
                                    updated: ForecastSample.date(0), wmoCode: 0, isDay: true,
                                    temperature: 20, feelsLike: 20, high: 20, low: 20, yesterdayHigh: nil,
-                                   yesterdayLow: nil, sunrise: nil, sunset: nil, hours: [], fahrenheit: false)
+                                   yesterdayLow: nil, sunrise: nil, sunset: nil, hours: [])
         report.uvIndex = index
         guard let params = weatherParams(WeatherCodec.packet(report)),
               let number = params.first(where: { $0.id == 50 })?.value.first,

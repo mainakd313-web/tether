@@ -16,7 +16,7 @@ import UIKit
 /// band's buttons fall back to Apple's Music app.
 enum MediaRemote {
     enum Command: UInt32 {
-        case play = 0, pause = 1, togglePlayPause = 2, stop = 3, nextTrack = 4, previousTrack = 5
+        case pause = 1, togglePlayPause = 2, nextTrack = 4, previousTrack = 5
     }
 
     private typealias SendCommand = @convention(c) (UInt32, CFDictionary?) -> Bool

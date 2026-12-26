@@ -8,8 +8,6 @@ import Foundation
 /// faces, so there is deliberately no sender for the delete message (05).
 public enum WatchFaceCodec {
     public static let allFacesInfoRequest: [UInt8] = [0x00]
-    public static let installedFacesRequest: [UInt8] = [0x01]
-    public static let currentFaceRequest: [UInt8] = [0x02]
 
     public struct Face: Equatable, Identifiable, Sendable {
         public let id: Int          // full id (may be > 255, from the wf_name-NNNNN name)
@@ -139,12 +137,6 @@ public enum WatchFaceCodec {
         let current = faces.first(where: \.current)
         if !faces.isEmpty { guard let c = current, c.wireId == Int(m[2]) else { return nil } }
         return FacesInfo(currentId: current?.id ?? Int(m[2]), maximum: maximum, faces: faces)
-    }
-
-    /// Response to `installedFacesRequest`.
-    public static func parseInstalledFaces(_ m: [UInt8]) -> [Face]? {
-        guard m.count >= 3, m[0] & 0x7f == 0x41, m[1] == 3 else { return nil }
-        return parseEntries(m, start: 3, count: Int(m[2]))
     }
 
     /// Response to current-face (0x42) or set-face (0x43): [hdr, 4, wire id, 29, sampler]. The id is the

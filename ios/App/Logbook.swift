@@ -42,20 +42,6 @@ final class Logbook: ObservableObject {
         }
     }
 
-    /// The whole log as text, for sharing.
-    func text() -> String {
-        try? handle?.synchronize()
-        return (try? String(contentsOf: fileURL, encoding: .utf8)) ?? lines.joined(separator: "\n")
-    }
-
-    func clear() {
-        lines = []
-        unpublished.removeAll()
-        try? handle?.close()
-        handle = nil
-        try? FileManager.default.removeItem(at: fileURL)
-    }
-
     private func append(_ line: String) {
         write(line + "\n")
         unpublished.append(line)

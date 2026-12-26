@@ -27,8 +27,6 @@ public struct WeekReport: Equatable, Sendable {
         public let resting: Int?
         /// Today, which isn't over.
         public let isToday: Bool
-        /// A day still to come.
-        public let isFuture: Bool
         /// The band last synced on this day, before today: the rest of its steps aren't in yet.
         public let isOpen: Bool
 
@@ -37,8 +35,7 @@ public struct WeekReport: Equatable, Sendable {
 
     /// What some days of a week add up to.
     public struct Summary: Equatable, Sendable {
-        /// Days with steps, and their average steps and active minutes.
-        public var stepDays = 0
+        /// The average steps and active minutes of the days with steps.
         public var averageSteps: Int?
         public var averageActive: Int?
         /// Nights with sleep, and their average.
@@ -46,9 +43,8 @@ public struct WeekReport: Equatable, Sendable {
         public var averageSleep: Int?
         /// The average of the nights' resting heart rates.
         public var averageResting: Int?
-        /// Workouts started on the days, and their time moving.
+        /// Workouts started on the days.
         public var workouts = 0
-        public var workoutSeconds = 0
 
         public init() {}
     }
@@ -87,9 +83,6 @@ public struct WeekReport: Equatable, Sendable {
     public let sleepStreak: Streak?
     public let goals: HealthGoals
 
-    /// The week's first and last days, "YYYY-MM-DD".
-    public var first: String { days.first?.day ?? "" }
-    public var last: String { days.last?.day ?? "" }
     /// Steps so far in the week, today's included.
     public var totalSteps: Int { days.reduce(0) { $0 + $1.steps } }
     /// Metres walked and run so far, today's included.
@@ -243,7 +236,7 @@ extension WeekReport {
                 let s = future ? HealthStore.DaySummary() : store.daySummary(key)
                 return Day(day: key, date: date, steps: s.steps, activeMinutes: s.activeMinutes, distance: s.distance,
                            hasSteps: s.hasData, sleepMinutes: future ? nil : sleep[key],
-                           resting: future ? nil : store.restingHeart(key), isToday: key == today, isFuture: future,
+                           resting: future ? nil : store.restingHeart(key), isToday: key == today,
                            isOpen: key == open)
             }
         }
@@ -284,7 +277,6 @@ extension WeekReport {
     static func summarize(_ days: [Day], nights: [Day], workouts: [Workout]) -> Summary {
         var s = Summary()
         let stepDays = days.filter { $0.hasSteps && !$0.isOpen }
-        s.stepDays = stepDays.count
         s.averageSteps = average(stepDays.map(\.steps))
         s.averageActive = average(stepDays.map(\.activeMinutes))
         let slept = nights.compactMap(\.sleepMinutes)
@@ -292,7 +284,6 @@ extension WeekReport {
         s.averageSleep = average(slept)
         s.averageResting = average(nights.compactMap(\.resting))
         s.workouts = workouts.count
-        s.workoutSeconds = workouts.reduce(0) { $0 + $1.seconds }
         return s
     }
 
