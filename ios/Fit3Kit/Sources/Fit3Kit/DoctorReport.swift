@@ -17,14 +17,16 @@ public struct DoctorReport: Equatable, Sendable {
     public struct Point: Equatable, Sendable, Identifiable {
         /// Unix ms.
         public let at: Int64
+        /// The time the iPhone's clock showed then, for charts: a flight since doesn't move it to another day.
+        public let date: Date
         public let value: Int
-        public var date: Date { Date(timeIntervalSince1970: TimeInterval(at) / 1000) }
         public var id: Int64 { at }
     }
 
     /// One workout.
     public struct WorkoutLine: Equatable, Sendable, Identifiable {
         public let id: String
+        /// When it began, as the iPhone's clock showed it then.
         public let date: Date
         public let name: String
         /// Seconds moving.
@@ -35,7 +37,7 @@ public struct DoctorReport: Equatable, Sendable {
         public let heart: Int?
     }
 
-    /// How the nights with stages divided up, in percent of the time from falling asleep to waking.
+    /// How the nights with stages divided up, in percent of the time from falling asleep to waking: together 100.
     public struct Stages: Equatable, Sendable {
         public let awake: Int
         public let light: Int
@@ -62,7 +64,7 @@ public struct DoctorReport: Equatable, Sendable {
     public let lastDate: Date
 
     /// The resting heart rate of each night, the lowest 10-minute average while asleep, by the day it ended on,
-    /// oldest first.
+    /// oldest first. Before the first night the band handed over, the lowest one between 1 and 6 in the morning.
     public let resting: [DayValue]
     public let restingAverage: Int?
     public let restingLowest: Int?
@@ -102,6 +104,12 @@ public struct DoctorReport: Equatable, Sendable {
 
     /// Newest first.
     public let workouts: [WorkoutLine]
+
+    /// Some of the resting heart rates are from before the first night: the report says how those were measured.
+    public var restingBeforeNights: Bool {
+        let nights = Set(sleep.map(\.day))
+        return resting.contains { !nights.contains($0.day) }
+    }
 
     public var hasData: Bool {
         !resting.isEmpty || !sleep.isEmpty || !spo2.isEmpty || !stress.isEmpty || !steps.isEmpty || !workouts.isEmpty
@@ -147,18 +155,17 @@ extension DoctorReport {
             let light = staged.reduce(0) { $0 + $1.minutes.light }
             let deep = staged.reduce(0) { $0 + $1.minutes.deep }
             let rem = staged.reduce(0) { $0 + $1.minutes.rem }
-            let total = Double(awake + light + deep + rem)
-            func share(_ part: Int) -> Int { Int((Double(part) * 100 / total).rounded()) }
-            stages = Stages(awake: share(awake), light: share(light), deep: share(deep), rem: share(rem),
+            let shares = SleepInsights.percents([awake, light, deep, rem])
+            stages = Stages(awake: shares[0], light: shares[1], deep: shares[2], rem: shares[3],
                             nights: staged.count, estimated: staged.contains { $0.estimated })
         }
 
         let spo2 = store.spo2Readings(now: now, days: days + 1)
             .filter { $0.at >= startMs && $0.at <= nowMs && (50...100).contains($0.value) }
-            .map { Point(at: $0.at, value: $0.value) }
+            .map { Point(at: $0.at, date: store.clockDate(ms: $0.at), value: $0.value) }
         let stress = store.stressReadings(now: now, days: days + 1)
             .filter { $0.at >= startMs && $0.at <= nowMs && (0...100).contains($0.value) }
-            .map { Point(at: $0.at, value: $0.value) }
+            .map { Point(at: $0.at, date: store.clockDate(ms: $0.at), value: $0.value) }
 
         let summaries = store.daySummaries()
         let steps = keys.compactMap { key -> DayValue? in
@@ -169,9 +176,8 @@ extension DoctorReport {
 
         let workouts = store.workouts.filter { $0.end >= startMs && $0.start <= nowMs }
             .sorted { $0.start > $1.start }
-            .map { WorkoutLine(id: $0.id, date: Date(timeIntervalSince1970: TimeInterval($0.start) / 1000),
-                               name: Workout.kindName($0.kind), seconds: $0.seconds, distance: $0.distance,
-                               heart: $0.meanHeart) }
+            .map { WorkoutLine(id: $0.id, date: store.clockDate(ms: $0.start), name: Workout.kindName($0.kind),
+                               seconds: $0.seconds, distance: $0.distance, heart: $0.meanHeart) }
 
         return DoctorReport(
             days: days, firstDay: firstDay, lastDay: today, firstDate: noon(firstDay), lastDate: noon(today),
