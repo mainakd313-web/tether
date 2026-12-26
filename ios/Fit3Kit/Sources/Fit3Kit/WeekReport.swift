@@ -170,8 +170,7 @@ extension WeekReport {
         let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
         let offset = (cal.component(.weekday, from: noon) - cal.firstWeekday + 7) % 7
         let start = cal.date(byAdding: .day, value: -offset - 7 * back, to: noon) ?? noon
-        let nights = store.restDays().filter { $0.value.minutes > 0 }
-        let sleep = nights.mapValues(\.minutes)
+        let sleep = store.restDays().mapValues(\.minutes).filter { $0.value > 0 }
 
         func week(from first: Date) -> [Day] {
             (0..<7).map { i in
@@ -181,8 +180,7 @@ extension WeekReport {
                 let s = future ? HealthStore.DaySummary() : store.daySummary(key)
                 return Day(day: key, date: date, steps: s.steps, activeMinutes: s.activeMinutes, distance: s.distance,
                            hasSteps: s.hasData, sleepMinutes: future ? nil : sleep[key],
-                           resting: future ? nil : nights[key]?.resting, isToday: key == today,
-                           isFuture: future)
+                           resting: future ? nil : store.restingHeart(key), isToday: key == today, isFuture: future)
             }
         }
         let days = week(from: start)

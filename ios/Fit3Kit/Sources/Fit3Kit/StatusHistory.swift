@@ -75,7 +75,7 @@ extension HealthAdvisor {
         // The days shown, and the 4 weeks before the first of them for its normal.
         let points = store.recentDays(now: now, count: count + normalDays)
         let nights = store.restDays()
-        let resting = points.map { nights[$0.day]?.resting }
+        let resting = points.map { store.restingHeart($0.day) }
         var out: [HealthStatusDay] = []
         for index in (points.count - count)..<points.count {
             let point = points[index]

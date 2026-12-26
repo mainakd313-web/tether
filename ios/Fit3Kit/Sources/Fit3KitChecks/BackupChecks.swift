@@ -35,7 +35,7 @@ func runBackupChecks() {
     profile.sleepGoalMinutes = 450
     let goals = ActivityGoals(steps: 8_000, activeMinutes: 60, calories: 400)
     let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0] + [UInt8](repeating: 7, count: 60))
-    let backup = TetherBackup(created: now, app: "build 33", health: store.backupHealth(), profile: profile,
+    let backup = TetherBackup(created: now, app: "build 33", health: store.backupHealth(now: now), profile: profile,
                               goals: goals, photo: jpeg)
 
     let raw = try? backup.encoded()
@@ -46,7 +46,7 @@ func runBackupChecks() {
     let counts = back?.health.counts(calendar: calendar)
     check(counts?.stepDays == 3 && counts?.nights == 1 && counts?.workouts == 1 && back?.health.isEmpty == false,
           "what a backup holds: days of steps, nights and workouts")
-    check(HealthStore(fileURL: nil, timeZone: utc).backupHealth().isEmpty, "an empty store gives an empty backup")
+    check(HealthStore(fileURL: nil, timeZone: utc).backupHealth(now: now).isEmpty, "an empty store gives an empty backup")
 
     // Restoring.
     if let back {

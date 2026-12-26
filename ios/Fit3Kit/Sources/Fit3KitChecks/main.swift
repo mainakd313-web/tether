@@ -595,13 +595,13 @@ do {
     let now = Date(timeIntervalSince1970: TimeInterval(detailAt) / 1000 + 10 * 3600)
     check(store.addSleepDetail(payload, info: info, now: now), "sleep detail stored")
     check(store.sleepDetail(detailUuid.hex) == payload, "sleep detail kept byte for byte")
-    // Two sleeps a day for the 32 days before, the newest first.
-    for i in 1...64 {
-        let at = detailAt - Int64(i) * 12 * 3_600_000
+    // Four sleeps a day for the 32 days before, the newest first.
+    for i in 1...128 {
+        let at = detailAt - Int64(i) * 6 * 3_600_000
         store.addSleepDetail([UInt8(i)], info: SleepDetailInfo(uuid: "n\(i)", sleepId: nil, at: at, bytes: 1), now: now)
     }
-    check(store.sleepDetailCount == 60 && store.sleepDetail(detailUuid.hex) == payload && store.sleepDetail("n59") != nil
-          && store.sleepDetail("n60") == nil, "sleep detail is kept for two sleeps a day over 30 days, the newest first")
+    check(store.sleepDetailCount == 120 && store.sleepDetail(detailUuid.hex) == payload && store.sleepDetail("n119") != nil
+          && store.sleepDetail("n120") == nil, "sleep detail is kept for four sleeps a day over 30 days, the newest first")
     let old = SleepDetailInfo(uuid: "old", sleepId: nil, at: detailAt - 32 * 86_400_000, bytes: 1)
     let few = HealthStore(fileURL: nil)
     check(few.addSleepDetail(payload, info: info, now: now) && few.addSleepDetail([1], info: old, now: now)

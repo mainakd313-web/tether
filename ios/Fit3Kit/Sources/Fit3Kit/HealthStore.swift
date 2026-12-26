@@ -272,8 +272,8 @@ public final class HealthStore {
     /// Heart rate across one day: the 10-minute buckets and what they add up to.
     public struct HeartDay: Equatable {
         public let buckets: [Reading]
-        /// The resting heart rate: the lowest 10-minute average of the night that ended that day, so it's there
-        /// once the night is, and stays the same all day. Nil on a day without a night.
+        /// The resting heart rate (`restingHeart`): the lowest 10-minute average of the night that ended that day,
+        /// so it's there once the night is, and stays the same all day. Nil on a day without a night.
         public let resting: Int?
         public var lowest: Int? { buckets.compactMap { $0.min ?? $0.value }.min() }
         public var highest: Int? { buckets.compactMap { $0.max ?? $0.value }.max() }
@@ -307,8 +307,8 @@ public final class HealthStore {
     /// Stress and blood oxygen exist only when they're measured, so the latest one may be weeks old.
     static let keepReadingDays: Int64 = 120
     /// Raw sleep sensor data, about 20 KB a night, is kept as long as the sleep it belongs to. The band sends a
-    /// record for each part of a split night, so there may be two for each of the 30 nights.
-    static let keepDetails = 60
+    /// record for each part of a split night and for each nap, so there may be several for each of the 30 days.
+    static let keepDetails = 120
     /// Parts of sleep closer together than this are one sleep: the time between them is time awake.
     /// Further apart, they are two sleeps, such as a night and an afternoon nap.
     static let sleepGapMs: Int64 = 90 * 60_000
@@ -358,7 +358,10 @@ public final class HealthStore {
     private var rereadDone = false
     private var summaryCache: (changes: Int, zone: String, value: [String: DaySummary])?
     private var restCache: (changes: Int, zone: String, value: [String: RestDay])?
+    private var earlyCache: (changes: Int, zone: String, value: [String: Int])?
     private var localCache: (changes: Int, zone: String, value: LocalTime)?
+    /// The time of the oldest record that brought something new, until `takeOldestChange` hands it out.
+    private var oldestChange: Int64?
     /// Bumped whenever the sleep detail file may have changed, so the stage estimates are worked out again.
     private var detailVersion = 0
     /// Tether's stage estimates by the uuid of each night's type 16 record, with what they came from.
@@ -545,6 +548,7 @@ public final class HealthStore {
         lastError = nil
         detailVersion += 1
         estimateCache = nil
+        oldestChange = nil
         touch()
         return save()
     }
@@ -554,9 +558,52 @@ public final class HealthStore {
 
     // MARK: Backup
 
-    /// The health data and the kept sleep detail as they are now, for a backup.
-    public func backupHealth() -> HealthBackup {
-        HealthBackup(snapshot: data, details: sleepDetailEntries())
+    /// The health data and the kept sleep detail as they are now, for a backup. What is dated more than a day ahead,
+    /// recorded while the iPhone's clock was wrong, stays out: restoring refuses a file with such a time in it.
+    public func backupHealth(now: Date) -> HealthBackup {
+        let limit = Self.ms(now) + Self.day, lastDay = localTime.day(limit)
+        func past(_ ms: Int64) -> Bool { ms <= limit }
+        func past(_ reading: Reading?) -> Reading? { reading.flatMap { past($0.at) ? $0 : nil } }
+        func past(_ ms: Int64?) -> Int64? { ms.flatMap { past($0) ? $0 : nil } }
+        var s = data
+        s.bins = s.bins.filter { past(Int64($0.key)) }
+        s.floors = s.floors.filter { past(Int64($0.key)) }
+        s.days = s.days.filter { $0.key <= lastDay }
+        s.heart = s.heart.filter { past(Int64($0.key)) }
+        s.stressLog = s.stressLog.filter { past(Int64($0.key)) }
+        s.spo2Log = s.spo2Log.filter { past(Int64($0.key)) }
+        s.heartRate = past(s.heartRate)
+        s.stress = past(s.stress)
+        s.spo2 = past(s.spo2)
+        s.episodes = s.episodes.filter { past($0.end) }
+        s.stages = s.stages.filter { past($0.end) }
+        s.restDays = s.restDays.filter { past($0.value.end) }
+        s.workouts = s.workouts.filter { past($0.end) }
+        s.zones = s.zones.filter { past($0.from) }
+        s.lastSync = past(s.lastSync)
+        s.lastAsked = past(s.lastAsked)
+        s.lastFullSync = past(s.lastFullSync)
+        s.clearedBefore = past(s.clearedBefore)
+        return HealthBackup(snapshot: s, details: sleepDetailEntries().filter { past($0.value.at) })
+    }
+
+    /// When the newest sleep or workout kept ended, Unix ms. The band hands each of them over only once, so a backup
+    /// made before it arrived lacks something no later sync can bring back.
+    public var newestSleepOrWorkoutEnd: Int64? {
+        [data.episodes.map(\.end).max(), data.workouts.map(\.end).max()].compactMap { $0 }.max()
+    }
+
+    /// The time of the oldest step minute, heart rate or blood oxygen reading that came in or changed since this was
+    /// last asked, Unix ms, or nil. The band may send a lost transfer hours later, so what's copied elsewhere has to go
+    /// back as far as this.
+    public func takeOldestChange() -> Int64? {
+        defer { oldestChange = nil }
+        return oldestChange
+    }
+
+    private func changed(at ms: Int64) {
+        oldestChange = min(oldestChange ?? ms, ms)
+        touch()
     }
 
     /// Adds a backup (checked by `TetherBackup.decode`) to the health data and the sleep detail, then saves.
@@ -800,7 +847,6 @@ public final class HealthStore {
         let cutoff = binCutoffDay(windowNow(nowMs), clock)
         var keys = DayKeys(clock)
         var added = 0
-        var changed = false
         for b in bins {
             guard b.start > 946_684_800_000, b.start <= nowMs + 5 * Self.minute, !wasDeleted(b.start),
                   b.count >= 0, b.count <= 1_000 else { continue }
@@ -817,9 +863,8 @@ public final class HealthStore {
                 added += 1
             }
             data.bins[key] = bin
-            changed = true
+            changed(at: b.start)
         }
-        if changed { touch() }
         prune(nowMs)
         return added
     }
@@ -997,6 +1042,29 @@ public final class HealthStore {
         return any ? hours : (daySummaries()[day]?.hasData == true ? nil : hours)
     }
 
+    /// The steps of each of these days up to the clock time `now` shows, for comparing today with them. A day whose
+    /// minutes aren't kept is left out.
+    public func steps(on days: [String], upTo now: Date) -> [String: Int] {
+        let clock = localTime
+        let time = calendar(at: Self.ms(now)).dateComponents([.hour, .minute, .second], from: now)
+        var ends: [String: Int64] = [:]
+        for day in days {
+            guard let span = clock.span(ofDay: day) else { continue }
+            let midnight = Date(timeIntervalSince1970: TimeInterval(span.start) / 1000)
+            let end = clock.calendar(at: span.start).date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0,
+                                                          second: time.second ?? 0, of: midnight)
+            ends[day] = end.map(Self.ms) ?? span.end
+        }
+        var keys = DayKeys(clock)
+        var out: [String: Int] = [:]
+        for (start, bin) in data.bins {
+            let day = keys.key(Int64(start))
+            guard let end = ends[day] else { continue }
+            out[day, default: 0] += Int64(start) < end ? bin.c : 0
+        }
+        return out
+    }
+
     /// Steps, metres and kilocalories in one stretch of time, for Apple Health.
     public struct ActivityBucket: Equatable, Sendable {
         public let start: Int64
@@ -1083,7 +1151,7 @@ public final class HealthStore {
                 let reading = Reading(value: value, at: at)
                 if data.spo2Log[Int(at)] != reading {
                     data.spo2Log[Int(at)] = reading
-                    touch()
+                    changed(at: at)
                 }
                 if latest(at, data.spo2), data.spo2 != reading {
                     data.spo2 = reading
@@ -1116,7 +1184,7 @@ public final class HealthStore {
                 let reading = Reading(value: avg, min: mins.min(), max: maxes.max(), at: start, fromMinutes: true)
                 if start >= historyCutoff, data.heart[Int(start)] != reading {
                     data.heart[Int(start)] = reading
-                    touch()
+                    changed(at: start)
                 }
                 if let newest = minutes.max(by: { $0.at < $1.at }), last >= (latest?.at ?? Int64.min) {
                     latest = Reading(value: newest.average, min: Self.validHeart(newest.min) ? newest.min : nil,
@@ -1135,7 +1203,7 @@ public final class HealthStore {
                 let stored = Self.adding(reading, to: data.heart[Int(bucket)], at: bucket)
                 if data.heart[Int(bucket)] != stored {
                     data.heart[Int(bucket)] = stored
-                    touch()
+                    changed(at: bucket)
                 }
             }
             if latest == nil { latest = reading }
@@ -1167,7 +1235,7 @@ public final class HealthStore {
         guard let span = span(ofDay: day) else { return HeartDay(buckets: [], resting: nil) }
         let rows = data.heart.filter { Int64($0.key) >= span.start && Int64($0.key) < span.end }
             .sorted { $0.key < $1.key }.map(\.value)
-        return HeartDay(buckets: rows, resting: restDays()[day]?.resting)
+        return HeartDay(buckets: rows, resting: restingHeart(day))
     }
 
     /// Heart rate in 10-minute buckets between two moments (Unix ms), in time order.
@@ -1520,12 +1588,14 @@ public final class HealthStore {
         return out
     }
 
-    /// True for a night's sleep and false for a nap: a night is 4 hours or longer, whenever it is, or a shorter
-    /// sleep with half an hour or more of it between midnight and 6 in the morning.
+    /// True for a night's sleep and false for a nap. A night is 4 hours or longer, whenever it is. A shorter sleep is
+    /// one with half an hour or more of it between midnight and 6 in the morning, or with 2 hours or more begun
+    /// before 9.
     static func isNight(start: Int64, end: Int64, _ clock: LocalTime) -> Bool {
         if end - start >= 4 * hour { return true }
         guard let midnight = clock.span(ofDay: clock.day(end))?.start else { return false }
-        return min(end, midnight + 6 * hour) - max(start, midnight) >= 30 * minute
+        if min(end, midnight + 6 * hour) - max(start, midnight) >= 30 * minute { return true }
+        return end - start >= 2 * hour && start >= midnight && start < midnight + 9 * hour
     }
 
     /// The hour the iPhone's clock showed at a moment, 0-23.
@@ -1604,6 +1674,37 @@ public final class HealthStore {
             out[sleep.day] = RestDay(start: from, end: to, minutes: sleep.span.minutes, score: sleep.score, resting: resting)
         }
         restCache = (changes, zone, out)
+        return out
+    }
+
+    /// A day's resting heart rate: the lowest 10-minute average of its night. On the days before the first night kept
+    /// it's the lowest one between 1 and 6 in the morning, if the band measured through most of that time: a newly
+    /// installed Tether gets four weeks of heart rate from the band, but no night the band has handed over before.
+    /// Nil on any other day without a night, when it could only be a reading of you awake.
+    public func restingHeart(_ day: String) -> Int? {
+        let nights = restDays()
+        if let night = nights[day] { return night.resting }
+        if let first = nights.keys.min(), day > first { return nil }
+        return earlyHeart()[day]
+    }
+
+    /// The lowest 10-minute average between 1 and 6 in the morning of each day with at least 20 of those 30.
+    private func earlyHeart() -> [String: Int] {
+        let zone = (timeZone ?? .autoupdatingCurrent).identifier
+        if let cache = earlyCache, cache.changes == changes, cache.zone == zone { return cache.value }
+        let clock = localTime
+        var keys = DayKeys(clock)
+        var midnights: [String: Int64] = [:]
+        var averages: [String: [Int]] = [:]
+        for (start, reading) in data.heart {
+            let day = keys.key(Int64(start))
+            guard let midnight = midnights[day] ?? clock.span(ofDay: day)?.start else { continue }
+            midnights[day] = midnight
+            guard (midnight + Self.hour..<midnight + 6 * Self.hour).contains(Int64(start)) else { continue }
+            averages[day, default: []].append(reading.value)
+        }
+        let out = averages.compactMapValues { $0.count >= 20 ? $0.min() : nil }
+        earlyCache = (changes, zone, out)
         return out
     }
 

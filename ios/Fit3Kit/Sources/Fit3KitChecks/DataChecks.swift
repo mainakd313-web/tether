@@ -375,7 +375,7 @@ private enum DataCheckSuite {
         check(store.clear(now: date(now)) && !exists(detail), "clear deletes the sleep detail")
         check(store.daySummaries().isEmpty && store.lastSync == nil && store.stress == nil && store.sleepDetailCount == 0,
               "and all the data")
-        check(HealthStore(fileURL: url, timeZone: india).backupHealth().isEmpty, "and what's left of the file has no data in it")
+        check(HealthStore(fileURL: url, timeZone: india).backupHealth(now: Date()).isEmpty, "and what's left of the file has no data in it")
         remove(url)
         check(store.save() && !exists(url), "a cleared store has nothing more to save")
     }

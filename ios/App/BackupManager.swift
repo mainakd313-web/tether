@@ -146,7 +146,7 @@ final class BackupManager: ObservableObject {
         // Only a picture a backup may hold: a JPEG under the size limit, as Tether saves it.
         let photo = ProfileStore.photoURL.flatMap { try? Data(contentsOf: $0) }
             .flatMap { $0.count <= TetherBackup.maxPhotoBytes && $0.starts(with: [0xFF, 0xD8, 0xFF]) ? $0 : nil }
-        return TetherBackup(created: now, app: "build \(UpdateCheck.installedBuild)", health: store.backupHealth(),
+        return TetherBackup(created: now, app: "build \(UpdateCheck.installedBuild)", health: store.backupHealth(now: now),
                             profile: ProfileStore.shared.profile, goals: goals, photo: photo)
     }
 
@@ -296,7 +296,7 @@ final class BackupManager: ObservableObject {
             endHold()
         }
         let now = Date()
-        let hasData = !store.backupHealth().isEmpty || !ProfileStore.shared.profile.isEmpty
+        let hasData = !store.backupHealth(now: now).isEmpty || !ProfileStore.shared.profile.isEmpty
         if hasData, let bookmark = UserDefaults.standard.data(forKey: Self.bookmarkKey) {
             let parcel = BackupCarrier(makeBackup(store, now: now))
             let name = TetherBackup.beforeRestoringName(day: TetherBackup.day(now))

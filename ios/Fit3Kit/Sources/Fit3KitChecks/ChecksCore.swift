@@ -10,6 +10,9 @@ func runCoreChecks() {
     CoreChecks.nightsAndNaps()
     CoreChecks.restingHeartRate()
     CoreChecks.daysWithoutANight()
+    CoreChecks.newInstall()
+    CoreChecks.stepsByNow()
+    CoreChecks.oldestChange()
     CoreChecks.longMemory()
     CoreChecks.restoringBesideNewerData()
     CoreChecks.deletingLasts()
@@ -21,6 +24,8 @@ func runCoreChecks() {
     CoreChecks.clockFarAhead()
     CoreChecks.unreadCopies()
     CoreChecks.partsOfASleep()
+    CoreChecks.timesAhead()
+    CoreChecks.shares()
 }
 
 private enum CoreChecks {
@@ -114,6 +119,9 @@ private enum CoreChecks {
         check(shown(("2026-12-19 21:00", "2026-12-20 00:30"))?.isNight == true, "a sleep that reaches past midnight is a night")
         check(shown(("2026-12-20 08:00", "2026-12-20 15:00"))?.isNight == true, "after a night shift, the long sleep of the day is the night")
         check(shown(("2026-12-20 21:30", "2026-12-20 22:15"))?.isNight == false, "a doze in the evening is a nap")
+        check(shown(("2026-12-20 06:40", "2026-12-20 09:50"))?.isNight == true, "three hours that began at dawn are the night")
+        check(shown(("2026-12-20 07:30", "2026-12-20 08:30"))?.isNight == false, "an hour's doze after breakfast is a nap")
+        check(shown(("2026-12-20 09:10", "2026-12-20 12:30"))?.isNight == false, "and so are three hours from ten past nine")
         let awake = shown(("2026-12-19 23:00", "2026-12-20 02:00"), ("2026-12-20 04:15", "2026-12-20 07:00"))
         check(awake?.minutes == 345 && awake?.awakeMinutes == 135 && awake?.awakenings == 1 && awake?.naps.isEmpty == true,
               "more than two hours awake in the small hours stay inside the night")
@@ -134,7 +142,7 @@ private enum CoreChecks {
         let week = WeekReport.make(s, now: now, goals: HealthGoals(steps: 6_000, sleepMinutes: 420))
         check(week.days.first { $0.day == "2026-12-26" }?.sleepMinutes == nil && week.summary.averageSleep == 435,
               "the week's average night leaves a nap out")
-        check(s.backupHealth().counts(calendar: calendar(india)).nights == 13, "a backup's nights don't count a nap")
+        check(s.backupHealth(now: now).counts(calendar: calendar(india)).nights == 13, "a backup's nights don't count a nap")
     }
 
     static func calendar(_ zone: TimeZone) -> Calendar {
@@ -186,6 +194,56 @@ private enum CoreChecks {
               "the week leaves its resting heart rate out")
         let doctor = DoctorReport.make(s, now: now, days: 14)
         check(doctor.restingHighest == 57 && doctor.resting.count == 12, "and so does the doctor's report")
+    }
+
+    /// A new install: the band sends four weeks of heart rate, but no night it has handed over before.
+    static func newInstall() {
+        let s = store(), today = ist("2026-12-26 00:00"), now = date(today + 9 * hour)
+        var readings: [VitalRecord] = []
+        for back in Int64(0)..<28 {
+            let start = today - back * day
+            // Eight days ago the band was on the charger until four in the morning.
+            for i in Int64(0)..<30 where back != 8 || i >= 18 { readings.append(pulse(start + hour + i * 10 * minute, i == 25 ? 55 : 60)) }
+            readings.append(pulse(start + 30 * minute, 50))
+            readings.append(pulse(start + 7 * hour, 48))
+        }
+        s.addVitals(readings, now: now)
+        let brief = HealthAdvisor.brief(s, now: now)
+        check(s.restingHeart("2026-12-20") == 55 && s.heartDay("2026-12-20").resting == 55 && brief.normal(.restingHeart)?.typical == 55,
+              "without any night, the small hours give the resting heart rate and the usual range")
+        check(s.restingHeart("2026-12-18") == nil, "but not from a band that wasn't worn through them")
+        check(WeekReport.make(s, now: now, weeksBack: 1, firstWeekday: 2).summary.averageResting == 55, "the weekly report has it too")
+        s.addVitals([sleep(today - day - hour, today - day + 6 * hour, "first night")], now: now)
+        check(s.restingHeart("2026-12-25") == 50 && s.restingHeart("2026-12-20") == 55 && s.restingHeart("2026-12-26") == nil,
+              "from the first night on it takes a night")
+        let usual = HealthAdvisor.normals(s, now: now)
+        check(usual.days[.restingHeart] == 26 && usual.days[.sleep] == 1 && usual.days[.steps] == 0,
+              "each number says how many days it has to go on (\(usual.days))")
+    }
+
+    static func stepsByNow() {
+        let s = store(), today = ist("2026-12-26 00:00")
+        for back in Int64(0)..<10 {
+            s.addStepBins((0..<20).map { steps(today - back * day + 8 * hour + Int64($0) * minute, 100) }, now: date(today + 20 * hour))
+        }
+        let days = ["2026-12-25", "2026-12-20", "2026-11-01"]
+        check(s.steps(on: days, upTo: date(today + 8 * hour + 5 * minute)) == ["2026-12-25": 500, "2026-12-20": 500],
+              "a past day's steps count to the same minute, not to the full hour")
+        check(s.steps(on: days, upTo: date(today + 7 * hour)) == ["2026-12-25": 0, "2026-12-20": 0], "none before the first")
+    }
+
+    static func oldestChange() {
+        let s = store(), today = ist("2026-12-26 00:00"), now = date(today + 15 * hour)
+        check(s.takeOldestChange() == nil, "nothing has changed yet")
+        s.addStepBins([steps(today + 14 * hour, 40), steps(today + 9 * hour, 70)], now: now)
+        s.addVitals([pulse(today + 11 * hour + 3 * minute, 70), VitalRecord(type: 112, start: nil, end: today + 12 * hour, value: 97)],
+                    now: now)
+        check(s.takeOldestChange() == today + 9 * hour && s.takeOldestChange() == nil, "the oldest change is handed out once")
+        s.addStepBins([steps(today + 9 * hour, 70)], now: now)
+        s.addVitals([pulse(today + 11 * hour + 3 * minute, 70)], now: now)
+        check(s.takeOldestChange() == nil, "the same data again is no change")
+        s.addVitals([pulse(today + 5 * hour, 58)], now: now)
+        check(s.takeOldestChange() == today + 5 * hour, "a lost transfer that comes late is one")
     }
 
     // MARK: How long things are kept
@@ -244,7 +302,7 @@ private enum CoreChecks {
         steady(home, last: ist("2026-12-23 00:00"), days: 10, now: ist("2026-12-23 23:50"))
         home.addWorkouts([run("old run", ist("2026-12-20 18:00"))], now: date(ist("2026-12-23 23:50")))
         home.markSynced(date(ist("2026-12-24 00:10")), asked: date(ist("2026-12-24 00:10")), full: true)
-        let backup = home.backupHealth()
+        let backup = home.backupHealth(now: date(ist("2026-12-24 00:10")))
 
         // Tether deleted and installed again: it synced before the backup was restored. The band hands each night and
         // each workout over once.
@@ -265,7 +323,7 @@ private enum CoreChecks {
         steady(later, last: ist("2026-12-23 00:00"), days: 10, now: ist("2026-12-23 23:50"))
         let end = ist("2027-02-10 20:00")
         for back in Int64(0)...3 { later.addStepBins([steps(end - back * day, 1)], now: date(end)) }
-        let folded = later.backupHealth()
+        let folded = later.backupHealth(now: date(end))
         check(later.restore(backup, now: date(end)) && later.daySummary("2026-12-20").steps == 6_400
               && later.restDays()["2026-12-20"]?.minutes == 435, "a day kept as a total there and as minutes in the backup counts once")
         let empty = store()
@@ -299,7 +357,7 @@ private enum CoreChecks {
             func nothing(_ store: HealthStore) -> Bool {
                 store.daySummaries().isEmpty && store.sleepNights().isEmpty && store.restDays().isEmpty && store.workouts.isEmpty
                     && store.heartRate == nil && store.sleepDetailCount == 0 && store.unreadBatchCount == 0
-                    && store.backupHealth().isEmpty
+                    && store.backupHealth(now: date(now)).isEmpty
             }
             band(s)
             s.addUnreadBatch(copy, type: 16, now: date(now))
@@ -501,7 +559,7 @@ private enum CoreChecks {
         let s = store()
         steady(s, last: today, days: 3, now: today + 14 * hour)
         s.addWorkouts([run("one", today + 9 * hour), run("two", today - day + 9 * hour)], now: now)
-        let good = try? TetherBackup(created: now, app: "build 42", health: s.backupHealth(), profile: UserProfile(),
+        let good = try? TetherBackup(created: now, app: "build 42", health: s.backupHealth(now: now), profile: UserProfile(),
                                      goals: ActivityGoals(steps: 6_000, activeMinutes: 60, calories: 400), photo: nil).encoded()
         func decoded(_ change: (inout [String: Any]) -> Void) -> TetherBackup? {
             guard let good, var json = (try? JSONSerialization.jsonObject(with: good)) as? [String: Any],
@@ -611,5 +669,33 @@ private enum CoreChecks {
                     now: now)
         check(s.latestSleep().map { s.sleepParts(from: $0.start, to: $0.end).map(\.minutes) } == [220, 180],
               "parts that overlap or touch are one")
+    }
+
+    /// Readings from a clock that was ahead for a while may not make every backup useless.
+    static func timesAhead() {
+        for ahead in [Int64(3), 45] {
+            let s = store(), now = ist("2026-12-26 12:00"), later = now + ahead * day
+            steady(s, last: ist("2026-12-26 00:00"), days: 5, now: now)
+            s.addVitals([pulse(later, 80), sleep(later - 9 * hour, later - hour, "ahead")], now: date(later))
+            s.addStepBins([steps(later, 30)], now: date(later))
+            s.markSynced(date(later), asked: date(later), full: true)
+            let backup = TetherBackup(created: date(now), app: "build 42", health: s.backupHealth(now: date(now)),
+                                      profile: UserProfile(), goals: ActivityGoals(), photo: nil)
+            let read = (try? backup.encoded()).flatMap { try? TetherBackup.decode($0, now: date(now)) }
+            check(read?.health.counts(calendar: calendar(india)).nights == 5, "a backup opens after the clock was \(ahead) days ahead")
+        }
+    }
+
+    static func shares() {
+        check(SleepInsights.percents([1, 1, 1]) == [34, 33, 33] && SleepInsights.percents([0, 0]) == [0, 0]
+              && SleepInsights.percents([]) == [] && SleepInsights.percents([5, 0]) == [100, 0], "shares add up to 100")
+        var wrong = 0
+        for deep in stride(from: 0, through: 120, by: 7) {
+            for light in stride(from: 1, through: 330, by: 13) {
+                let parts = [deep, light, 83, 20], out = SleepInsights.percents(parts), whole = Double(parts.reduce(0, +))
+                if out.reduce(0, +) != 100 || zip(out, parts).contains(where: { abs(Double($0) - Double($1) * 100 / whole) >= 1 }) { wrong += 1 }
+            }
+        }
+        check(wrong == 0, "for every mix, each within a point of the exact share")
     }
 }
