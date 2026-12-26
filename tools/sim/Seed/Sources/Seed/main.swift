@@ -106,7 +106,9 @@ for back in stride(from: kind == "year" ? 399 : kind == "first" ? 0 : 27, throug
     if back % 3 == 1, kind != "first" {
         let start = at(day, 18, 12)
         let seconds = 60 * rolls.pick(24...41)
-        guard start + Int64(seconds) * 1000 < nowMs else { continue }
+        // One in three has a pause of 7 minutes: the band only says how long the person was moving.
+        let end = start + Int64(seconds + (back % 9 == 4 ? 420 : 0)) * 1000
+        guard end < nowMs else { continue }
         var secondsAt: [Int] = [], heart: [Int] = [], metres: [Int] = []
         var covered = 0.0
         for s in stride(from: 10, through: seconds, by: 10) {
@@ -116,7 +118,7 @@ for back in stride(from: kind == "year" ? 399 : kind == "first" ? 0 : 27, throug
             metres.append(Int(covered))
         }
         _ = store.addWorkouts([Workout(
-            id: "workout-\(back)", kind: back % 2 == 0 ? 1002 : 1001, start: start, end: start + Int64(seconds) * 1000,
+            id: "workout-\(back)", kind: back % 2 == 0 ? 1002 : 1001, start: start, end: end,
             activeMs: seconds * 1000, distance: covered, steps: Int(covered / 0.8), maxSpeed: 3.4,
             meanSpeed: covered / Double(seconds), maxCadence: 176, meanCadence: 158, maxHeart: heart.max(),
             minHeart: heart.min(), at: secondsAt, heart: heart, metres: metres)], now: now)
