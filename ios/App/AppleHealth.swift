@@ -318,7 +318,7 @@ final class AppleHealth: ObservableObject {
         Task {
             _ = await LocalNotifier.shared.post(
                 id: Self.stoppedID, title: "Copying to Apple Health stopped",
-                body: "This install of Tether can't use Apple Health. In Tether's Band tab, open Version and renew Tether with the button there. Then it copies what was missed, up to 4 weeks back.",
+                body: "This install of Tether can't use Apple Health. Tap here, then tap Renew Tether on the page that opens. After that, Tether copies what was missed, up to 4 weeks back.",
                 after: 1)
         }
     }
@@ -327,7 +327,7 @@ final class AppleHealth: ObservableObject {
     /// installed again.
     private static func refusal(_ error: Error) -> String {
         if error.localizedDescription.localizedCaseInsensitiveContains("entitlement") {
-            return "This install doesn't have Apple Health's permission yet. In the Band tab, open Version and renew Tether with the button there: that installs Tether again with it."
+            return "This install doesn't have Apple Health's permission yet. In the Band tab, open Version and install Tether again from there: the new install has it."
         }
         return "Apple Health didn't let Tether in (\(error.localizedDescription))."
     }
