@@ -94,7 +94,7 @@ struct HealthHero<Number: View>: View {
                 .foregroundStyle(Palette.quiet)
             number
             if let detail {
-                Text(detail.unbroken)
+                Sentence(detail)
                     .font(.subheadline)
                     .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -311,7 +311,7 @@ struct HealthRangeCard: View {
             .font(.caption)
             .foregroundStyle(Palette.quiet)
             .accessibilityHidden(true)
-            Text(advice.unbroken)
+            Sentence(advice)
                 .font(.subheadline)
                 .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
@@ -338,7 +338,7 @@ struct HealthStatsCard: View {
                 }
             }
             if let note {
-                Text(note.unbroken)
+                Sentence(note)
                     .font(.footnote)
                     .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)

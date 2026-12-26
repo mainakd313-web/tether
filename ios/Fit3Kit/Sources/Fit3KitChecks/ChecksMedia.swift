@@ -285,6 +285,11 @@ private func goalKeptChecks() {
     rig.profile.calories = 700
     rig.ledger.started(with: rig.profile)
     check(rig.edit(at: 300) { _ in }, "goals: an edit that is there when Tether starts isn't taken for an old goal")
+    rig = earlier(sent: old)
+    rig.ledger.started(with: rig.profile)
+    rig.edit(at: 200) { $0 = ActivityGoals(steps: 7000, activeMinutes: 45, calories: 350) }
+    check(!rig.report(at: 203, [(.steps, 8000, 150)]) && rig.state == "7000/45/350 to send",
+          "goals: those a backup puts back right after an update all go to the band (got \(rig.state))")
     rig = earlier(sent: nil)
     check(rig.state == "6000/90/500 to send", "goals: a change an earlier build couldn't send is still waiting")
     rig = earlier(sent: old - 500)

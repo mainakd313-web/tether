@@ -198,8 +198,7 @@ private struct ProfileAboutCard: View {
                 }
             }
             if let bmi = profile.bmi {
-                Text("Body mass index \(bmi.formatted(.number.precision(.fractionLength(1)))). For most adults, "
-                     + "18.5 to 24.9 is counted as a healthy range; it doesn't tell muscle from fat.")
+                Text(Self.sentence(bmi: bmi))
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -227,6 +226,12 @@ private struct ProfileAboutCard: View {
 
     private var weightBinding: Binding<Double> {
         Binding(get: { profiles.profile.weightKg ?? 70 }, set: { profiles.profile.weightKg = ($0 * 10).rounded() / 10 })
+    }
+
+    private static func sentence(bmi: Double) -> String {
+        func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
+        return "Body mass index \(number(bmi)). For most adults, \(number(18.5)) to \(number(24.9)) is counted as a "
+            + "healthy range; it doesn't tell muscle from fat."
     }
 
     /// Birthdays that give an age Tether accepts.

@@ -276,7 +276,7 @@ private struct HealthStatusCard: View {
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(Palette.quiet)
                     }
-                    Text(status.headline.unbroken)
+                    Sentence(status.headline)
                         .font(.subheadline)
                         .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
@@ -320,7 +320,7 @@ private struct HealthStatusRow: View {
                         .foregroundStyle(item.value == nil ? Palette.quiet : Color.primary)
                 }
                 ScoreBar(fraction: item.score.map { Double($0) / 100 }, tint: item.part.tint)
-                Text(item.detail.unbroken)
+                Sentence(item.detail)
                     .font(.footnote)
                     .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -338,7 +338,7 @@ private struct HealthAlertsCard: View {
         Card(tint: Palette.statusFair) {
             CardTitle(title: "Worth a look", systemName: "exclamationmark.circle.fill", tint: Palette.statusFair)
             ForEach(alerts, id: \.self) { alert in
-                Text(alert.unbroken)
+                Sentence(alert)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -385,7 +385,7 @@ private struct HealthAskCard: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(reply.answer.unbroken)
+                    Sentence(reply.answer)
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }

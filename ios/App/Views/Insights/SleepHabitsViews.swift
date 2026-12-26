@@ -346,12 +346,12 @@ private struct HabitShortNightsCard: View {
         Card(tint: Palette.sleep) {
             CardTitle(title: "Short nights", systemName: "moon.haze.fill", tint: Palette.sleep)
             ForEach(habits.shortNightLines, id: \.self) { line in
-                Text(line.unbroken)
+                Sentence(line)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
-                 + "your band's numbers, not a medical finding.")
+            Sentence("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
+                     + "your band's numbers, not a medical finding.")
                 .font(.footnote)
                 .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)

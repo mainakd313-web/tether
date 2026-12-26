@@ -62,6 +62,7 @@ final class BackupManager: ObservableObject {
         if problem != nil { return "The last backup didn't work. Open Backup to fix it." }
         guard let lastBackup else { return "Each day to \(folderName)." }
         return "Each day to \(folderName). The last one was \(Self.when(lastBackup))."
+            + (earlier.isEmpty ? "" : " An earlier one there has data this iPhone doesn't have.")
     }
 
     // MARK: The folder

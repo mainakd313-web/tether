@@ -9,6 +9,8 @@ func runLimitChecks() {
     LimitChecks.manyReadings()
     LimitChecks.rawNights()
     LimitChecks.workoutSamples()
+    LimitChecks.oneDayGoesWrong()
+    LimitChecks.foldedDay()
     LimitChecks.numbersTooLargeToAdd()
 }
 
@@ -39,8 +41,9 @@ private enum LimitChecks {
         let s = store(file), first = now - 28 * day
         let starts = (0..<3_000).map { first + Int64($0) * 13 * minute }
         s.addVitals(starts.enumerated().map { sleep($1, $1 + 5 * minute, "s\($0)") }, now: date(now))
-        check(parts(s).count == 1_000, "at most 1,000 sleeps are kept: \(parts(s).count)")
-        check(parts(s).last?.start == starts.last, "the newest of them")
+        // On 28 days, from noon on the first to the afternoon of the last.
+        check(parts(s).count == 28 * 32, "at most 32 sleeps a day are kept: \(parts(s).count)")
+        check(parts(s).first?.start == starts.first, "those that came first")
 
         var stages: [SleepStageRecord] = []
         for (n, start) in starts.enumerated() {
@@ -50,7 +53,7 @@ private enum LimitChecks {
             }
         }
         check(s.addSleepStages(stages, now: date(now)), "their stages")
-        check(!s.addSleepStages(Array(stages.suffix(500)), now: date(now)), "the same ones again change nothing")
+        check(!s.addSleepStages(stages, now: date(now)), "the same ones again change nothing")
         let from = now - 9 * hour, to = now - 2 * hour
         s.addVitals([sleep(from, to, "night")], now: date(now))
         s.addSleepStages([SleepStageRecord(sleepId: "night", start: from, end: from + 2 * hour, kind: 40_003),
@@ -61,8 +64,10 @@ private enum LimitChecks {
         check(restores(s), "and a backup of all that can be restored")
         let saved = s.save() ? try? Data(contentsOf: file) : nil
         let stored = saved.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-        check((stored?["stages"] as? [Any])?.count == 10_000,
-              "at most 10,000 stages are stored: \(String(describing: (stored?["stages"] as? [Any])?.count))")
+        let ends = (stored?["stages"] as? [[String: Any]] ?? []).compactMap { ($0["end"] as? NSNumber)?.int64Value }
+        let perDay = Dictionary(grouping: ends) { $0 / day }.mapValues(\.count)
+        check(perDay.count == 29 && perDay.values.max() == 320 && perDay[to / day] == 2,
+              "at most 320 stages a day are stored: \(perDay.values.sorted())")
 
         // The band sends the night again, and has thought better of its stages.
         s.addSleepStages([SleepStageRecord(sleepId: "night", start: from, end: to, kind: 40_002)], now: date(now))
@@ -78,17 +83,17 @@ private enum LimitChecks {
         }
         s.addVitals(many(19, 30) + many(112, 97), now: date(now))
         let stress = s.stressReadings(now: date(now), days: 30), oxygen = s.spo2Readings(now: date(now), days: 30)
-        check(stress.count == 100_000 && oxygen.count == 100_000, "at most 100,000 readings of a kind are kept: \(stress.count)")
-        check(stress.last?.at == now && oxygen.last?.at == now, "the newest of them")
+        check(stress.count == 2 * 800 && oxygen.count == 2 * 800, "at most 800 readings of a kind a day are kept: \(stress.count)")
+        check(stress.last?.at == now && oxygen.last?.at == now, "those that came first")
 
         let bins = (0..<60_500).map {
             StepBin(start: now - Int64($0) * 1000, count: 1, walk: 1, run: 0, distance: 0.75, calories: 0.04, duration: 1000)
         }
         let walk = store()
         walk.addStepBins(bins, now: date(now))
-        check(walk.daySummaries().values.reduce(0) { $0 + $1.steps } == 60_000, "at most 60,000 records of steps are kept")
+        check(walk.daySummaries().values.map(\.steps) == [1_900, 1_900], "at most 1,900 records of steps a day are kept")
         walk.addFloors((0..<20_500).map { FloorRecord(at: now - Int64($0) * 1000, floors: 1) }, now: date(now))
-        check(walk.daySummaries().values.reduce(0.0) { $0 + $1.floors } == 20_000, "and 20,000 of floors")
+        check(walk.daySummaries()["2026-12-26"]?.floors == 600, "and 600 of floors")
         check(restores(s) && restores(walk), "backups of that many can be restored")
     }
 
@@ -97,19 +102,30 @@ private enum LimitChecks {
         let night = [UInt8](repeating: 7, count: 20_000)
         let s = store()
         for i in 0..<3 { s.addSleepDetail(night, info: info("real\(i)", now - Int64(i) * day - 4 * hour), now: date(now)) }
-        check(s.addSleepDetail([UInt8](repeating: 1, count: 2 * 1024 * 1024 + 1), info: info("huge", now), now: date(now))
-              && s.sleepDetailCount == 3, "a raw night of over 2 MB isn't kept, and the band may forget it")
-        // Dated 100 years ahead, these would be the newest nights for 100 years.
-        for i in 0..<117 { s.addSleepDetail([1], info: info("ahead\(i)", now + 36_500 * day), now: date(now - 10 * day)) }
-        check((0..<3).allSatisfy { s.sleepDetail("real\($0)") == night }, "raw nights dated far ahead don't push out the real ones")
-        s.addSleepDetail([1], info: info("today", now - hour), now: date(now + 22 * day))
-        check((0..<3).allSatisfy { s.sleepDetail("real\($0)") == night } && s.sleepDetail("ahead0") == nil,
-              "and they go when a night of the day they came would")
+        check(s.addSleepDetail([UInt8](repeating: 1, count: 1_500_001), info: info("huge", now), now: date(now))
+              && s.sleepDetailCount == 3, "a raw night of over 1.5 MB isn't kept, and the band may forget it")
+        // Dated ahead, these would be the newest nights for years.
+        for i in 0..<130 { s.addSleepDetail([1], info: info("ahead\(i)", now + Int64(300 + i) * day), now: date(now)) }
+        check(s.sleepDetailCount == 120 && (0..<3).allSatisfy { s.sleepDetail("real\($0)") == night },
+              "raw nights dated far ahead don't push out the real ones: \(s.sleepDetailCount)")
+        for i in 0..<117 { s.addSleepDetail([2], info: info("part\(i)", now - Int64(i) * 6 * hour), now: date(now)) }
+        check(s.sleepDetailCount == 120 && s.sleepDetail("ahead0") == nil && s.sleepDetail("part116") != nil
+              && (0..<3).allSatisfy { s.sleepDetail("real\($0)") == night }, "and give way to those that come later")
+        // The iPhone's date was 40 days behind when this night came.
+        let behind = store()
+        behind.addSleepDetail(night, info: info("last night", now - 4 * hour), now: date(now - 40 * day))
+        behind.addSleepDetail(night, info: info("the next", now + 20 * hour), now: date(now + day))
+        check(behind.sleepDetail("last night") == night, "a raw night that came while the iPhone's date was behind stays")
         let big = store()
-        for i in 0..<8 { big.addSleepDetail([UInt8](repeating: 1, count: 1_500_000), info: info("n\(i)", now - Int64(i) * hour), now: date(now)) }
+        func add(_ id: String, _ at: Int64) {
+            big.addSleepDetail([UInt8](repeating: 1, count: 1_500_000), info: info(id, at), now: date(now))
+        }
+        for i in 0..<8 { add("n\(i)", now - Int64(i) * day) }
         check(big.sleepDetailCount == 4 && big.sleepDetail("n0") != nil && big.sleepDetail("n3") != nil,
               "all raw nights together take 8 MB at most, the newest first: \(big.sleepDetailCount)")
-        check(restores(s), "a backup with raw nights can be restored")
+        for i in 0..<8 { add("m\(i)", now - Int64(i) * hour) }
+        check(big.sleepDetailCount == 4 && big.sleepDetail("n3") != nil, "and a day has room for only one that large")
+        check(restores(s) && restores(big), "a backup with raw nights can be restored")
     }
 
     static func workoutSamples() {
@@ -125,6 +141,73 @@ private enum LimitChecks {
         check(s.workouts.filter { !$0.at.isEmpty }.map(\.id) == (0..<20).map { "w\($0)" },
               "the newest of them with their curves, up to 400,000 samples in all")
         check(restores(s), "a backup of them can be restored")
+    }
+
+    /// Everything the band can send, far too often, all of it from today: the real days before stay as they were.
+    static func oneDayGoesWrong() {
+        let s = store(), raw = [UInt8](repeating: 7, count: 20_000)
+        for back in (1...14).reversed() {
+            let then = now - Int64(back) * day
+            s.addStepBins((0..<90).map { minutes in
+                StepBin(start: then + Int64(minutes) * minute, count: 100, walk: 100, run: 0, distance: 75, calories: 4, duration: 60_000)
+            }, now: date(then + 6 * hour))
+            s.addFloors([FloorRecord(at: then + hour, floors: 3)], now: date(then + 6 * hour))
+            s.addVitals([sleep(then - 13 * hour, then - 5 * hour, "night \(back)"),
+                         VitalRecord(type: 19, start: then, end: then, value: 30),
+                         VitalRecord(type: 112, start: then, end: then, value: 97)], now: date(then + 6 * hour))
+            s.addSleepStages([SleepStageRecord(sleepId: "night \(back)", start: then - 13 * hour, end: then - 5 * hour, kind: 40_002)],
+                             now: date(then + 6 * hour))
+            s.addSleepDetail(raw, info: SleepDetailInfo(uuid: "raw \(back)", sleepId: "night \(back)", at: then - 5 * hour, bytes: 1),
+                             now: date(then + 6 * hour))
+            s.addWorkouts([Workout(id: "run \(back)", kind: 1002, start: then, end: then + hour, steps: 5_000, at: [10_000, 20_000],
+                                   heart: [120, 130], metres: [20, 40])], now: date(then + 6 * hour))
+        }
+        func pasts() -> String {
+            let days = s.daySummaries().filter { $0.key < "2026-12-26" }.sorted { $0.key < $1.key }
+            let nights = s.sleepNights().filter { $0.end < now - 12 * hour }
+            let readings = [s.stressReadings(now: date(now), days: 30), s.spo2Readings(now: date(now), days: 30)]
+                .map { $0.filter { $0.at < now - 12 * hour } }
+            let details = (1...14).filter { s.sleepDetail("raw \($0)") == raw }.count
+            return "\(days) \(nights) \(readings) \(s.workouts.filter { $0.id.hasPrefix("run") }) \(details)"
+        }
+        let before = pasts()
+        check(before.hasSuffix(" 14") && s.workouts.count == 14 && s.sleepNights().count == 14, "14 ordinary days")
+
+        let list = (0..<65_000).map { Int64($0) }
+        s.addStepBins(list.map { StepBin(start: now - $0 * 600, count: 1_000, walk: 1_000, run: 0, distance: 750, calories: 40,
+                                         duration: 60_000) }, now: date(now))
+        s.addFloors(list.map { FloorRecord(at: now - $0 * 600, floors: 500) }, now: date(now))
+        s.addVitals(list.map { VitalRecord(type: 19, start: now - $0 * 600, end: now - $0 * 600, value: 90) }
+                    + list.map { VitalRecord(type: 112, start: now - $0 * 600, end: now - $0 * 600, value: 60) }, now: date(now))
+        s.addVitals(list.prefix(1_100).map { sleep(now - 6 * hour + $0 * 15_000, now - 6 * hour + $0 * 15_000 + 10_000, "x\($0)") },
+                    now: date(now))
+        s.addSleepStages(list.prefix(12_000).map {
+            SleepStageRecord(sleepId: "x\($0 % 1_100)", start: now - 6 * hour + $0 * 1_000, end: now - 6 * hour + $0 * 1_000 + 900, kind: 40_003)
+        }, now: date(now))
+        for i in 0..<7 {
+            s.addSleepDetail([UInt8](repeating: 1, count: 1_400_000),
+                             info: SleepDetailInfo(uuid: "y\(i)", sleepId: nil, at: now - Int64(i) * hour, bytes: 1), now: date(now))
+        }
+        s.addWorkouts(list.prefix(1_100).map {
+            let samples = Array(repeating: 5, count: $0 < 30 ? 30_000 : 1)
+            return Workout(id: "z\($0)", kind: 1001, start: now - 6 * hour + $0 * 1_000, end: now - 5 * hour + $0 * 1_000, at: samples,
+                           heart: samples, metres: samples)
+        }, now: date(now))
+        check(pasts() == before, "a flood of everything on one day leaves the 14 days before it as they were")
+        check(s.workouts.count == 14 + 48 && s.daySummaries()["2026-12-26"]?.steps == 1_900_000 && restores(s),
+              "that day has only so much of it, and a backup can still be restored")
+    }
+
+    /// The day is folded into a total a month later, which is no more than a backup may have.
+    static func foldedDay() {
+        let s = store(), then = now - 40 * day
+        s.addStepBins((0..<1_900).map { StepBin(start: then + Int64($0) * 10_000, count: 1_000, walk: 1_000, run: 0, distance: 100_000,
+                                                calories: 10_000, duration: 60_000) }, now: date(then + 8 * hour))
+        s.addFloors((0..<600).map { FloorRecord(at: then + Int64($0) * 10_000, floors: 500) }, now: date(then + 8 * hour))
+        s.addVitals([now - 26 * hour, now].map { VitalRecord(type: 10, start: $0, end: $0, value: 60) }, now: date(now))
+        let total = s.daySummaries()["2026-11-16"]
+        check(total?.steps == 1_900_000 && total?.floors == 100_000, "a day of odd values has a total that fits: \(total?.floors ?? 0)")
+        check(restores(s), "and a backup with it can be restored")
     }
 
     /// A backup that somebody changed: numbers so large that adding them up would close Tether at every sync.

@@ -12,6 +12,7 @@ func runChecksBackup() {
     BackupRules.whichToKeep()
     BackupRules.installedAgainTwice()
     BackupRules.installedAgainWithBuild41()
+    BackupRules.updatedFromBuild41()
     BackupRules.putBack()
     BackupRules.clearing()
     BackupRules.twoIPhones()
@@ -296,6 +297,32 @@ private enum BackupRules {
         _ = folder.read(kept, now).map { new.store.restore($0.health, now: date(now)) }
         let nights = new.store.restDays().count
         check(nights == 75, "and with it restored every night is back: \(nights)")
+    }
+
+    /// Build 41 forgot each night after 30 days, so the backups from before an update have a few that the iPhone lacks:
+    /// one copy keeps them, and the person isn't told of it.
+    static func updatedFromBuild41() {
+        let folder = Folder()
+        var phone = Phone(store: HealthStore(fileURL: nil, timeZone: india)), told: [Date] = []
+        for later in 0..<17 {
+            let now = ist("2026-12-20 07:20") + Int64(later) * day
+            if later < 7 {
+                // What build 41 had that day: the nights of the last 30 days, and nothing of those before.
+                phone = Phone(store: HealthStore(fileURL: nil, timeZone: india))
+                phone.store.addVitals((0..<30).map { night(key(now - Int64($0) * day)) }, now: date(now))
+                walk(phone.store, days: 20 + later, now: now)
+            } else {
+                phone.store.addVitals([night(key(now))], now: date(now))
+                walk(phone.store, days: 1, now: now)
+            }
+            phone.isOld = later < 7
+            phone.backUp(to: folder, now)
+            told += phone.missing
+        }
+        let copies = folder.names.filter { $0.hasSuffix("earlier.json") }
+        check(copies == ["Tether backup 2026-12-20 07.20.00 earlier.json"] && folder.names.count == 8,
+              "after an update from build 41 one backup is kept for the nights it had forgotten: \(copies)")
+        check(told.isEmpty, "and the person isn't told of it: \(told)")
     }
 
     /// The iPhone is put back to how it was ten days ago: Tether's health data, and what it remembers of its backups,
@@ -654,7 +681,7 @@ private enum BackupRules {
                                    heart: Array(repeating: odd(0...250), count: samples),
                                    metres: Array(repeating: odd(0...100_000_000), count: samples))
                 }, now: date(now))
-                store.addSleepDetail([UInt8](repeating: 9, count: round == 0 && turn == 3 ? 2_000_000 : 2_000),
+                store.addSleepDetail([UInt8](repeating: 9, count: round == 0 && turn == 3 ? 1_500_000 : 2_000),
                                      info: SleepDetailInfo(uuid: "detail \(turn)", sleepId: nil, at: time(), bytes: 1),
                                      now: date(now))
             }

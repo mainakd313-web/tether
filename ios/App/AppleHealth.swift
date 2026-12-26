@@ -100,12 +100,18 @@ final class AppleHealth: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         lastExport = defaults.object(forKey: Self.lastKey) as? Date
+        // Only builds up to 41 keep that note. When one was installed again in between, it has written the workouts with
+        // their pauses once more, so they go in again.
+        if defaults.object(forKey: Self.earlierWorkoutsKey) != nil {
+            for key in [Self.earlierWorkoutsKey, Self.workoutsKey, Self.failingKey, Self.leftOutKey] {
+                defaults.removeObject(forKey: key)
+            }
+        }
         leftOut = defaults.stringArray(forKey: Self.leftOutKey) ?? []
         setting = AppleHealthPlan.Setting(on: defaults.bool(forKey: Self.onKey),
                                           wanted: defaults.bool(forKey: Self.wantedKey), allowed: Self.entitled)
         // A wish that has come true is over.
         defaults.set(setting.wanted, forKey: Self.wantedKey)
-        defaults.removeObject(forKey: Self.earlierWorkoutsKey)
     }
 
     var status: Status {

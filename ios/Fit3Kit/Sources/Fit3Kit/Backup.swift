@@ -107,8 +107,9 @@ public struct TetherBackup {
     public static let kind = "tether-backup"
     public static let version = 1
     /// Larger files aren't read. A full backup (400 days of totals, 30 days of minutes, 120 days of
-    /// readings, 30 nights of detail and 1,000 workouts) comes to a few megabytes.
-    public static let maxBytes = 24 * 1024 * 1024
+    /// readings, 30 nights of detail and 1,000 workouts) comes to a few megabytes. The most a band at fault could put
+    /// into the store (`HealthStore.keepBins` and the limits after it) comes to about 40.
+    public static let maxBytes = 48 * 1024 * 1024
     /// The picture is a JPEG at most 600 pixels across, so well under this.
     public static let maxPhotoBytes = 2 * 1024 * 1024
 
@@ -269,7 +270,8 @@ public struct TetherBackup {
         /// has to be kept, or when it is already.
         public var copies: [(name: String, contents: Data)] = []
         /// When the backups kept in the folder were made that have to be restored to bring back every day with steps,
-        /// night and workout the iPhone lacks, the one that brings the most first.
+        /// night and workout the iPhone lacks, the one that brings the most first. One that brings only nights Tether
+        /// had forgotten by itself isn't among them (`isWorthTelling`).
         public var missing: [Date] = []
     }
 
@@ -317,12 +319,25 @@ public struct TetherBackup {
                 keep(contents, as: String(name.dropLast(5)) + " earlier.json")
             }
         }
-        out.missing = needed(daily.map(\.backup) + kept(in: names, now: now, read: read).backups, beside: new.health,
-                             calendar: calendar, now: now)
-        for file in daily where file.isNewest || out.missing.contains(file.backup.created) {
+        let needed = needed(daily.map(\.backup) + kept(in: names, now: now, read: read).backups, beside: new.health,
+                            calendar: calendar, now: now)
+        for file in daily where file.isNewest || needed.contains(where: { $0.created == file.backup.created }) {
             keep(file.contents, as: earlierName(file.backup.created, calendar: calendar))
         }
+        out.missing = needed.filter { isWorthTelling($0, beside: new.health, calendar: calendar, now: now) }.map(\.created)
         return out
+    }
+
+    /// Whether the person should hear of a backup that has something `here` lacks. Builds up to 41 forgot each night
+    /// after 30 days, so the backups they made have a few such nights the iPhone lacks, and nothing else: only the
+    /// weekly reports would show them.
+    private static func isWorthTelling(_ backup: TetherBackup, beside here: HealthBackup, calendar: Calendar,
+                                       now: Date) -> Bool {
+        var contents = backup.health.contents(calendar, now: now)
+        let clock = LocalTime(backup.health.snapshot.zones, current: calendar.timeZone)
+        let firstNight = clock.day(HealthStore.ms(now) - HealthStore.keepHistoryDays * HealthStore.day)
+        contents.sleeps = contents.sleeps.filter { $0.value > firstNight }
+        return contents.more(than: here.contents(calendar, now: now)) > 0
     }
 
     /// The backups in the folder that were kept before, under names that end in "earlier", and whether each of their
@@ -334,13 +349,13 @@ public struct TetherBackup {
         return (contents.compactMap { try? decode($0, now: now) }, contents.count == files.count)
     }
 
-    /// When those of the backups were made that bring something `here` lacks: the one that brings the most, then the
-    /// one that brings the most of what is still missing, and so on. What one brings is counted once it's put together
-    /// with the others, as a restore does it: a sleep that ended one evening in a backup may have gone on, and be the
-    /// next day's night by now.
+    /// Those of the backups that bring something `here` lacks: the one that brings the most, then the one that brings
+    /// the most of what is still missing, and so on. What one brings is counted once it's put together with the others,
+    /// as a restore does it: a sleep that ended one evening in a backup may have gone on, and be the next day's night by
+    /// now.
     private static func needed(_ backups: [TetherBackup], beside here: HealthBackup, calendar: Calendar,
-                               now: Date) -> [Date] {
-        var here = here, out: [Date] = []
+                               now: Date) -> [TetherBackup] {
+        var here = here, out: [TetherBackup] = []
         var left = backups.map { (backup: $0, contents: $0.health.contents(calendar, now: now)) }
         while true {
             let known = here.contents(calendar, now: now)
@@ -354,7 +369,7 @@ public struct TetherBackup {
                 if brings > most?.brings ?? 0 { most = (index, brings, together) }
             }
             guard let most else { return out }
-            out.append(left.remove(at: most.index).backup.created)
+            out.append(left.remove(at: most.index).backup)
             here = most.together
         }
     }
@@ -368,7 +383,7 @@ public struct TetherBackup {
     public static func clearing(_ names: [String], keep: Int, today: String, beside new: TetherBackup, now: Date,
                                 calendar: Calendar = .current,
                                 read: (String) -> Data?) -> (remove: [String], earlier: Earlier?) {
-        func needed(_ backups: [TetherBackup], beside here: HealthBackup) -> [Date] {
+        func needed(_ backups: [TetherBackup], beside here: HealthBackup) -> [TetherBackup] {
             Self.needed(backups, beside: here, calendar: calendar, now: now)
         }
         var old: [String: Data] = [:], more: [TetherBackup] = []
@@ -386,7 +401,10 @@ public struct TetherBackup {
             known.snapshot = HealthStore.joined(backup.health.snapshot, known.snapshot, current: calendar.timeZone)
         }
         guard !needed(more, beside: known).isEmpty else {
-            return (old.keys.sorted(), Earlier(missing: needed(before, beside: new.health)))
+            let told = needed(before, beside: new.health).filter {
+                isWorthTelling($0, beside: new.health, calendar: calendar, now: now)
+            }
+            return (old.keys.sorted(), Earlier(missing: told.map(\.created)))
         }
         let found = earlier(in: names, than: new, own: new.created, beganAfresh: nil, now: now, calendar: calendar,
                             read: { old[$0] ?? read($0) })
@@ -516,10 +534,7 @@ private struct Checker {
         try number(r.value, 0...10_000, what)
         if let v = r.min { try number(v, 0...10_000, what) }
         if let v = r.max { try number(v, 0...10_000, what) }
-        if let spots = r.spots {
-            try count(spots.count, 600, "values in one reading")
-            for v in spots { try number(v, 0...10_000, what) }
-        }
+        // `spots` isn't looked at: `HealthStore` leaves out those no heart has when it adds to them.
         try time(r.at, what)
     }
 
@@ -544,11 +559,12 @@ private struct Checker {
         try count(s.days.count, 500, "days")
         for (key, total) in s.days {
             guard Self.isDay(key) else { throw fail("a day isn't a real day") }
-            try number(total.steps, 0...10_000_000, "a day's steps")
-            try real(total.distance, 0...1_000_000_000, "a day's distance")
-            try real(total.calories, 0...100_000_000, "a day's calories")
-            try number(total.active, 0...1_000_000_000, "a day's active time")
-            try real(total.floors, 0...100_000, "a day's floors")
+            let most = HealthStore.DayTotal.most
+            try number(total.steps, 0...most.steps, "a day's steps")
+            try real(total.distance, 0...most.distance, "a day's distance")
+            try real(total.calories, 0...most.calories, "a day's calories")
+            try number(total.active, 0...most.active, "a day's active time")
+            try real(total.floors, 0...most.floors, "a day's floors")
         }
         try count(s.floors.count, 100_000, "floor records")
         for (at, floors) in s.floors {

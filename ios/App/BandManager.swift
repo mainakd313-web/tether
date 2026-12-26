@@ -242,6 +242,8 @@ final class BandManager: NSObject, ObservableObject {
         session.health.onStatus = { [weak self] text, busy in self?.healthStatus(text, busy: busy) }
         session.health.onChange = { [weak self] in self?.revision += 1 }
         session.health.onFinished = { [weak self] outcome in self?.syncFinished(outcome) }
+        // Made here, so that it knows Profile's goals before one of them is changed.
+        _ = GoalSync.shared
         session.health.onGoalsAnswered = { ok in GoalSync.shared.answered(ok) }
         session.health.onBandGoals = { [weak self] observations in
             guard GoalSync.shared.bandReported(observations) else { return }

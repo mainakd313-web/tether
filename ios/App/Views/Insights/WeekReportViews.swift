@@ -129,7 +129,7 @@ private struct WeekMetricRow: View {
                         .foregroundStyle(value == nil ? Palette.quiet : Color.primary)
                 }
                 if let change {
-                    Text(WeekWords.sentence(change))
+                    Sentence(WeekWords.sentence(change))
                         .font(.footnote)
                         .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
@@ -437,7 +437,7 @@ private struct ReportSleepCard: View {
                 }
                 .padding(.top, 4)
                 if let change = report.sleepChange {
-                    Text(WeekWords.sentence(change) + ".")
+                    Sentence(WeekWords.sentence(change) + ".")
                         .font(.footnote)
                         .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
@@ -475,6 +475,9 @@ private struct ReportHeartCard: View {
             CardTitle(title: "Resting heart rate", systemName: "heart.fill", tint: Palette.heart)
             WeekHeartChart(points: points, weekdays: report.days.map { WeekWords.shortWeekday($0.date) })
                 .accessibilityLabel(spoken)
+                // One week's line fades into the other's: a line with a day more or less has no shape in between.
+                .id(report.days.first?.date)
+                .transition(.opacity)
             WeekLegend(tint: Palette.heart, week: report.name, before: points.contains { !$0.current })
             if let average = report.summary.averageResting {
                 WeekLine(label: "Average", value: "\(average) bpm")

@@ -326,6 +326,12 @@ extension String {
         }
         return text
     }
+
+    /// `unbroken`, with "3 h 40 min" in one piece too.
+    var unbrokenDurations: String {
+        unbroken.replacingOccurrences(of: "([0-9]\u{00A0}h) ([0-9]+\u{00A0}min)", with: "$1\u{00A0}$2",
+                                      options: .regularExpression)
+    }
 }
 
 enum Format {
