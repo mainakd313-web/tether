@@ -136,8 +136,7 @@ field, white light split into its spectrum behind the glass (see Glass below):
   as awake, and a workout with its pauses, so it counts the time moving there too. A copy reaches back up to
   30 days (28 for sleep), also for what the band sends late. The page names what's switched off in the Health
   app and the workouts Apple Health didn't take.
-- Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card, `Radius.chip` (12)
-  for small controls.
+- Corners: `Radius.card` (26) for cards, `Radius.inner` (16) for blocks inside a card.
 - Hierarchy beats sameness: the most important card on a screen is the biggest, with the biggest number.
   Not every card needs the same height or layout.
 

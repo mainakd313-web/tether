@@ -10,7 +10,7 @@ struct HealthDetailScreen: View {
 
     var body: some View {
         switch metric {
-        case .steps: StepsDetailView(model: model, range: .day)
+        case .steps: StepsDetailView(model: model)
         case .heart: HeartDetailView(model: model)
         case .sleep: SleepDetailView(model: model)
         case .oxygen: OxygenDetailView(model: model)

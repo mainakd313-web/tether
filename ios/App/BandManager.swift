@@ -96,7 +96,6 @@ final class BandManager: NSObject, ObservableObject {
     private var queue: [[UInt8]] = []
     private var writing = false
     private var linkGeneration = 0
-    private var userDisconnected = false
     private var refreshing = false
     private var subscribeAttempts = 0
     private var handshakeAttempts = 0
@@ -379,7 +378,6 @@ final class BandManager: NSObject, ObservableObject {
     /// Disconnects and forgets the band. Its health data stays on the iPhone; messages waiting for it go.
     func forgetBand() {
         stopSearch()   // one may be running for this very band, when iOS had lost it
-        userDisconnected = true
         cancelTimers()
         if let p = peripheral { central?.cancelPeripheralConnection(p) }
         peripheral = nil
@@ -503,7 +501,6 @@ final class BandManager: NSObject, ObservableObject {
     /// when the person swiped Tether away in the app switcher: then nothing happens until something else starts it.
     private func connect() {
         guard let central, central.state == .poweredOn, let p = peripheral else { return }
-        userDisconnected = false
         retryTimer?.cancel()
         switch p.state {
         case .connected:
@@ -941,13 +938,6 @@ final class BandManager: NSObject, ObservableObject {
 
     // MARK: Messages and notifications
 
-    /// Shows a message on the band, connecting first if needed. True when it was shown or sent, or waits
-    /// for the band in the Outbox; false when no band is set up or the band refused it.
-    @MainActor
-    func deliver(title: String, text: String, app: ForwardedApp) async -> Bool {
-        await deliverMessage(Outbox.Item(title: title, text: text, app: app, at: Date(), fromShortcut: false))
-    }
-
     /// What the Shortcuts action hands over: the self-test coming back, one of Tether's own notifications
     /// (never shown again, so nothing goes round in a loop), or a message or notification for the band.
     @MainActor
@@ -967,13 +957,8 @@ final class BandManager: NSObject, ObservableObject {
             log("message: the same one came again; shown once")
             return
         }
-        _ = await deliverMessage(item)
+        await deliverMessage(item)
         recentMessages.finished(item, now: Date())
-    }
-
-    @MainActor
-    func sendTestMessage() async {
-        _ = await deliver(title: "Tether", text: "Your iPhone's notifications will show here.", app: .test)
     }
 
     /// Clears every notification on the band.
@@ -986,13 +971,14 @@ final class BandManager: NSObject, ObservableObject {
         }
     }
 
+    /// Shows a message on the band, connecting first if needed; it waits in the Outbox when the band is out of reach.
     @MainActor
-    private func deliverMessage(_ item: Outbox.Item) async -> Bool {
+    private func deliverMessage(_ item: Outbox.Item) async {
         let started = Date()
         log("message to show: \(item.app.displayName), \(item.title.count)-character title, \(item.text.count)-character text\(item.fromShortcut ? ", from Shortcuts" : "")")
         guard hasBand else {
             record(.noBand, for: item)
-            return false
+            return
         }
         beginMessage()
         defer { endMessage() }
@@ -1003,13 +989,12 @@ final class BandManager: NSObject, ObservableObject {
             addToOutbox(item)
             record(.waiting, for: item)
             _ = await waitUntilReady(timeout: Self.readyWait)
-            return true
+            return
         }
         // Stop waiting before Shortcuts' time is up. The band's answer still counts when it comes later.
         let left = max(0.5, Self.deliveryBudget - Date().timeIntervalSince(started))
         DispatchQueue.main.asyncAfter(deadline: .now() + left) { waiter.finish(.timedOut) }
-        let outcome = await waiter.wait(cancelled: .cancelled)
-        return outcome != .refused
+        _ = await waiter.wait(cancelled: .cancelled)
     }
 
     /// Writes one message to the band; `done` hears how it ended. False when the band isn't ready.
@@ -1224,8 +1209,8 @@ final class BandManager: NSObject, ObservableObject {
         saveRelay()
         // That proves the shortcut. Whether the test shows on the band is known once it has gone there.
         relayTest = .passed(now, onBand: nil)
-        _ = await deliverMessage(Outbox.Item(title: "Tether", text: "Notifications reach your band.",
-                                             app: .test, at: now, fromShortcut: false))
+        await deliverMessage(Outbox.Item(title: "Tether", text: "Notifications reach your band.",
+                                         app: .test, at: now, fromShortcut: false))
     }
 
     /// Ends the test when its minute is over: by the clock, or `isOver` when its own timer says so.
@@ -1576,7 +1561,6 @@ extension BandManager: CBCentralManagerDelegate {
         guard p == peripheral else { return }
         log("== disconnected" + (error.map { ": \(Self.describe($0))" } ?? ""))
         dropLink()
-        if userDisconnected { return }
         guard central.state == .poweredOn else { return }   // the screen says that it's off, and resume() asks again
         if Self.isStalePairing(error) { return fail(Self.forgetHelp) }
         if refreshing {

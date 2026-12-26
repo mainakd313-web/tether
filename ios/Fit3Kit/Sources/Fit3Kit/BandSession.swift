@@ -1,9 +1,9 @@
 // Tether for iPhone. One band session over the SAP link: the handshake, the four-step setup,
 // battery, health sync, notifications with their app icons, the call agent, watch faces and the band's
-// screen settings. A port of the protocol
-// half of Tether's js/band.js, which runs against a real Galaxy Fit3 (firmware R390XXU0AZE2); the icon
-// exchange, the band's notification commands and the capability retries follow Fit3BleClient.kt from
-// yuriyurin/Fit3-App (GPL-3.0-only). The app hands it every notification from the band and writes the
+// screen settings. A port of the protocol half of js/band.js in Tether's former web app (in the git
+// history), which ran against a real Galaxy Fit3 (firmware R390XXU0AZE2); the icon exchange, the band's
+// notification commands and the capability retries follow Fit3BleClient.kt from yuriyurin/Fit3-App
+// (GPL-3.0-only). The app hands it every notification from the band and writes the
 // frames it produces; it knows nothing about Bluetooth. Timers go through `schedule`, so the checks can
 // run a whole session on a fake clock.
 import Foundation
@@ -69,8 +69,6 @@ public final class BandSession {
     /// The band's notification icon format from its capability reply (3 on the Fit3: red, green, blue,
     /// 255 - alpha); 0 until it answers.
     public private(set) var iconFormat = 0
-    /// The icon sizes the band asks for, from the same reply (52 and 112 on the Fit3); [] until then.
-    public private(set) var iconSizes: [Int] = []
     /// Largest frame written in one GATT write. 180 is verified with a real band.
     public var maxFrame = 180
 
@@ -207,7 +205,6 @@ public final class BandSession {
         iconLabels.removeAll()
         iconCapabilityAnswered = false
         iconFormat = 0
-        iconSizes = []
         iconsAnnounced.removeAll()
         clockTold = nil
         faceToken += 1
@@ -353,7 +350,6 @@ public final class BandSession {
         if let capability = NotificationCodec.parseIconCapability(message) {
             iconCapabilityAnswered = true
             iconFormat = capability.format
-            iconSizes = capability.sizes
             let sizes = capability.sizes.isEmpty ? "none" : capability.sizes.map(String.init).joined(separator: " and ")
             log("notification icons: format \(capability.format), sizes \(sizes)")
             if setupStage == 5 { becomeReady() }
@@ -532,11 +528,9 @@ public final class BandSession {
     public func changeSetting(_ change: BandSettingChange) -> Bool {
         guard phase == .ready, let message = BandSettingsCodec.request(for: change),
               send(service: SapService.settings, message: message) else { return false }
-        if let readBack = BandSettingsCodec.readBack(after: change) {
-            later(Self.settingReadBack) { me in
-                guard me.phase == .ready else { return }
-                me.send(service: SapService.settings, message: readBack)
-            }
+        later(Self.settingReadBack) { me in
+            guard me.phase == .ready else { return }
+            me.send(service: SapService.settings, message: BandSettingsCodec.readBack(after: change))
         }
         return true
     }

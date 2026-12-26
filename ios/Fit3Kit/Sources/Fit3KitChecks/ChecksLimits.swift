@@ -98,7 +98,7 @@ private enum LimitChecks {
     }
 
     static func rawNights() {
-        func info(_ id: String, _ at: Int64) -> SleepDetailInfo { SleepDetailInfo(uuid: id, sleepId: nil, at: at, bytes: 1) }
+        func info(_ id: String, _ at: Int64) -> SleepDetailInfo { SleepDetailInfo(uuid: id, sleepId: nil, at: at) }
         let night = [UInt8](repeating: 7, count: 20_000)
         let s = store()
         for i in 0..<3 { s.addSleepDetail(night, info: info("real\(i)", now - Int64(i) * day - 4 * hour), now: date(now)) }
@@ -129,18 +129,24 @@ private enum LimitChecks {
     }
 
     static func workoutSamples() {
-        func workout(_ n: Int, _ samples: Int) -> Workout {
-            let start = now - Int64(n + 1) * 50 * hour
+        func workout(_ id: String, _ start: Int64, hours: Int64, _ samples: Int) -> Workout {
             let count = Array(1...samples)
-            return Workout(id: "w\(n)", kind: 1001, start: start, end: start + 47 * hour, steps: 5_000, at: count.map { $0 * 8 },
+            return Workout(id: id, kind: 1001, start: start, end: start + hours * hour, steps: 5_000, at: count.map { $0 * 8 },
                            heart: Array(repeating: 100, count: samples), metres: count)
         }
+        func curves(_ s: HealthStore) -> [String] { s.workouts.filter { !$0.at.isEmpty }.map(\.id) }
         let s = store()
-        s.addWorkouts((0..<25).map { workout($0, 20_000) }, now: date(now))
+        s.addWorkouts((0..<25).map { workout("w\($0)", now - Int64($0 + 1) * 50 * hour, hours: 47, 20_000) }, now: date(now))
         check(s.workouts.count == 25 && s.workouts.allSatisfy { $0.steps == 5_000 }, "25 very long workouts are all kept")
-        check(s.workouts.filter { !$0.at.isEmpty }.map(\.id) == (0..<20).map { "w\($0)" },
-              "the newest of them with their curves, up to 400,000 samples in all")
+        check(curves(s) == (0..<20).map { "w\($0)" }, "the newest of them with their curves, up to 400,000 samples in all")
         check(restores(s), "a backup of them can be restored")
+
+        let busy = store()
+        busy.addWorkouts((0..<4).map { workout("today \($0)", now - Int64($0 + 1) * 2 * hour, hours: 1, 15_000) }
+                         + [workout("yesterday", now - day, hours: 1, 15_000)], now: date(now))
+        check(curves(busy) == ["today 0", "today 1", "yesterday"], "a day has room for 40,000 samples: \(curves(busy))")
+        check(busy.workouts.count == 5 && busy.workouts.allSatisfy { $0.steps == 5_000 },
+              "its older workouts keep their numbers")
     }
 
     /// Everything the band can send, far too often, all of it from today: the real days before stay as they were.
@@ -157,7 +163,7 @@ private enum LimitChecks {
                          VitalRecord(type: 112, start: then, end: then, value: 97)], now: date(then + 6 * hour))
             s.addSleepStages([SleepStageRecord(sleepId: "night \(back)", start: then - 13 * hour, end: then - 5 * hour, kind: 40_002)],
                              now: date(then + 6 * hour))
-            s.addSleepDetail(raw, info: SleepDetailInfo(uuid: "raw \(back)", sleepId: "night \(back)", at: then - 5 * hour, bytes: 1),
+            s.addSleepDetail(raw, info: SleepDetailInfo(uuid: "raw \(back)", sleepId: "night \(back)", at: then - 5 * hour),
                              now: date(then + 6 * hour))
             s.addWorkouts([Workout(id: "run \(back)", kind: 1002, start: then, end: then + hour, steps: 5_000, at: [10_000, 20_000],
                                    heart: [120, 130], metres: [20, 40])], now: date(then + 6 * hour))
@@ -186,7 +192,7 @@ private enum LimitChecks {
         }, now: date(now))
         for i in 0..<7 {
             s.addSleepDetail([UInt8](repeating: 1, count: 1_400_000),
-                             info: SleepDetailInfo(uuid: "y\(i)", sleepId: nil, at: now - Int64(i) * hour, bytes: 1), now: date(now))
+                             info: SleepDetailInfo(uuid: "y\(i)", sleepId: nil, at: now - Int64(i) * hour), now: date(now))
         }
         s.addWorkouts(list.prefix(1_100).map {
             let samples = Array(repeating: 5, count: $0 < 30 ? 30_000 : 1)

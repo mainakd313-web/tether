@@ -1,7 +1,6 @@
 // Tether for iPhone. Band settings on SAP service 11: read what the band reports and change only the
 // settings Fit3-App sends to a real band.
 // Port of Fit3SettingsCodec.kt and its test from yuriyurin/Fit3-App (GPL-3.0-only). See NOTICE.md.
-// SettingsCodec in SetupCodecs.swift (language packet, used at setup) stays as it is.
 import Foundation
 
 /// The band's settings as it reported them: the raw parameters (id -> value) plus named views of them.
@@ -26,26 +25,10 @@ public struct BandSettings: Equatable, Sendable {
     public var autoMedia: Bool? { get { flag(P.autoMedia) } set { setFlag(P.autoMedia, newValue) } }
     /// Seconds. The band can report values Tether doesn't offer (60); see BandSettingsCodec.screenTimeoutChoices.
     public var screenTimeout: Int? { get { raw[P.screenTimeout] } set { raw[P.screenTimeout] = newValue } }
-    /// Raw value, read only: the reference names the parameter but never decodes or writes it.
-    public var showLastApp: Int? { get { raw[P.showLastApp] } set { raw[P.showLastApp] = newValue } }
-    /// Raw value, read only, for the same reason.
-    public var disconnectAlert: Int? { get { raw[P.disconnectAlert] } set { raw[P.disconnectAlert] = newValue } }
-    /// Raw double-press action, read only: no reference has a table of the values the band accepts.
-    public var doublePress: Int? { get { raw[P.doublePress] } set { raw[P.doublePress] = newValue } }
-    /// Raw status-indicator value, read only: no value table exists either.
-    public var statusIndicator: Int? { get { raw[P.statusIndicator] } set { raw[P.statusIndicator] = newValue } }
-    /// Raw vibration value, read only: Fit3-App's setter takes a Bool but its app never sends it.
-    public var vibration: Int? { get { raw[P.vibration] } set { raw[P.vibration] = newValue } }
-    /// Sleep mode follows the phone's sleep mode (read only: no reference writes it).
-    public var syncSleepMode: Bool? { get { flag(P.syncSleepMode) } set { setFlag(P.syncSleepMode, newValue) } }
     /// Worn on the right wrist.
     public var wristRight: Bool? { get { flag(P.wristRight) } set { setFlag(P.wristRight, newValue) } }
     /// Button on the right side.
     public var buttonRight: Bool? { get { flag(P.buttonRight) } set { setFlag(P.buttonRight, newValue) } }
-    /// Sleep mode is on now (from its own read, not from the full settings).
-    public var sleepModeOn: Bool? { get { flag(P.sleepModeOn) } set { setFlag(P.sleepModeOn, newValue) } }
-    /// Theatre mode is on now (from its own read, not from the full settings).
-    public var theatreModeOn: Bool? { get { flag(P.theatreModeOn) } set { setFlag(P.theatreModeOn, newValue) } }
 
     /// This copy with `params` (from a reply) laid over it.
     public func merging(_ params: [Int: Int]) -> BandSettings {
@@ -69,9 +52,6 @@ public struct BandSettings: Equatable, Sendable {
         case .screenTimeout(let seconds): copy.screenTimeout = seconds
         case .wristRight(let right): copy.wristRight = right
         case .buttonRight(let right): copy.buttonRight = right
-        case .sleepMode(let on): copy.sleepModeOn = on
-        case .theatreMode(let on): copy.theatreModeOn = on
-        case .language: break
         }
         return copy
     }
@@ -97,17 +77,12 @@ public enum BandSettingChange: Equatable, Sendable {
     case screenTimeout(Int)         // one of BandSettingsCodec.screenTimeoutChoices
     case wristRight(Bool)
     case buttonRight(Bool)
-    /// Fit3-App's changelog: switching sleep mode off "still needs verification on the affected device".
-    case sleepMode(Bool)
-    case theatreMode(Bool)
-    case language(localeId: Int)    // one of BandLanguages.ids
 }
 
 /// Service 11 settings messages (header = format << 7 | type << 6 | id).
 public enum BandSettingsCodec {
     /// Message ids Tether uses. Reset (33) and restart (43) are deliberately absent: nothing here sends them.
     public enum Message {
-        public static let language = 1
         public static let vibration = 3
         public static let brightness = 5
         public static let display = 6
@@ -129,11 +104,8 @@ public enum BandSettingsCodec {
         public static let touchToWake = 11
         public static let autoMedia = 12
         public static let screenTimeout = 14
-        public static let showLastApp = 15
-        public static let disconnectAlert = 16
         public static let doublePress = 17
         public static let statusIndicator = 18
-        public static let syncSleepMode = 19
         public static let wristRight = 20
         public static let buttonRight = 21
         public static let sleepModeOn = 22
@@ -143,8 +115,6 @@ public enum BandSettingsCodec {
     public static let fullSettingsRequest: [UInt8] = SAParams.fixedRequest(UInt8(Message.fullSettings))
     /// Reads the screen timeout on its own (reply 47 0E <one byte>).
     public static let screenTimeoutRequest: [UInt8] = SAParams.fixedRequest(UInt8(Message.displayList))
-    public static let sleepModeRequest: [UInt8] = SAParams.fixedRequest(UInt8(Message.sleepModeNow))
-    public static let theatreModeRequest: [UInt8] = SAParams.fixedRequest(UInt8(Message.theatreModeNow))
 
     /// Fit3 brightness levels (Samsung's default is 7), not 0...100.
     public static let brightnessLevels = 1...10
@@ -164,7 +134,6 @@ public enum BandSettingsCodec {
         Message.sleepModeNow: [Param.sleepModeOn],
         Message.theatreModeNow: [Param.theatreModeOn],
     ]
-    static let languageIds = Set(BandLanguages.ids.values)
     static let neverSent: Set<UInt8> = [33, 43]   // reset, restart
 
     /// The message that writes `change`, or nil when the value is out of range.
@@ -190,27 +159,15 @@ public enum BandSettingsCodec {
             out = SAParams.fixedRequest(UInt8(Message.orientation), SAParams.boolParam(UInt8(Param.wristRight), right))
         case .buttonRight(let right):
             out = SAParams.fixedRequest(UInt8(Message.orientation), SAParams.boolParam(UInt8(Param.buttonRight), right))
-        case .sleepMode(let on):
-            // Samsung sends mode state as a RESPONSE, not as a settings request.
-            out = SAParams.fixedResponse(UInt8(Message.sleepModeNow), SAParams.boolParam(UInt8(Param.sleepModeOn), on))
-        case .theatreMode(let on):
-            out = SAParams.fixedResponse(UInt8(Message.theatreModeNow), SAParams.boolParam(UInt8(Param.theatreModeOn), on))
-        case .language(let localeId):
-            guard languageIds.contains(localeId), (0...0xffff).contains(localeId) else { return nil }
-            out = SAParams.fixedRequest(UInt8(Message.language), SAParams.shortParam(4, UInt16(localeId)))
         }
         guard let header = out.first, !neverSent.contains(header & 0x3f) else { return nil }
         return out
     }
 
-    /// What to read about 0.6 s after writing `change` to see what the band kept (Fit3-App's verify
-    /// requests), or nil when there is nothing to read back (language).
-    public static func readBack(after change: BandSettingChange) -> [UInt8]? {
+    /// What to read about 0.6 s after writing `change` to see what the band kept (Fit3-App's verify requests).
+    public static func readBack(after change: BandSettingChange) -> [UInt8] {
         switch change {
         case .screenTimeout: return screenTimeoutRequest
-        case .sleepMode: return sleepModeRequest
-        case .theatreMode: return theatreModeRequest
-        case .language: return nil
         case .brightness, .autoBrightness, .alwaysOnDisplay, .raiseToWake, .touchToWake, .autoMedia,
              .wristRight, .buttonRight:
             return fullSettingsRequest
@@ -237,18 +194,6 @@ public enum BandSettingsCodec {
         var out: [Int: Int] = [:]
         for param in SAParams.byteParams(message, accepted: accepted) { out[param.id] = param.value }
         return out.isEmpty ? nil : out
-    }
-
-    /// Reply to sleepModeRequest (`4B 16 <0/1>`): whether sleep mode is on.
-    public static func parseSleepMode(_ message: [UInt8]) -> Bool? {
-        guard SAMessage.parseHeader(message)?.id == Message.sleepModeNow else { return nil }
-        return parseChangeReply(message)?[Param.sleepModeOn].map { $0 != 0 }
-    }
-
-    /// Reply to theatreModeRequest (`4D 1B <0/1>`): whether theatre mode is on.
-    public static func parseTheatreMode(_ message: [UInt8]) -> Bool? {
-        guard SAMessage.parseHeader(message)?.id == Message.theatreModeNow else { return nil }
-        return parseChangeReply(message)?[Param.theatreModeOn].map { $0 != 0 }
     }
 
     private static func display(_ param: Int, _ on: Bool) -> [UInt8] {

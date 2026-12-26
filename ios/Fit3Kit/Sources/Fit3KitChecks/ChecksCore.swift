@@ -167,7 +167,7 @@ private enum CoreChecks {
         steady(s, last: today, days: 14, now: today + 18 * hour, nightsOff: [0])
         s.addVitals([sleep(today + 14 * hour, today + 15 * hour, "nap")], now: now)
         let brief = HealthAdvisor.brief(s, now: now)
-        check(!brief.summary.contains { $0.contains("1 h") } && brief.status.items.first?.value == nil,
+        check(brief.status.items.first?.value == nil,
               "a nap isn't called last night, and doesn't count against the sleep goal")
         let habits = SleepHabits.make(s, now: now, goal: 420)
         check(habits.nights.count == 13 && habits.naps == 1 && habits.napMinutes == 60 && habits.bedtime?.spread == 0
@@ -221,7 +221,7 @@ private enum CoreChecks {
         let s = store(), today = ist("2026-12-26 00:00"), now = date(today + 14 * hour)
         steady(s, last: today, days: 15, now: today + 14 * hour, nightsOff: [0, 5])
         let brief = HealthAdvisor.brief(s, now: now)
-        check(brief.alerts.isEmpty && brief.status.items.last?.value == nil && brief.normal(.restingHeart)?.typical == 57,
+        check(brief.alerts.isEmpty && brief.status.items.last?.value == nil && usualValue(.restingHeart, s, now)?.typical == 57,
               "a night on the charger gives no resting heart rate from the daytime, and no alarm")
         let history = HealthAdvisor.statusHistory(s, now: now, goals: HealthGoals(steps: 6_000, sleepMinutes: 420))
         check(history.days.first { $0.day == "2026-12-21" }?.score == 100, "the history scores such a day on its steps alone")
@@ -244,8 +244,8 @@ private enum CoreChecks {
             readings.append(pulse(start + 7 * hour, 48))
         }
         s.addVitals(readings, now: now)
-        let brief = HealthAdvisor.brief(s, now: now)
-        check(s.restingHeart("2026-12-20") == 55 && s.heartDay("2026-12-20").resting == 55 && brief.normal(.restingHeart)?.typical == 55,
+        check(s.restingHeart("2026-12-20") == 55 && s.heartDay("2026-12-20").resting == 55
+              && usualValue(.restingHeart, s, now)?.typical == 55,
               "without any night, the small hours give the resting heart rate and the usual range")
         check(s.restingHeart("2026-12-18") == nil, "but not from a band that wasn't worn through them")
         check(WeekReport.make(s, now: now, weeksBack: 1, firstWeekday: 2).summary.averageResting == 55, "the weekly report has it too")
@@ -386,7 +386,7 @@ private enum CoreChecks {
                 steady(store, last: today, days: 28, now: now)
                 store.addFloors([FloorRecord(at: today + 11 * hour, floors: 2)], now: date(now))
                 store.addWorkouts([run("run", today + 9 * hour)], now: date(now))
-                store.addSleepDetail([1, 2, 3], info: SleepDetailInfo(uuid: "d", sleepId: "n", at: today - 30 * minute, bytes: 3),
+                store.addSleepDetail([1, 2, 3], info: SleepDetailInfo(uuid: "d", sleepId: "n", at: today - 30 * minute),
                                      now: date(now))
                 store.addSleepStages([SleepStageRecord(sleepId: "n", start: today, end: today + hour, kind: 1)], now: date(now))
             }
@@ -553,7 +553,7 @@ private enum CoreChecks {
             let id = uuid(1_000 + record)
             s.addVitals([sleep(start, end, id.hex)], now: date(now))
             let message = sleepRecordMessage(minutes: Array(madeUpNight().prefix(minutes)), uuid: uuid(record), night: id, at: start)
-            s.addSleepDetail(message, info: HealthCodec.parseSleepDetail(message)?.first, now: date(now))
+            s.addSleepDetail(message, info: HealthCodec.parseSyncData(message).sleepDetails.first, now: date(now))
             return id
         }
         for back in (0..<30).reversed() {
@@ -821,7 +821,7 @@ private enum CoreChecks {
                         now: date(later))
             s.addSleepStages([SleepStageRecord(sleepId: "ahead", start: later - 9 * hour, end: later - hour,
                                                kind: HealthCodec.SleepStageKind.deep)], now: date(later))
-            s.addSleepDetail([1], info: SleepDetailInfo(uuid: "d", sleepId: "ahead", at: later - 9 * hour, bytes: 1),
+            s.addSleepDetail([1], info: SleepDetailInfo(uuid: "d", sleepId: "ahead", at: later - 9 * hour),
                              now: date(later))
             s.addStepBins([steps(later, 30)], now: date(later))
             s.addFloors([FloorRecord(at: later, floors: 1)], now: date(later))

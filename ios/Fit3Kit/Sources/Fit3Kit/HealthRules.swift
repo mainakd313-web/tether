@@ -1,6 +1,6 @@
 // Tether for iPhone. Rules behind what Today and the health screens count and say, apart from the screens so they can
 // be checked: the average of a week's steps, what a day's sleep is called, each sleep stage's share, what a night can't
-// tell and why, from when on the pace of the day means anything, and which days a chart of readings spans.
+// tell and why, and which days a chart of readings spans.
 import Foundation
 
 public enum HealthRules {
@@ -12,14 +12,6 @@ public enum HealthRules {
     public static func averageSteps(_ days: [Int?], open: Int? = nil) -> Int? {
         let over = days.indices.dropLast().filter { $0 != open }.compactMap { days[$0] }
         return WeekReport.average(over.isEmpty ? days.compactMap { $0 } : over)
-    }
-
-    /// With fewer usual steps than this by now, a walk to the bathroom would decide whether you're behind or ahead.
-    static let minUsualByNow = 100.0
-
-    /// The steps you usually have by this time of day; nil while they are too few to compare today with.
-    public static func usualByNow(_ normal: HealthNormal) -> Double? {
-        normal.typicalByNow.flatMap { $0 >= minUsualByNow ? $0 : nil }
     }
 
     // MARK: Sleep

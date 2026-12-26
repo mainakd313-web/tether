@@ -682,7 +682,7 @@ private enum BackupRules {
                                    metres: Array(repeating: odd(0...100_000_000), count: samples))
                 }, now: date(now))
                 store.addSleepDetail([UInt8](repeating: 9, count: round == 0 && turn == 3 ? 1_500_000 : 2_000),
-                                     info: SleepDetailInfo(uuid: "detail \(turn)", sleepId: nil, at: time(), bytes: 1),
+                                     info: SleepDetailInfo(uuid: "detail \(turn)", sleepId: nil, at: time()),
                                      now: date(now))
             }
             let copy = HealthStore(fileURL: nil, timeZone: india)

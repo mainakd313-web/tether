@@ -107,7 +107,7 @@ private struct UsualRowView: View {
         let range = normal.metric == .steps ? normal.rangeText + " steps" : normal.rangeText
         var text = "Usually \(normal.text(normal.typical))\(each), most \(isSleep ? "nights" : "days") \(range)."
         if let value = row.value {
-            if row.byNow, let usual = HealthRules.usualByNow(normal) {
+            if row.byNow, let usual = normal.typicalByNow {
                 text += " By this time of day you usually have \(normal.text(usual)); today so far \(normal.text(value))."
             } else {
                 text += " \(row.valueName): \(normal.text(value))."
@@ -120,7 +120,7 @@ private struct UsualRowView: View {
     /// anything else against the range.
     private var status: HealthNormal.Status? {
         guard let value = row.value else { return nil }
-        if row.byNow { return HealthRules.usualByNow(normal) == nil ? nil : normal.status }
+        if row.byNow { return normal.status }
         return normal.standing(value)
     }
 

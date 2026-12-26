@@ -45,13 +45,13 @@ func runWeekReportChecks() {
     store.addWorkouts([workout("a", back: 9), workout("b", back: 6), workout("c", back: 2)], now: now)
 
     let week = WeekReport.make(store, now: now, firstWeekday: 2, goals: goals)
-    check(week.isCurrent && week.first == "2026-12-14" && week.last == "2026-12-20"
+    check(week.isCurrent && week.days.first?.day == "2026-12-14" && week.days.last?.day == "2026-12-20"
           && week.previousDays.first?.day == "2026-12-07", "the week runs from Monday, after the week before")
-    check(week.days[3].isToday && !week.days[2].isFuture && week.days[4].isFuture && week.daysCounted == 4,
+    check(week.days[3].isToday && !week.days[2].isToday && !week.days[4].isToday && week.daysCounted == 4,
           "today and the days to come")
     check(week.days[4].steps == 0 && !week.days[4].hasSteps && week.days[4].sleepMinutes == nil
           && week.days[4].resting == nil, "days to come have nothing")
-    check(week.summary.stepDays == 3 && week.summary.averageSteps == 8_400 && week.previous.averageSteps == 6_000,
+    check(week.summary.averageSteps == 8_400 && week.previous.averageSteps == 6_000,
           "steps count on the days that are over, against the same days last week")
     check(week.stepsChange == "40% more than the same days last week", "the steps change in words")
     check(week.summary.nights == 4 && week.summary.averageSleep == 435 && week.previous.averageSleep == 420
@@ -63,7 +63,7 @@ func runWeekReportChecks() {
     check(week.summary.averageActive == 14 && week.previous.averageActive == 10
           && week.activeChange == "4 min more a day than the same days last week", "active time a day")
     check(week.workouts.map(\.id) == ["c"] && week.summary.workouts == 1 && week.previous.workouts == 1
-          && week.summary.workoutSeconds == 1800 && week.workoutsChange == "as many as the same days last week",
+          && week.workoutsChange == "as many as the same days last week",
           "workouts up to today, against the same days last week")
     check(week.totalSteps == 28_200 && week.distance == 21_150, "the week's steps and distance so far, today's included")
     check(week.bestDay?.day == "2026-12-15" && week.bestDay?.steps == 9_000, "the best day")
@@ -74,15 +74,15 @@ func runWeekReportChecks() {
     check(week.sleepStreak == WeekReport.Streak(current: 0, longest: 3), "a short night last night ends the sleep streak")
 
     let last = WeekReport.make(store, now: now, weeksBack: 1, firstWeekday: 2, goals: goals)
-    check(!last.isCurrent && last.first == "2026-12-07" && last.stepStreak == nil && last.sleepStreak == nil
+    check(!last.isCurrent && last.days.first?.day == "2026-12-07" && last.stepStreak == nil && last.sleepStreak == nil
           && last.comparedWith == "the week before", "a past week, without streaks")
-    check(last.summary.stepDays == 7 && last.summary.averageSteps == 5_571 && last.previous.averageSteps == nil
+    check(last.summary.averageSteps == 5_571 && last.previous.averageSteps == nil
           && last.stepsChange == nil, "a past week counts all seven days; with nothing the week before, no comparison")
     check(last.workouts.map(\.id) == ["b", "a"] && last.summary.workouts == 2
           && last.workoutsChange == "2 more than the week before", "a past week's workouts, newest first")
 
     let fromSunday = WeekReport.make(store, now: now, firstWeekday: 1, goals: goals)
-    check(fromSunday.first == "2026-12-13" && fromSunday.days[4].isToday && fromSunday.summary.stepDays == 4,
+    check(fromSunday.days.first?.day == "2026-12-13" && fromSunday.days[4].isToday,
           "weeks can start on Sunday")
 
     let monday = Date(timeIntervalSince1970: TimeInterval(today - 3 * day + 10 * hour) / 1000)

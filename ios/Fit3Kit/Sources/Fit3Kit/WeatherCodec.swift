@@ -63,14 +63,11 @@ public struct WeatherReport: Equatable, Sendable {
     public var windKph: Double?
     /// Relative humidity, percent.
     public var humidity: Int?
-    /// How the phone shows temperatures. The band always gets °C: Fit3-App always sends its unit flag
-    /// (parameter 6) as 0, and whether 1 switches the band to °F is unverified.
-    public var fahrenheit: Bool
 
     public init(city: String, region: String, country: String, timeZoneId: String, updated: Date, wmoCode: Int,
                 isDay: Bool, temperature: Double, feelsLike: Double, high: Double, low: Double,
                 yesterdayHigh: Double?, yesterdayLow: Double?, sunrise: Date?, sunset: Date?, hours: [Hour],
-                fahrenheit: Bool, days: [Day] = [], uvIndex: Double? = nil, windKph: Double? = nil,
+                days: [Day] = [], uvIndex: Double? = nil, windKph: Double? = nil,
                 humidity: Int? = nil) {
         self.city = city
         self.region = region
@@ -88,7 +85,6 @@ public struct WeatherReport: Equatable, Sendable {
         self.sunrise = sunrise
         self.sunset = sunset
         self.hours = hours
-        self.fahrenheit = fahrenheit
         self.days = days
         self.uvIndex = uvIndex
         self.windKph = windKph
@@ -135,7 +131,7 @@ public enum WeatherCodec {
     }
 
     /// Samsung's weather icon (WXCode) for a WMO code; day and night use the same icons on the Fit3.
-    public static func bandIcon(wmoCode: Int, isDay: Bool) -> Int {
+    public static func bandIcon(wmoCode: Int) -> Int {
         switch wmoCode {
         case 0: return 0
         case 1, 2: return 1
@@ -244,7 +240,7 @@ public enum WeatherCodec {
         text(13, r.city)
         text(14, r.region)
         text(15, r.country)
-        one(16, bandIcon(wmoCode: r.wmoCode, isDay: r.isDay))
+        one(16, bandIcon(wmoCode: r.wmoCode))
         dword(19, r.updated)
         word(20, r.temperature)
         word(21, r.high)
@@ -261,7 +257,7 @@ public enum WeatherCodec {
             one(30, index)
             one(34, hour.isDay ? 1 : 0)
             dword(31, hour.time)
-            one(32, bandIcon(wmoCode: hour.wmoCode, isDay: hour.isDay))
+            one(32, bandIcon(wmoCode: hour.wmoCode))
             word(33, hour.temperature)
             one(35, min(max(hour.rainChance ?? 0, 0), 100))
         }
@@ -269,9 +265,9 @@ public enum WeatherCodec {
         for (index, day) in r.days.prefix(dayCount).enumerated() {
             one(37, index)
             dword(38, day.date)
-            one(39, bandIcon(wmoCode: day.wmoCode, isDay: true))
-            one(40, bandIcon(wmoCode: day.wmoCode, isDay: true))
-            one(41, bandIcon(wmoCode: day.wmoCode, isDay: false))
+            one(39, bandIcon(wmoCode: day.wmoCode))
+            one(40, bandIcon(wmoCode: day.wmoCode))
+            one(41, bandIcon(wmoCode: day.wmoCode))
             word(42, day.high)
             word(43, day.low)
         }

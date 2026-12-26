@@ -29,7 +29,6 @@ func withMotion<Result>(_ animation: Animation = Motion.smooth, _ body: () throw
 
 enum Haptics {
     @MainActor static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-    @MainActor static func select() { UISelectionFeedbackGenerator().selectionChanged() }
     @MainActor static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     @MainActor static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
