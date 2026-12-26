@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Get Tether on your iPhone</title>
-<meta name="description" content="Install Tether, the free iPhone app for the Samsung Galaxy Fit3, in five steps. No account, and your data stays on your iPhone.">
+<meta name="description" content="Install, update or renew Tether, the free iPhone app for the Samsung Galaxy Fit3, with one button. No account, and your data stays on your iPhone.">
 <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101419" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
-/* Tether's web page: how to install and update the iPhone app, nothing else. The page doesn't connect to the
-   band: a web page that synced first would take the night's sleep before the app could. The step numbers, set
-   large in the steps green, carry the page: the content is a sequence. */
+/* Tether's web page: how to renew, update and install the iPhone app, nothing else. The page doesn't connect to the
+   band: a web page that synced first would take the night's sleep before the app could. Renewing comes first: it is
+   what people come back for, every week, often because Tether itself no longer opens. The step numbers, set large in
+   the steps green, carry the rest: installing is a sequence. */
 @font-face {
   font-family: "Archivo";
   src: url("fonts/archivo-latin.woff2") format("woff2");
@@ -27,18 +28,20 @@
   --ink: #18202c;
   --muted: #5d6777;
   --accent: #1b9a69;
+  --go: #14764f;
+  --on-go: #ffffff;
   --focus: #2563eb;
   --font: "Archivo", -apple-system, "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #101419; --surface: #1a1f27; --ink: #e9edf3; --muted: #9aa4b4; --accent: #2fbf86; }
+  :root { --paper: #101419; --surface: #1a1f27; --ink: #e9edf3; --muted: #9aa4b4; --accent: #2fbf86; --go: #2fbf86; --on-go: #08150f; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.5 var(--font); -webkit-text-size-adjust: 100%; }
 main { max-width: 34rem; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
 h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85%; margin: 8px 0 10px; }
-.lead { color: var(--muted); margin: 0 0 12px; }
-.lead + .lead { margin-bottom: 24px; }
+.lead { color: var(--muted); margin: 0 0 20px; }
+.part { font-size: 1.5625rem; line-height: 1.15; font-weight: 750; font-stretch: 88%; margin: 40px 0 6px; }
 .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: step; }
 .step {
   counter-increment: step;
@@ -55,12 +58,20 @@ h1 { font-size: 2.4375rem; line-height: 1.05; font-weight: 800; font-stretch: 85
 .step p, .card p { margin: 0 0 12px; }
 .step p:last-child, .card p:last-child { margin-bottom: 0; }
 .card { background: var(--surface); border-radius: 18px; padding: 18px 18px 20px; margin-top: 14px; }
+.card + .part { margin-top: 44px; }
 .btn {
   display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0 18px;
   border: 0; border-radius: 999px; background: var(--ink); color: var(--paper);
   font: 650 1rem/1 var(--font); text-decoration: none; cursor: pointer;
 }
 .btn:disabled { opacity: 0.4; cursor: default; }
+.btn.go { min-height: 56px; background: var(--go); color: var(--on-go); font-size: 1.125rem; }
+.todo { margin: 0 0 18px; padding: 0; list-style: none; counter-reset: todo; }
+.todo li { counter-increment: todo; position: relative; padding-left: 1.75rem; margin: 0 0 10px; }
+.todo li::before { content: counter(todo); position: absolute; left: 0; font-weight: 750; color: var(--accent); }
+details { margin-top: 14px; }
+summary { cursor: pointer; font-weight: 600; }
+details > :nth-child(2) { margin-top: 10px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 code {
   display: block; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper);
@@ -78,8 +89,40 @@ footer p { margin: 0 0 8px; }
 <body>
 <main>
   <h1>Get Tether on your iPhone</h1>
-  <p class="lead">Tether links a Samsung Galaxy Fit3 to your iPhone: steps, heart rate, sleep, blood oxygen and stress, your messages and calls on the band, its weather and music screens. It's free, needs no account, and keeps your data on your iPhone.</p>
-  <p class="lead">You install it once, in five steps. Use Wi-Fi and allow about 15 minutes.</p>
+  <p class="lead">Tether links a Samsung Galaxy Fit3 to your iPhone. It's free, needs no account, and keeps your data on your iPhone.</p>
+
+  <section class="card" aria-labelledby="renew-title">
+    <h2 id="renew-title">Renew or update Tether</h2>
+    <p>One button does both, even when Tether no longer opens. Your data stays.</p>
+    <ol class="todo">
+      <li>If a-Shell mini is open, close it: swipe it away in the app switcher.</li>
+      <li>Turn on Wi-Fi, then Loopback in WireGuard.</li>
+      <li>Tap the button. If iOS asks to open a-Shell mini, tap Open.</li>
+      <li>Stay there. Tether opens by itself, usually in 1 to 3 minutes.</li>
+    </ol>
+    <!-- An ashellmini: link runs the command it carries in a-Shell mini, as if typed (a-Shell's SceneDelegate strips
+         the scheme and decodes it). The command runs tools/siboot/tether.sh, which this page publishes too. The buttons
+         in Tether open the same link. -->
+    <a class="btn go" data-run href="ashellmini:curl%20-fsSL%20https://mainakd313-web.github.io/tether/tether.sh%20%7C%20sh">Renew Tether</a>
+    <p class="status" id="build" role="status"></p>
+    <p class="note">Don't delete Tether from your iPhone, even when it has expired: that deletes its data. Renewing keeps it.</p>
+    <details>
+      <summary>If it doesn't work</summary>
+      <ul>
+        <li>Nothing happens in a-Shell mini: something still runs there. Swipe a-Shell mini away in the app switcher, then tap the button again.</li>
+        <li>The page in a-Shell mini stays white: wait half a minute. Tether shows its own page then, or the installer's again.</li>
+        <li>It asks for your Apple Account: sign in there, with the account you used the first time. The code Apple sends shows on this iPhone.</li>
+        <li>It says why it stopped: do what it says, then tap the button again. Its page also says when it was made, so you can tell an old one.</li>
+        <li>The button does nothing at all: copy this line, open a-Shell mini, paste it and press Return.</li>
+      </ul>
+      <code id="line">curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh</code>
+      <button class="btn" id="copy-line" type="button">Copy the line</button>
+      <p class="status" id="line-status" role="status"></p>
+    </details>
+  </section>
+
+  <h2 class="part">Install it the first time</h2>
+  <p class="lead">Five steps, once. Use Wi-Fi and allow about 15 minutes.</p>
 
   <ol class="steps">
     <li class="step"><div>
@@ -94,96 +137,99 @@ footer p { margin: 0 0 8px; }
       <h2>Turn on Developer Mode</h2>
       <p>In Settings, open Privacy &amp; Security, then Developer Mode. Turn it on and tap Restart. After the restart, unlock and tap Turn On.</p>
       <p>Leave it on from now on. iOS opens an app installed with a free Apple Account, Tether included, only while Developer Mode is on.</p>
-      <p class="note">Not in Settings yet? Skip this. It appears once siboot starts pairing in step 5. Turn it on then, and start again from step 3 after the restart.</p>
+      <p class="note">Not in Settings yet? Skip this. It appears once pairing starts in step 4. Turn it on then, and start again from step 3 after the restart.</p>
     </div></li>
 
     <li class="step"><div>
-      <h2>Start siboot</h2>
-      <p>siboot is a free tool that installs Tether for you. Tap the button below. If iOS asks to open a-Shell mini, tap Open. a-Shell mini then copies Tether's link and starts siboot by itself, so you paste nothing there.</p>
-      <!-- An ashellmini: link runs the command it carries in a-Shell mini, as if typed (a-Shell's SceneDelegate strips
-           the scheme and decodes it). The Tether app's Version pop-up opens the same link. -->
-      <a class="btn" id="run-line" href="ashellmini:pbcopy%20https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa%20%7C%20curl%20-fsSL%20https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh%20%7C%20sh">Open a-Shell mini and start siboot</a>
-      <p class="note">siboot already open in a-Shell mini? Quit it there first (Settings, then Quit siboot), then tap the button again.</p>
-      <p>If the button does nothing, copy this line instead, open a-Shell mini, paste it and press Return.</p>
-      <!-- a-Shell runs a typed line without a shell: pipes work, but ";" doesn't, "sh -c" isn't a real shell there,
-           and printf isn't a command. a-Shell's pbcopy copies its argument, so it goes first in siboot's own pipe. -->
-      <code id="line">pbcopy https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa | curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh</code>
-      <button class="btn" id="copy-line" type="button">Copy the line</button>
-      <p class="status" id="line-status" role="status"></p>
-      <p>The line starts siboot and copies Tether's link. If iOS asks to find devices on your local network, tap Allow, even though its message talks about Relay: pairing needs it. If siboot asks you to turn on Loopback, follow its box.</p>
-      <p class="note">Tether's link doesn't go in a-Shell mini's text screen, which only takes commands. It goes in siboot's page, in the next step. If siboot ever closes, paste the line again.</p>
+      <h2>Start the install</h2>
+      <p>Tap the button below. If iOS asks to open a-Shell mini, tap Open. It gets siboot, the free tool that installs Tether, starts it, and has it fetch Tether. You paste nothing.</p>
+      <a class="btn" data-run href="ashellmini:curl%20-fsSL%20https://mainakd313-web.github.io/tether/tether.sh%20%7C%20sh">Install Tether</a>
+      <p class="status" role="status"></p>
+      <p>If iOS asks to find devices on your local network, tap Allow, even though its message talks about Relay: pairing needs it.</p>
     </div></li>
 
     <li class="step"><div>
-      <h2>Choose Tether</h2>
-      <p>In siboot, under Install, tap the app's name and choose Custom .ipa. In the box that says Paste a download link, paste Tether's link. Then tap Get, and then Install.</p>
-      <code id="link">https://github.com/mainakd313-web/tether/releases/latest/download/Tether.ipa</code>
-      <button class="btn" id="copy-link" type="button">Copy Tether's link</button>
-      <p class="status" id="link-status" role="status"></p>
-      <p class="note">Step 3 already copied this link. If the box gets anything else, such as the line itself, delete it, copy the link here and paste again.</p>
-    </div></li>
-
-    <li class="step"><div>
-      <h2>Pair, then finish</h2>
-      <p>When siboot says Pair this iPhone, tap Start pairing. A small floating window appears. Wait until it says Tap Pair with siboot, and leave it open.</p>
+      <h2>Sign in, then pair</h2>
+      <p>siboot asks for what only you can do. First, an Apple Account: a spare one is safest. Then Loopback: follow its box.</p>
+      <p>When it says Pair this iPhone, tap Start pairing. A small floating window appears. Wait until it says Tap Pair with siboot, and leave it open.</p>
       <p>Then, in Settings, open Privacy &amp; Security, then Developer Mode. Scroll to the bottom, tap Pair with siboot, and type your passcode and the code from the floating window.</p>
       <p class="note">Not there? Go back one screen and open Developer Mode again. If the floating window shows a play button, tap it. Wi-Fi must be on, and a-Shell mini must be on in Settings, under Privacy &amp; Security, then Local Network.</p>
-      <p>Back in a-Shell mini, sign in with an Apple Account when siboot asks. A spare account is safest. Then trust it in Settings, under General, then VPN &amp; Device Management.</p>
-      <p>Last, open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
+      <p>Go back to a-Shell mini and stay there. It installs Tether twice: the first time makes Tether's App ID, the second turns on Apple Health.</p>
+    </div></li>
+
+    <li class="step"><div>
+      <h2>Trust it, then connect your band</h2>
+      <p>In Settings, open General, then VPN &amp; Device Management. Tap your Apple Account, then Trust.</p>
+      <p>Open Tether and tap Search for my band. Then tap Set up under Messages, so your texts show on the band.</p>
     </div></li>
   </ol>
 
-  <section class="card" aria-labelledby="update-title">
-    <h2 id="update-title">Updating Tether</h2>
-    <p>When a newer build is out, Tether shows a card on Today. Turn on Loopback in WireGuard, then tap Install build on the card (or in Band, then Version). Tether copies the link and opens a-Shell mini, which starts siboot by itself. In siboot, under Install, tap the app's name, choose Custom .ipa, paste the link, then tap Get and Install. Your data stays.</p>
-    <p class="note">siboot already open? Quit it first (Settings, then Quit siboot), then tap Install build again.</p>
+  <section class="card" aria-labelledby="weekly-title">
+    <h2 id="weekly-title">Why every week</h2>
+    <p>Apple lets an app from a free Apple Account open for 7 days. Tether reminds you the day before, and the button above gives it 7 more. Keep Developer Mode on too: without it, Tether doesn't open, whichever tool installed it.</p>
+    <details>
+      <summary>Renew it every day with Shortcuts</summary>
+      <p>siboot can renew Tether from a shortcut, so you don't need the button. In Shortcuts, make one with these three actions:</p>
+      <ol class="todo">
+        <li>Set VPN: Connect, Loopback.</li>
+        <li>Wait: 3 seconds.</li>
+        <li>Execute Command, from a-Shell mini: siboot refresh. Under Show More, set Open the app to execute the commands to Yes.</li>
+      </ol>
+      <p>Then, under Automation, tap New Automation, choose When Charger Is Connected and Run Immediately, and pick that shortcut. The iPhone has to be unlocked, and a-Shell mini stays in front until it says Refreshed.</p>
+    </details>
   </section>
 
   <footer>
-    <p>Once a week, turn on Loopback in WireGuard, open a-Shell mini, type siboot and tap Refresh all under My apps. Apps from a free Apple Account stop opening after 7 days without it, and Tether reminds you the day before.</p>
-    <p>Keep Developer Mode on. Apple lets an app from a free Apple Account open only while it's on, whichever tool installed it, and no app can change that. If you turn it off, Tether won't open until you turn it back on.</p>
     <p>This page used to connect to the band itself, in Bluefy. It doesn't anymore: the band hands each night's sleep to whichever app syncs first, so a web page could take it before the iPhone app. Everything is in the app now.</p>
-    <p>Stuck? See <a href="https://github.com/FrizzleM/siboot">siboot's guide</a>. Tether is <a href="https://github.com/mainakd313-web/tether">free software</a>, not made by Samsung.</p>
+    <p>Tether is <a href="https://github.com/mainakd313-web/tether">free software</a>, not made by Samsung. It is installed with <a href="https://github.com/FrizzleM/siboot">siboot</a>, free software by Frizzle.</p>
   </footer>
 </main>
 <script>
-async function copyFrom(source, status, copiedText) {
-  try {
-    await navigator.clipboard.writeText(source.textContent.trim());
-    status.textContent = copiedText;
-  } catch {
-    const range = document.createRange();
-    range.selectNodeContents(source);
-    getSelection().removeAllRanges();
-    getSelection().addRange(range);
-    status.textContent = "Selected. Tap Copy in the menu.";
-  }
+// The moment of the tap goes with the command: a-Shell runs one command at a time, and a tap that waited too long
+// behind another is skipped (tools/siboot/tether.py).
+for (const button of document.querySelectorAll("a[data-run]")) {
+  const status = button.nextElementSibling;
+  let before = "", waiting = 0;
+  button.addEventListener("click", () => {
+    const line = "curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh -s " + Math.floor(Date.now() / 1000);
+    button.href = "ashellmini:" + encodeURI(line);
+    if (waiting) return;
+    before = status.textContent;
+    waiting = setTimeout(() => {
+      status.textContent = "Nothing opened? Get a-Shell mini from the App Store first, in step 1 below.";
+    }, 5000);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden" || !waiting) return;   // a-Shell mini opened
+    clearTimeout(waiting);
+    waiting = 0;
+    status.textContent = before;
+  });
 }
 
 const line = document.getElementById("line");
 const lineStatus = document.getElementById("line-status");
-document.getElementById("copy-line").addEventListener("click", () =>
-  copyFrom(line, lineStatus, "Copied. Now open a-Shell mini and paste it."));
+document.getElementById("copy-line").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(line.textContent.trim());
+    lineStatus.textContent = "Copied. Now open a-Shell mini and paste it.";
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    lineStatus.textContent = "Selected. Tap Copy in the menu.";
+  }
+});
 
-const link = document.getElementById("link");
-const linkStatus = document.getElementById("link-status");
-const copyLink = document.getElementById("copy-link");
-copyLink.addEventListener("click", () =>
-  copyFrom(link, linkStatus, "Copied. Go back to a-Shell mini and paste it in siboot's box."));
-
-// Say which build the link gets, and hold the button back until a build is published.
+// Say which build the button installs.
 fetch("https://api.github.com/repos/mainakd313-web/tether/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
-  .then((r) => (r.ok ? r.json() : r.status === 404 ? {} : null))
+  .then((r) => (r.ok ? r.json() : null))
   .then((release) => {
-    if (!release) return;  // GitHub didn't answer: leave the button as it is
-    const ipa = (release.assets || []).find((a) => a.name === "Tether.ipa");
-    if (ipa) {
-      const day = new Date(release.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-      linkStatus.textContent = `Build ${release.tag_name.replace(/^ios-/, "")}, from ${day}.`;
-    } else {
-      copyLink.disabled = true;
-      linkStatus.textContent = "Not ready yet: the app is still being built. Check again soon.";
-    }
+    const ipa = release && (release.assets || []).find((a) => a.name === "Tether.ipa");
+    if (!ipa) return;  // GitHub didn't answer: say nothing
+    const day = new Date(release.published_at).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    document.getElementById("build").textContent = `Installs build ${release.tag_name.replace(/^ios-/, "")}, from ${day}.`;
   })
   .catch(() => {});
 </script>

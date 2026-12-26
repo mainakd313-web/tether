@@ -1,5 +1,6 @@
-# Publishes Tether's web page, the install steps for the iPhone app, to GitHub Pages (the gh-pages branch).
-# Only the page's own files are published: never tools/ or ios/. The page doesn't connect to the band.
+# Publishes Tether's web page, how to renew, update and install the iPhone app, to GitHub Pages (the gh-pages branch):
+# the page's own files, the helper its button runs in a-Shell mini (tools/siboot/tether.sh and tether.py), and a copy
+# of the newest Tether.ipa, for networks that block GitHub's own downloads. The page doesn't connect to the band.
 name: Publish web page
 
 on:
@@ -12,7 +13,13 @@ on:
       - icons/**
       - LICENSE
       - NOTICE.md
+      - tools/siboot/tether.*
       - .github/workflows/pages.yml
+  # A new release: its Tether.ipa is copied too.
+  workflow_run:
+    workflows: [iPhone app]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -24,15 +31,20 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - name: Copy the page's files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir site
-          cp -r index.html iphone fonts icons LICENSE NOTICE.md site/
+          cp -r index.html iphone fonts icons LICENSE NOTICE.md tools/siboot/tether.sh tools/siboot/tether.py site/
           touch site/.nojekyll
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern Tether.ipa --dir site
+          unzip -tq site/Tether.ipa
 
       - name: Push to the gh-pages branch
         env:
