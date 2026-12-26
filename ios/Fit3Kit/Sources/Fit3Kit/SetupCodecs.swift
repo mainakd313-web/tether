@@ -29,6 +29,13 @@ public enum OobeCodec {
         guard let h = message.first, (0x41...0x44).contains(h) else { return nil }
         return Int(h & 0x3f)
     }
+
+    /// How many bytes of the band's answer about itself the log shows: up to the end of its software version, which
+    /// comes first (12 characters). Its serial number follows. Nil for any other message.
+    static func lengthBeforeSerial(_ message: [UInt8]) -> Int? {
+        guard responseId(message) == 1 else { return nil }
+        return message.count > 2 && message[1] == 1 ? min(15, 3 + Int(message[2])) : 2
+    }
 }
 
 /// Settings service 11, MSG_BATTERY_INFO (id 2).
