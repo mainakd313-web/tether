@@ -18,10 +18,8 @@ function sdBox(x, y, hw, hh, r) {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-function shade(u, v, pad) {
-  // u, v in [-0.5, 0.5]; pad shrinks the artwork for maskable icons
-  const s = 1 - pad * 2;
-  const x = u / s, y = v / s;
+function shade(x, y) {
+  // x, y in [-0.5, 0.5]
   let col = C.bg;
   if (Math.abs(x) < 0.15 && Math.abs(y) < 0.62) col = C.strap;                // strap
   if (sdBox(x, y, 0.2, 0.31, 0.085) < 0) {                                   // case
@@ -40,14 +38,14 @@ function shade(u, v, pad) {
   return col;
 }
 
-function render(size, pad = 0, opaque = false) {
+function render(size, opaque = false) {
   const SS = 4;
   const px = Buffer.alloc(size * size * 4);
   for (let py = 0; py < size; py++) for (let qx = 0; qx < size; qx++) {
     let r = 0, g = 0, b = 0;
     for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
       const u = (qx + (sx + 0.5) / SS) / size - 0.5, v = (py + (sy + 0.5) / SS) / size - 0.5;
-      const c = shade(u, v, pad);
+      const c = shade(u, v);
       r += c[0]; g += c[1]; b += c[2];
     }
     const n = SS * SS, i = (py * size + qx) * 4;
@@ -79,14 +77,11 @@ function png(size, rgba, opaque = false) {
 }
 
 writeFileSync(join(out, "apple-touch-icon.png"), render(180));
-writeFileSync(join(out, "icon-192.png"), render(192));
-writeFileSync(join(out, "icon-512.png"), render(512));
-writeFileSync(join(out, "icon-maskable-512.png"), render(512, 0.1));
 
 // iPhone app icon: 1024 px, opaque. iOS rounds the corners itself.
 const iosIcons = join(dirname(fileURLToPath(import.meta.url)), "..", "ios", "App", "Assets.xcassets", "AppIcon.appiconset");
 mkdirSync(iosIcons, { recursive: true });
-writeFileSync(join(iosIcons, "AppIcon.png"), render(1024, 0, true));
+writeFileSync(join(iosIcons, "AppIcon.png"), render(1024, true));
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
 <rect width="100" height="100" rx="22" fill="rgb(${C.bg})"/>
