@@ -376,6 +376,7 @@ final class BandManager: NSObject, ObservableObject {
 
     /// Disconnects and forgets the band. Its health data stays on the iPhone; messages waiting for it go.
     func forgetBand() {
+        stopSearch()   // one may be running for this very band, when iOS had lost it
         userDisconnected = true
         cancelTimers()
         if let p = peripheral { central?.cancelPeripheralConnection(p) }
@@ -431,15 +432,16 @@ final class BandManager: NSObject, ObservableObject {
             notice = statusText   // starting, restarting or not supported: the text says which
             return
         }
+        // iOS has the request, or the link has only just come up: letting it finish is quicker than starting over.
+        let underWay = peripheral?.state == .connecting ||
+            (peripheral?.state == .connected && Elapsed.seconds(since: linkedAt) < Self.setupGrace)
         if link == .searching {
             notice = statusText
         } else if link == .waiting, peripheral?.state == .connecting {
             // iOS is trying already, and connect() would leave it at that.
             setLink(.connecting, "Connecting to \(displayName)…")
             scheduleWaitingNotice()
-        } else if link == .connecting || link == .settingUp, peripheral?.state == .connected,
-                  Elapsed.seconds(since: linkedAt) < Self.setupGrace {
-            // The link has only just come up. Starting over would take longer than letting it finish.
+        } else if link == .connecting || link == .settingUp, underWay {
             notice = "Still connecting to your band. Give it a few seconds."
         } else {
             retry()
@@ -569,13 +571,17 @@ final class BandManager: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
+    /// Makes the link anew when it gets nowhere for 15 s, three times at most: while iOS looks up the band's data link,
+    /// which it sometimes never answers, and while the band has to start its handshake. Not while subscribing in
+    /// between: the iPhone's pairing prompt may be waiting for an answer then.
     private func startHandshakeTimer() {
         handshakeTimer?.cancel()
         let generation = linkGeneration
         let work = DispatchWorkItem { [weak self] in
             guard let self, generation == self.linkGeneration, self.session.transportMtu == 0 else { return }
             self.handshakeAttempts += 1
-            self.log("the band didn't start its handshake (attempt \(self.handshakeAttempts))")
+            let what = self.writeChar == nil ? "iOS didn't open the data link" : "the band didn't start its handshake"
+            self.log("\(what) (attempt \(self.handshakeAttempts))")
             if self.handshakeAttempts < 3 {
                 self.reconnectFresh()
             } else {
@@ -589,6 +595,7 @@ final class BandManager: NSObject, ObservableObject {
 
     private func fail(_ message: String) {
         log("failed: \(message)")
+        handshakeTimer?.cancel()
         setLink(.failed, message)
         endHold(.link)
         retryLater(60)
@@ -618,6 +625,15 @@ final class BandManager: NSObject, ObservableObject {
         endHold(.ring)
     }
 
+    /// Bluetooth restarts or isn't allowed: what iOS gave out before, for the band and for the ones just found, is no
+    /// good afterwards.
+    private func dropHandles() {
+        peripheral = nil
+        restored = nil
+        seen = [:]
+        found = []
+    }
+
     private func cancelTimers() {
         for t in [searchStop, handshakeTimer, waitingTimer, retryTimer] { t?.cancel() }
     }
@@ -627,6 +643,7 @@ final class BandManager: NSObject, ObservableObject {
         case .waiting:
             break
         case .setup:
+            retryTimer?.cancel()   // the band answers after all: a retry planned after a failure would cut it off
             setLink(.settingUp, "Setting up the band…")
         case .ready:
             handshakeTimer?.cancel()
@@ -858,9 +875,9 @@ final class BandManager: NSObject, ObservableObject {
     /// refresh and background refresh.
     @MainActor
     func syncAndWait(timeout: TimeInterval) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
+        let started = ContinuousClock.now
         guard await waitUntilReady(timeout: min(20, max(1, timeout - 4))) else { return false }
-        let left = deadline.timeIntervalSinceNow
+        let left = timeout - Self.seconds(since: started)
         guard left > 1 else { return false }
         let waiter = Waiter<SyncResult>()
         let id = UUID()
@@ -880,7 +897,7 @@ final class BandManager: NSObject, ObservableObject {
     func backgroundRefresh() async -> Bool {
         log("background refresh")
         guard hasBand else { return true }
-        let deadline = Date().addingTimeInterval(24)
+        let started = ContinuousClock.now
         if session.phase != .ready {
             // Right after a launch Bluetooth takes a moment to start: let it ask for the band first.
             var tries = 0
@@ -895,7 +912,7 @@ final class BandManager: NSObject, ObservableObject {
             }
             guard await waitUntilReady(timeout: 10) else { return false }
         }
-        return await syncAndWait(timeout: max(1, deadline.timeIntervalSinceNow))
+        return await syncAndWait(timeout: max(1, 24 - Self.seconds(since: started)))
     }
 
     func appBecameActive() {
@@ -1208,8 +1225,9 @@ final class BandManager: NSObject, ObservableObject {
                                              app: .test, at: now, fromShortcut: false))
     }
 
-    private func checkRelayTestTimeout() {
-        guard case .waiting(let until) = relayTest, Date() >= until else { return }
+    /// Ends the test when its minute is over: by the clock, or `isOver` when its own timer says so.
+    private func checkRelayTestTimeout(isOver: Bool = false) {
+        guard case .waiting(let until) = relayTest, isOver || Date() >= until else { return }
         log("self-test: nothing came back within \(Int(Self.testWindow)) s")
         relayTest = .failed(RelayTest.noAnswer)
         relay.testFailed(at: until)
@@ -1220,7 +1238,7 @@ final class BandManager: NSObject, ObservableObject {
         let delay = max(0, started.addingTimeInterval(Self.testWindow).timeIntervalSinceNow) + 0.2
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.testStartedAt == started else { return }
-            self.checkRelayTestTimeout()
+            self.checkRelayTestTimeout(isOver: true)   // iOS may have put the clock back a little meanwhile
         }
     }
 
@@ -1323,9 +1341,9 @@ final class BandManager: NSObject, ObservableObject {
         if session.phase == .ready { return true }
         guard hasBand else { return false }
         reachBand()
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if Task.isCancelled { return false }
+        let started = ContinuousClock.now
+        while Self.seconds(since: started) < timeout {
+            if Task.isCancelled || !hasBand { return false }   // the band may be forgotten meanwhile
             if bluetoothIsOff {
                 log("not waiting for the band: Bluetooth is off or not allowed")
                 return false
@@ -1335,6 +1353,11 @@ final class BandManager: NSObject, ObservableObject {
         }
         log("the band wasn't ready within \(Int(timeout)) s")
         return false
+    }
+
+    /// How long a wait has lasted, also when the iPhone's own clock was set meanwhile.
+    private static func seconds(since start: ContinuousClock.Instant) -> TimeInterval {
+        (ContinuousClock.now - start) / .seconds(1)
     }
 
     /// Why the band couldn't be reached, for an action that waited for it: the reason when Tether knows one, such as
@@ -1482,22 +1505,18 @@ extension BandManager: CBCentralManagerDelegate {
             dropLink()
             setLink(.bluetoothOff, "Bluetooth is off. Turn it on in Control Center or Settings.")
         case .resetting:
-            // Bluetooth restarts; the band's old handle is no good afterwards.
             dropLink()
-            peripheral = nil
-            restored = nil
+            dropHandles()
             setLink(.bluetoothOff, "Bluetooth is restarting…")
         case .unauthorized:
             pendingSearch = false
             dropLink()
-            peripheral = nil
-            restored = nil
+            dropHandles()
             setLink(.bluetoothOff, "Tether isn't allowed to use Bluetooth. Open Settings, then Tether, and turn on Bluetooth.")
         case .unsupported:
             pendingSearch = false
             dropLink()
-            peripheral = nil
-            restored = nil
+            dropHandles()
             setLink(.bluetoothOff, "This iPhone can't use Bluetooth Low Energy.")
         default:
             break
@@ -1524,12 +1543,14 @@ extension BandManager: CBCentralManagerDelegate {
         beginHold(.link)
         checkKeepAlive()
         p.discoverServices([BandGATT.service])
+        startHandshakeTimer()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
         guard p == peripheral else { return }
         log("connect failed: \(Self.describe(error))")
         refreshing = false
+        guard central.state == .poweredOn else { return }   // the screen says that it's off, and resume() asks again
         if Self.isStalePairing(error) { return fail(Self.forgetHelp) }
         setLink(.waiting, "Couldn't reach \(displayName). Trying again…")
         let now = Date()
@@ -1552,6 +1573,7 @@ extension BandManager: CBCentralManagerDelegate {
         log("== disconnected" + (error.map { ": \(Self.describe($0))" } ?? ""))
         dropLink()
         if userDisconnected { return }
+        guard central.state == .poweredOn else { return }   // the screen says that it's off, and resume() asks again
         if Self.isStalePairing(error) { return fail(Self.forgetHelp) }
         if refreshing {
             setLink(.connecting, "Reconnecting to \(displayName)…")
@@ -1589,6 +1611,7 @@ extension BandManager: CBPeripheralDelegate {
         session.maxFrame = min(180, largest)
         log("write mode: \(writeType == .withResponse ? "with response" : "without response"), largest write \(largest)")
         subscribeAttempts = 0
+        handshakeTimer?.cancel()   // it starts again once the subscription is there
         subscribe(notify)
     }
 

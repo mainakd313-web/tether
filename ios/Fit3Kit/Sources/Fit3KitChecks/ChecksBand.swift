@@ -315,6 +315,25 @@ private func checkCallTracker() {
           "and is missed on its own")
     check(tracker.update(first, outgoing: false, connected: true, ended: true) == .ended(missed: false),
           "the first one ends as answered")
+
+    // While the owner talks, a second call comes in, and then the first one is over.
+    tracker = CallTracker()
+    func report(_ id: UUID, connected: Bool = false, ended: Bool = false) -> CallTracker.Event? {
+        tracker.update(id, outgoing: false, connected: connected, ended: ended)
+    }
+    _ = [report(first), report(first, connected: true), report(second)]
+    check(report(first, connected: true, ended: true) == nil, "the end of the first call leaves the second one ringing")
+    check(report(second, ended: true) == .ended(missed: true), "and that one's own end stops it")
+    _ = [report(first), report(second)]
+    check(report(first, connected: true, ended: true) == nil,
+          "also when Tether slept through the answer to the first one")
+    _ = report(second, connected: true)
+    check(report(second, connected: true, ended: true) == .ended(missed: false),
+          "the band always hears of the end of the last call")
+    // The end of the first one never came: iOS had suspended Tether.
+    _ = [report(first), report(second), report(second, connected: true)]
+    check(report(second, connected: true, ended: true) == .ended(missed: false),
+          "an older call whose end iOS never told doesn't keep a later one from ending")
 }
 
 // MARK: Times
