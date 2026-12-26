@@ -544,6 +544,8 @@ public final class HealthStore {
     /// stays out from then on. False when that couldn't be saved.
     @discardableResult
     public func clear(now: Date = Date()) -> Bool {
+        // What was here tells since when the iPhone has been in its time zone.
+        noteClock(Self.ms(now))
         let zones = data.zones
         data = Snapshot()
         data.zones = zones
@@ -748,9 +750,9 @@ public final class HealthStore {
     }
 
     /// From when on a time zone the store hasn't noted yet counts: just after the newest thing the band handed over
-    /// before, which was lived by the old one.
+    /// before, which was lived by the old one. After a deletion those things are gone, but it was made in the old one too.
     private var newZoneStart: Int64 {
-        max(data.lastSync ?? 0, data.zones.last?.from ?? 0, newestRecord() ?? 0) + LocalTime.step
+        max(data.lastSync ?? 0, data.clearedBefore ?? 0, data.zones.last?.from ?? 0, newestRecord() ?? 0) + LocalTime.step
     }
 
     /// The calendar of the time zone the iPhone was in at `ms`.

@@ -140,7 +140,8 @@ struct PrismField: View {
 
 // MARK: - Titles and icons
 
-/// An SF Symbol on a soft tile of its colour, as at the start of a card's title.
+/// An SF Symbol on a soft tile of its colour, as at the start of a card's title. It grows with the text size, but not
+/// all the way: at the largest sizes the words beside it need the room more.
 struct GlowIcon: View {
     let systemName: String
     let tint: Color
@@ -148,7 +149,7 @@ struct GlowIcon: View {
     @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
 
     var body: some View {
-        let side = size * scale
+        let side = size * min(scale, 1.6)
         Image(systemName: systemName)
             .font(.system(size: side * 0.5, weight: .semibold))
             .foregroundStyle(tint)
@@ -199,19 +200,63 @@ struct Chip: View {
     }
 }
 
+/// A name with its value at the other end of the line. At the large accessibility text sizes the value goes below the
+/// name when the line is too short for both, so neither breaks in the middle of a word.
+struct NameAndValue<Name: View, Value: View>: View {
+    private let alignment: VerticalAlignment
+    private let spacing: CGFloat
+    private let name: Name
+    private let value: Value
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(alignment: VerticalAlignment = .firstTextBaseline, spacing: CGFloat = 12, @ViewBuilder name: () -> Name,
+         @ViewBuilder value: () -> Value) {
+        self.alignment = alignment
+        self.spacing = spacing
+        self.name = name()
+        self.value = value()
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                line(limit: 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    name
+                    value
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            line(limit: nil)
+        }
+    }
+
+    private func line(limit: Int?) -> some View {
+        HStack(alignment: alignment, spacing: spacing) {
+            name.lineLimit(limit)
+            Spacer(minLength: 0)
+            value.lineLimit(limit)
+        }
+    }
+}
+
 // MARK: - Numbers
 
-/// A number with its unit, rolling to each new value: "72 bpm". A nil font keeps the one around it.
+/// A number with its unit, rolling to each new value: "72 bpm". A nil font keeps the one around it. At the large
+/// accessibility text sizes it shrinks to stay on one line.
 struct ValueText: View {
     let value: String
     var unit: String? = nil
     var font: Font? = .cardNumber
     var tint: Color? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let large = typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(value)
-                .font(font)
+                .fontIfAny(font)
                 .monospacedDigit()
                 .foregroundStyle(tint ?? .primary)
                 .contentTransition(.numericText())
@@ -219,7 +264,17 @@ struct ValueText: View {
                 Text(unit).font(.unit).foregroundStyle(.secondary)
             }
         }
+        .lineLimit(large ? 1 : nil)
+        .minimumScaleFactor(large ? 0.5 : 1)
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension Text {
+    /// In this font, or in the one set around it when there is none. `font(nil)` would go back to the body text's size.
+    func fontIfAny(_ font: Font?) -> Text {
+        guard let font else { return self }
+        return self.font(font)
     }
 }
 
@@ -235,7 +290,7 @@ struct RollingNumber: View {
     var body: some View {
         let current = shown ?? (reduceMotion ? value : 0)
         Text(Format.number(current))
-            .font(font)
+            .fontIfAny(font)
             .monospacedDigit()
             .foregroundStyle(tint ?? .primary)
             .contentTransition(.numericText(value: Double(current)))
@@ -425,7 +480,8 @@ struct StatusCapsule: View {
     var body: some View {
         HStack(spacing: 8) {
             StatusDot(link: link)
-            Text(text).font(.footnote.weight(.semibold)).lineLimit(1)
+            // A toolbar offers a little less room than the words need: they shrink a bit instead of being cut off.
+            Text(text).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)

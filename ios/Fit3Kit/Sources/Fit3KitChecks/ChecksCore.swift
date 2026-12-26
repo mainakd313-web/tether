@@ -17,6 +17,7 @@ func runCoreChecks() {
     CoreChecks.restoringBesideNewerData()
     CoreChecks.deletingLasts()
     CoreChecks.flights()
+    CoreChecks.flightsAroundADeletion()
     CoreChecks.stagesOfSplitNights()
     CoreChecks.readingsTogether()
     CoreChecks.olderFiles()
@@ -464,6 +465,41 @@ private enum CoreChecks {
             check(s.sleepNight("2026-12-22")?.minutes == 480 && s.sleepNight("2026-12-20") == nights.last
                   && s.daySummary("2026-12-21").steps == 100 && s.daySummary("2026-12-28").steps == 30, "and back home too")
         }
+    }
+
+    static func flightsAroundADeletion() {
+        let s = store(), leaving = ist("2026-12-10 20:00")
+        steady(s, last: ist("2026-12-10 00:00"), days: 6, now: leaving)
+        s.markSynced(date(leaving))
+
+        // A week in New York with a walk late every evening, which is the next day already in India.
+        s.timeZone = newYork
+        let walks = (0..<7).map { ms("2026-12-12T04:30:00Z") + Int64($0) * day }
+        for at in walks { s.addStepBins([steps(at, 100)], now: date(at + hour)) }
+        let there = s.daySummaries()
+        check(there["2026-12-11"]?.steps == 100 && there["2026-12-17"]?.steps == 100 && there["2026-12-18"] == nil,
+              "a walk late in the evening counts for that evening")
+        let backup = s.backupHealth(now: date(walks[6] + 2 * hour))
+
+        // Everything deleted there, home again, and the backup put back.
+        check(s.clear(now: date(walks[6] + 9 * hour)), "deleted")
+        s.timeZone = india
+        s.addStepBins([steps(ist("2026-12-22 09:00"), 30)], now: date(ist("2026-12-22 10:00")))
+        check(s.restore(backup, now: date(ist("2026-12-22 11:00"))), "restored")
+        var back = s.daySummaries()
+        check(back.removeValue(forKey: "2026-12-22")?.steps == 30 && back == there,
+              "after a deletion, a flight and a restore the days abroad stay as they were lived")
+
+        // Deleted right after landing, before the band brought anything: the hours there go by the clock there.
+        let t = store()
+        steady(t, last: ist("2026-12-10 00:00"), days: 6, now: leaving)
+        t.markSynced(date(leaving))
+        let copy = t.backupHealth(now: date(leaving))
+        t.timeZone = newYork
+        let evening = ms("2026-12-12T04:30:00Z")
+        check(t.clear(now: date(evening + hour)) && t.restore(copy, now: date(evening + 2 * hour)), "deleted and restored")
+        t.addStepBins([steps(evening, 100)], now: date(evening + 3 * hour))
+        check(t.daySummary("2026-12-11").steps == 100, "a new time zone is noted before everything is deleted")
     }
 
     // MARK: Sleep stages
