@@ -843,9 +843,10 @@ final class BandManager: NSObject, ObservableObject {
         endHold(.sync)
         endHold(.link)
         session.syncTimeIfNeeded()
+        // After a sync that failed too: a goal changed in Profile doesn't wait until one goes well.
+        sendGoalsIfNeeded()
         if outcome == .completed {
             refreshBatteryIfStale()
-            sendGoalsIfNeeded()
             refreshFacesIfStale()
             Task { @MainActor in AppleHealth.shared.exportIfOn() }
             Task { @MainActor in BackupManager.shared.runIfDue() }
