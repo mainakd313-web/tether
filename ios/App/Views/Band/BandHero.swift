@@ -37,9 +37,12 @@ struct BandHeroCard: View {
                 BandBatteryRow(reading: battery, updated: band.batteryAt)
             }
             if band.hasBand, let firmware = band.firmware {
+                // Smaller rather than broken between two letters at the largest text sizes.
                 Text("Software \(firmware)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
             }
             BandConnectionState()
         }
