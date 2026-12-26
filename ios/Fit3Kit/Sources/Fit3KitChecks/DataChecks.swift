@@ -609,7 +609,7 @@ private enum DataCheckSuite {
         rig.sync.handle(stepBatch(seq: 0x0301, [(start - hour, 30)]))
         check(!rig.acked(0x0301), "a batch that can't be saved isn't confirmed, so the band keeps it")
         check(rig.outcomes == [.storeFailed] && !rig.sync.syncing, "the sync ends storeFailed")
-        check(rig.lastStatus == "Couldn't save your health data. The band keeps it. Tap Sync to try again.",
+        check(rig.lastStatus == "Couldn't save your health data. The band keeps it. Tap Sync now to try again.",
               "and says so: \(rig.lastStatus)")
         rig.sync.handle(stepBatch(seq: 0x0302, [(start - 50 * minute, 20)]))
         let parts = chunked(stepBatch(seq: 0x0303, (0..<40).map { (start - 45 * minute + Int64($0) * minute, 1) }), size: 200)

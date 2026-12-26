@@ -292,6 +292,8 @@ public final class HealthStore {
         /// The resting heart rate (`restingHeart`): the lowest 10-minute average of the night that ended that day,
         /// so it's there once the night is, and stays the same all day. Nil on a day without a night.
         public let resting: Int?
+        /// A night ended that day. Without one a resting heart rate comes from the small hours (`restingHeart`).
+        public let hasNight: Bool
         public var lowest: Int? { buckets.compactMap { $0.min ?? $0.value }.min() }
         public var highest: Int? { buckets.compactMap { $0.max ?? $0.value }.max() }
         public var average: Int? {
@@ -1127,6 +1129,18 @@ public final class HealthStore {
         daySummaries()[day] ?? DaySummary()
     }
 
+    /// The day of the last sync, when that was before today and nothing later is here: the rest of that day is still on
+    /// the band. Like today it isn't over, so its steps count in no average, and in a run of days only once they reach
+    /// the goal. Nil when the band has synced today.
+    public func openDay(now: Date) -> String? {
+        guard let lastSync else { return nil }
+        let day = dayKey(lastSync), today = dayKey(now)
+        guard day < today, !daySummaries().contains(where: { $0.key > day && $0.key <= today && $0.value.hasData }) else {
+            return nil
+        }
+        return day
+    }
+
     /// The last `count` days, oldest first.
     public func recentDays(now: Date, count: Int = 7) -> [DayPoint] {
         let all = daySummaries()
@@ -1355,12 +1369,12 @@ public final class HealthStore {
     /// Heart rate in 10-minute buckets for one local day, in time order, and its resting heart rate.
     public func heartDay(_ day: String) -> HeartDay {
         let clock = localTime
-        guard let span = clock.span(ofDay: day) else { return HeartDay(buckets: [], resting: nil) }
+        guard let span = clock.span(ofDay: day) else { return HeartDay(buckets: [], resting: nil, hasNight: false) }
         var keys = DayKeys(clock)
         let rows = data.heart.filter {
             Int64($0.key) >= span.start && Int64($0.key) < span.end && keys.key(Int64($0.key)) == day
         }.sorted { $0.key < $1.key }.map(\.value)
-        return HeartDay(buckets: rows, resting: restingHeart(day))
+        return HeartDay(buckets: rows, resting: restingHeart(day), hasNight: restDays()[day] != nil)
     }
 
     /// Heart rate in 10-minute buckets between two moments (Unix ms), in time order.

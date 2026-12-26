@@ -96,7 +96,7 @@ struct WeekCard: View {
     private var highlight: String? {
         var parts: [String] = []
         if let best = report.bestDay {
-            parts.append("Best day \(WeekWords.weekday(best.date)), with \(Format.number(best.steps)) steps.")
+            parts.append("Best day \(WeekWords.weekday(best.date)), with \(Format.steps(best.steps)).")
         }
         if let streak = report.stepStreak, streak.current >= 2 {
             parts.append("Step goal reached \(streak.current) days in a row.")
@@ -194,7 +194,7 @@ struct WeekReportView: View {
         items.append(HealthStat(label: "Workouts", value: "\(report.workouts.count)"))
         let seconds = report.workouts.reduce(0) { $0 + $1.seconds }
         if seconds > 0 {
-            items.append(HealthStat(label: "Time working out", value: Format.minutes(seconds / 60)))
+            items.append(HealthStat(label: "Time working out", value: Format.minutes(Workout.minutes(seconds))))
         }
         return items
     }
@@ -223,11 +223,12 @@ private struct WeekHeader: View {
                               onForward: { withMotion(Motion.snappy) { weeksBack -= 1 } })
             if let report, let steps = report.summary.averageSteps {
                 HealthHero(caption: WeekWords.caption(report), detail: report.stepsChange.map(WeekWords.sentence)) {
-                    HealthNumber(value: steps, unit: "steps a day", tint: Palette.steps)
+                    HealthNumber(value: steps, unit: Format.stepsUnit(steps) + " a day", tint: Palette.steps)
                 }
             } else if let report, report.totalSteps > 0 {
                 HealthHero(caption: WeekWords.caption(report), detail: fillsIn) {
-                    HealthNumber(value: report.totalSteps, unit: "steps so far", tint: Palette.steps)
+                    HealthNumber(value: report.totalSteps, unit: Format.stepsUnit(report.totalSteps) + " so far",
+                                 tint: Palette.steps)
                 }
             } else {
                 HealthHero(caption: report.map(WeekWords.caption) ?? "",
@@ -317,8 +318,10 @@ private struct WeekBarsChart: View {
         return Swift.max(highest, goal ?? 0, least) * 1.1
     }
 
+    /// "7h 30m" where the chart draws a line between two hours.
     private func label(_ number: Double) -> String {
-        hours ? "\(Int(number.rounded()))h" : Format.number(Int(number.rounded()))
+        guard hours, number > 0 else { return hours ? "0h" : Format.number(Int(number.rounded())) }
+        return Format.shortDuration(Int((number * 60).rounded()))
     }
 }
 
@@ -507,9 +510,12 @@ private struct ReportHeartCard: View {
     }
 
     private var note: String {
-        let first = "Each night's lowest 10-minute average while you slept, which is close to your resting heart rate."
-        guard let change = report.restingChange else { return first }
-        return first + " " + WeekWords.sentence(change) + "."
+        var text = "Each night's lowest 10-minute average while you slept, which is close to your resting heart rate."
+        if (report.days + report.previousDays).contains(where: { $0.resting != nil && $0.sleepMinutes == nil }) {
+            text += " On days before your band's first night, the lowest one between 1 and 6 in the morning."
+        }
+        guard let change = report.restingChange else { return text }
+        return text + " " + WeekWords.sentence(change) + "."
     }
 
     private var spoken: String {

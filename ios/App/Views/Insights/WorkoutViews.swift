@@ -257,7 +257,7 @@ struct WorkoutListView: View {
         }
         return groups.map { group -> Month in
             let count = group.workouts.count
-            let minutes = group.workouts.reduce(0) { $0 + $1.seconds } / 60
+            let minutes = Workout.minutes(group.workouts.reduce(0) { $0 + $1.seconds })
             return Month(id: group.id, title: group.date.formatted(.dateTime.month(.wide).year()),
                          detail: (count == 1 ? "1 workout" : "\(count) workouts") + ", \(Format.minutes(minutes)) moving",
                          workouts: group.workouts)
@@ -470,7 +470,7 @@ private struct WorkoutHeartChart: View {
                 AxisGridLine().foregroundStyle(Palette.hairline)
                 AxisValueLabel {
                     if let minutes = value.as(Double.self) {
-                        Text("\(Int(minutes.rounded())) min")
+                        Text(label(minutes))
                             .font(.caption)
                             .foregroundStyle(Palette.quiet)
                     }
@@ -479,6 +479,12 @@ private struct WorkoutHeartChart: View {
         }
         .healthValueAxis()
         .frame(height: 200)
+    }
+
+    /// "5 min", or "2:30" where a short workout's chart draws a line between two minutes.
+    private func label(_ minutes: Double) -> String {
+        let seconds = Int((minutes * 60).rounded())
+        return seconds % 60 == 0 ? "\(seconds / 60) min" : WorkoutFormat.duration(seconds)
     }
 }
 

@@ -101,9 +101,13 @@ public struct DoctorReport: Equatable, Sendable {
 
     /// Steps each day the band counted any, oldest first, today included.
     public let steps: [DayValue]
-    /// Averages over the days with steps before today, which isn't over.
+    /// Averages over the days with steps before today, which isn't over, and how many days those are.
     public let stepsAverage: Int?
     public let activeAverage: Int?
+    public let stepsDays: Int
+    /// Noon of the day the band last synced on, when that was before today: the averages leave it out too, as the rest
+    /// of it isn't in.
+    public let openDate: Date?
 
     /// Newest first.
     public let workouts: [WorkoutLine]
@@ -185,7 +189,8 @@ extension DoctorReport {
             guard let summary = summaries[key], summary.hasData else { return nil }
             return DayValue(day: key, date: noon(key), value: summary.steps)
         }
-        let over = keys.filter { $0 < today }.compactMap { summaries[$0] }.filter(\.hasData)
+        let open = store.openDay(now: now)
+        let over = keys.filter { $0 < today && $0 != open }.compactMap { summaries[$0] }.filter(\.hasData)
 
         let workouts = store.workouts.filter { $0.end >= startMs && $0.start <= nowMs }
             .sorted { $0.start > $1.start }
@@ -207,7 +212,9 @@ extension DoctorReport {
             stress: stress, stressAverage: WeekReport.average(stress.map(\.value)),
             stressHigh: stress.filter { $0.value > highStress }.count,
             steps: steps, stepsAverage: WeekReport.average(over.map(\.steps)),
-            activeAverage: WeekReport.average(over.map(\.activeMinutes)), workouts: workouts)
+            activeAverage: WeekReport.average(over.map(\.activeMinutes)), stepsDays: over.count,
+            openDate: open.flatMap { keys.contains($0) && summaries[$0]?.hasData == true ? noon($0) : nil },
+            workouts: workouts)
     }
 
     /// The middle of the times, or nil with fewer than 3.

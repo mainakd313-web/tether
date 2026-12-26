@@ -56,8 +56,8 @@ func runHealthAdvisorChecks() {
     func answer(_ q: String) -> String { HealthAdvisor.answer(q, store: store, now: now) }
     check(answer("How did I sleep last night?").hasPrefix("Last night you slept 5 h, "), "a sleep question")
     check(answer("What's normal for me?").hasPrefix("Over your last 28 days:"), "a question about your normal")
-    check(answer("Am I walking more this week?").contains("averaged 7,800 steps a day, the same as the week before"),
-          "a steps question compares this week with the last")
+    check(answer("Am I walking more lately?").contains("averaged 7,800 steps a day, the same as the week before"),
+          "a steps question compares the last 7 days with the 7 before")
     check(answer("What's my resting heart rate?").hasPrefix("Your resting heart rate today is 72 bpm"), "a heart question")
     check(answer("How stressed have I been?").hasPrefix("Your band hasn't measured your stress"),
           "a question about numbers the band hasn't measured says so")

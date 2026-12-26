@@ -57,10 +57,10 @@ func runSleepHabitsChecks() {
           && habits.balanceSpan == "over the last 7 nights", "sleep owed over the last 7 nights")
     check(habits.naps == 1 && habits.napMinutes == 45 && habits.nights.first { $0.naps == 1 }?.day == "2026-12-18",
           "the naps of the last two weeks")
-    check(habits.shortNights?.short == 4 && habits.shortNights?.other == 21 && habits.shortUnder == 420,
-          "short nights in the last 30 days, before today")
+    check(habits.shortNights?.short == 4 && habits.shortNights?.other == 22 && habits.shortUnder == 420,
+          "short nights in the last 30 days, last night among them")
     check(habits.shortNightLines == [
-        "4 of your 25 nights in the last 30 days were short, under 7 h.",
+        "4 of your 26 nights in the last 30 days were short, under 7 h.",
         "In them your resting heart rate averaged 66 bpm, against 60 bpm in the others.",
         "You took 4,000 steps the next day on average, against 8,000 after the others.",
     ], "the resting heart rate in short nights, and the steps on the days after them")

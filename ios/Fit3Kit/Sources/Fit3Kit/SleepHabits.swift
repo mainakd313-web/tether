@@ -104,6 +104,9 @@ public struct SleepHabits: Equatable, Sendable {
     /// Nights under this many minutes are short.
     public var shortUnder: Int { goal - Self.shortBy }
 
+    /// Whether a night is short against the goal. No night is, against a goal of 2 hours or less.
+    static func isShort(_ minutes: Int, goal: Int) -> Bool { goal > shortBy * 2 && minutes < goal - shortBy }
+
     // MARK: Words
 
     /// In place of the usual times before there are 7 nights. After a break there are too few again, although Tether
@@ -207,17 +210,18 @@ extension SleepHabits {
                      spread: Int(spread.rounded()))
     }
 
-    /// Short nights and the days after them against the others, over the last 30 days before today.
+    /// Short nights and the days after them against the others, over the last 30 days with today: last night is over. The
+    /// steps of a day that isn't, or whose rest is still on the band, count for neither.
     static func shortNights(_ store: HealthStore, nights: [HealthStore.SleepNight], now: Date, today: String,
                             goal: Int) -> ShortNights? {
         guard goal > shortBy * 2 else { return nil }
-        let since = store.dayKey(daysBack: effectDays, from: now)
+        let since = store.dayKey(daysBack: effectDays - 1, from: now), open = store.openDay(now: now)
         var short: [(resting: Int?, steps: Int?)] = []
         var other: [(resting: Int?, steps: Int?)] = []
-        for night in nights where night.day >= since && night.day < today {
-            let day = store.daySummary(night.day)
-            let next = (resting: store.heartDay(night.day).resting, steps: day.hasData ? Optional(day.steps) : nil)
-            if night.minutes < goal - shortBy { short.append(next) } else { other.append(next) }
+        for night in nights where night.day >= since && night.day <= today {
+            let day = store.daySummary(night.day), isOver = night.day < today && night.day != open
+            let next = (resting: store.restingHeart(night.day), steps: day.hasData && isOver ? Optional(day.steps) : nil)
+            if isShort(night.minutes, goal: goal) { short.append(next) } else { other.append(next) }
         }
         guard short.count >= minEach, other.count >= minEach else { return nil }
         func mean(_ values: [Int]) -> Int? {

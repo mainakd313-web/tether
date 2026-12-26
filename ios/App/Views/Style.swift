@@ -358,6 +358,12 @@ enum Format {
     /// "12,480".
     static func number(_ value: Int) -> String { value.formatted(.number) }
 
+    /// "1 step", "12,480 steps".
+    static func steps(_ count: Int) -> String { HealthAdvisor.stepCount(count) }
+
+    /// The unit beside a big number of steps.
+    static func stepsUnit(_ count: Int) -> String { count == 1 ? "step" : "steps" }
+
     /// "5 minutes ago" within a week, "on 21 Nov" before that, a day by the clock you lived by then (`clock`). A band's
     /// clock can be a little ahead of the iPhone's: what it measured this moment is "now", never "in 20 seconds".
     static func when(_ moment: Date, clock: Date, now: Date = Date()) -> String {

@@ -198,9 +198,11 @@ private enum TodayChecks {
               "a nap's note calls it a nap")
         check(estimated.estimated && (estimated.efficiency ?? 100) < 100
               && (HealthRules.awakenings(estimated) ?? 0) >= 1
-              && HealthRules.sleepNote(estimated) == "Efficiency is how much of your time in bed you were asleep. "
-              + "It and the stages are Tether's estimate, so they won't match your band's screen minute for minute.",
-              "a night with its record has both, as Tether's estimate")
+              && HealthRules.sleepNote(estimated) == "Time asleep is what your band counted. Tether estimates that you "
+              + "were awake for \(estimated.stages?.awake ?? 0) min of it, so the efficiency is lower. It and the stages "
+              + "won't match your band's screen minute for minute.",
+              "a night with its record has both, and the note says why they don't add up "
+              + "(\(HealthRules.sleepNote(estimated) ?? "none"))")
         check(!own.estimated && own.efficiency == 93 && HealthRules.awakenings(own) == 0
               && HealthRules.sleepNote(own) == "Efficiency is how much of your time in bed you were asleep.",
               "and the band's own stages are no estimate")
@@ -314,11 +316,11 @@ private enum TodayChecks {
         check(Set(endings.map(\.1)).count == 3, "three different endings: \(endings.map(\.1))")
         for (name, text) in endings {
             let words = HealthRules.pullDown(text)
-            check(!words.contains("Sync") && words.contains("Pull down") == text.contains("Tap Sync"),
+            check(!words.contains("Sync") && words.contains("Pull down") == text.contains("Tap Sync now"),
                   "\(name): Today says to pull down, as it has no Sync button: \(words)")
         }
-        check(silent.contains("Tap Sync") && unsaved.contains("Tap Sync"), "two of them name the button")
-        check(HealthRules.pullDown("Saved what the band sent. Tap Sync for the rest.")
+        check(silent.contains("Tap Sync now") && unsaved.contains("Tap Sync now"), "two of them name the button as it's called")
+        check(HealthRules.pullDown("Saved what the band sent. Tap Sync now for the rest.")
               == "Saved what the band sent. Pull down for the rest."
               && HealthRules.pullDown("Up to date.") == "Up to date.", "the rest of the words stay")
     }

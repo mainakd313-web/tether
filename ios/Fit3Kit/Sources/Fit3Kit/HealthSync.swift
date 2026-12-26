@@ -491,8 +491,8 @@ public final class HealthSync {
 
     private var quietText: String {
         if owed { return Self.owedText }
-        return saved.total > 0 ? "Saved what the band sent. Tap Sync for the rest."
-                               : "The band didn't send its data. Tap Sync to try again."
+        return saved.total > 0 ? "Saved what the band sent. Tap Sync now for the rest."
+                               : "The band didn't send its data. Tap Sync now to try again."
     }
 
     private static let owedText = "The band sends its data again in a minute or two."
@@ -511,7 +511,7 @@ public final class HealthSync {
     static func storeFailedText(_ store: HealthStore) -> String {
         store.loadFailed
             ? "Unlock your iPhone so Tether can open your health data. The band keeps it until then."
-            : "Couldn't save your health data. The band keeps it. Tap Sync to try again."
+            : "Couldn't save your health data. The band keeps it. Tap Sync now to try again."
     }
 
     /// Gives up only after `quietTimeout` with nothing from the band.

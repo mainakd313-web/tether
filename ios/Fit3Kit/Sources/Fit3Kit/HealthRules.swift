@@ -7,10 +7,10 @@ public enum HealthRules {
     // MARK: Steps
 
     /// Steps a day. `days` run oldest first and end with today; nil is a day the band counted nothing on. Today isn't
-    /// over, so it counts only while it's the only day, or every morning would look like a drop. The weekly report
-    /// averages the same way.
-    public static func averageSteps(_ days: [Int?]) -> Int? {
-        let over = days.dropLast().compactMap { $0 }
+    /// over, nor is the day at `open`, whose rest is still on the band (`HealthStore.openDay`): they count only while
+    /// there is no other day, or every morning would look like a drop. The weekly report averages the same way.
+    public static func averageSteps(_ days: [Int?], open: Int? = nil) -> Int? {
+        let over = days.indices.dropLast().filter { $0 != open }.compactMap { days[$0] }
         return WeekReport.average(over.isEmpty ? days.compactMap { $0 } : over)
     }
 
@@ -72,8 +72,14 @@ public enum HealthRules {
     }
 
     /// The line under a sleep's numbers: what its efficiency means, and that the stages are an estimate or why there
-    /// are none.
+    /// are none. The band counts a night it sends no stages for as asleep from end to end, so there the efficiency is
+    /// lower than the time asleep and the time in bed would give.
     public static func sleepNote(_ night: HealthStore.SleepNight) -> String? {
+        if night.estimated, night.efficiency != nil, let awake = night.stages?.awake, awake > 0 {
+            return "Time asleep is what your band counted. Tether estimates that you were awake for "
+                + "\(SleepInsights.minutes(awake)) of it, so the efficiency is lower. It and the stages won't match your "
+                + "band's screen minute for minute."
+        }
         var lines: [String] = []
         if night.efficiency != nil { lines.append("Efficiency is how much of your time in bed you were asleep.") }
         if night.stages == nil {
@@ -86,6 +92,20 @@ public enum HealthRules {
                          + "minute.")
         }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
+    // MARK: Heart rate
+
+    /// The line under a day's heart rate: what its resting heart rate is, or what one takes.
+    public static func restingNote(_ day: HealthStore.HeartDay) -> String {
+        switch (day.resting, day.hasNight) {
+        case (nil, false): return "Resting heart rate needs a night with your band."
+        case (nil, true): return "Resting heart rate needs a night of 3 hours or more with heart rate readings."
+        case (_, true): return "Resting is your lowest 10-minute average while you slept."
+        case (_, false):
+            return "Resting is your lowest 10-minute average between 1 and 6 in the morning: Tether has no night from this "
+                + "day."
+        }
     }
 
     // MARK: Readings
@@ -103,8 +123,8 @@ public enum HealthRules {
     // MARK: Syncing
 
     /// How a sync ended (`HealthSync.onStatus`), for a screen that syncs when it's pulled down and has no Sync button:
-    /// "Tap Sync to try again." becomes "Pull down to try again."
+    /// "Tap Sync now to try again." becomes "Pull down to try again."
     public static func pullDown(_ text: String) -> String {
-        text.replacingOccurrences(of: "Tap Sync", with: "Pull down")
+        text.replacingOccurrences(of: "Tap Sync now", with: "Pull down")
     }
 }

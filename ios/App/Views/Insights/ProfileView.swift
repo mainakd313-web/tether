@@ -418,7 +418,9 @@ private struct ProfileStatusCard: View {
         switch part {
         case .sleep: return "Last night's sleep against your sleep goal."
         case .activity: return "Yesterday's steps against your step goal."
-        case .heart: return "Today's resting heart rate against your normal. Each beat a minute above your usual takes points off."
+        case .heart:
+            return "Today's resting heart rate against your usual one. One beat a minute above it is fine, and each more "
+                + "takes 10 points off."
         }
     }
 }

@@ -529,7 +529,7 @@ do { // a band that never answers
     clock.advance(2)
     check(sync.syncing && busy, "sync running while waiting")
     clock.advance(HealthSync.quietTimeout + 1)
-    check(!sync.syncing && !busy && status == "The band didn't send its data. Tap Sync to try again.", "quiet band times out: \(status)")
+    check(!sync.syncing && !busy && status == "The band didn't send its data. Tap Sync now to try again.", "quiet band times out: \(status)")
 }
 do { // a chunk goes missing half-way (band log, 2026-12-14): refused once, the rest goes by, no sync done
     let clock = FakeClock(Date(timeIntervalSince1970: 1_797_000_000))
@@ -725,6 +725,7 @@ runDoctorReportChecks()
 runCoreChecks()
 runClockChecks()
 runLimitChecks()
+runNumberChecks()
 runChecksInsights()
 runChecksBackup()
 runChecksApple()

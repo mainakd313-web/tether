@@ -135,6 +135,9 @@ public struct Workout: Codable, Equatable, Identifiable, Sendable {
         return Int((ms + 500) / 1000)
     }
 
+    /// Seconds of working out in whole minutes, rounded the same way on every screen and in the report.
+    public static func minutes(_ seconds: Int) -> Int { (seconds + 30) / 60 }
+
     /// Seconds paused: start to end, less the time moving, when the band says how long it moved.
     public var pausedSeconds: Int {
         guard activeMs != nil else { return 0 }

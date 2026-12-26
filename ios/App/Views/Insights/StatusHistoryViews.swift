@@ -23,7 +23,7 @@ struct ProfileHistoryCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("Each day is scored the way the ring scores today: that night's sleep, the steps of the day "
-                     + "before and that day's resting heart rate.")
+                     + "before and that day's resting heart rate, or what there is of them.")
                     .font(.footnote)
                     .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -52,12 +52,13 @@ struct ProfileHistoryCard: View {
 
     private func callValue(_ picked: HealthStatusDay?, average: Int) -> String {
         if let picked, let score = picked.score, let level = picked.level {
-            return "\(score), \(level.name.lowercased())"
+            return "\(score), \(level.name.lowercased())" + (picked.basis.map { ", \($0)" } ?? "")
         }
         return "\(average), \(HealthStatus.Level(score: average).name.lowercased())"
     }
 
-    /// "Great on 14 days and fair on 1. Best: 98, on Sat 19 Dec."
+    /// "Great on 14 days and fair on 1. Best: 98, on Sat 19 Dec." With a higher bar that lacks a part, the best says
+    /// that it's the best day with all three.
     private var summary: String? {
         guard let levels = history.levelsText else { return nil }
         guard let best = history.best, let score = best.score, history.scored.count > 1 else { return levels + "." }
@@ -70,11 +71,13 @@ struct ProfileHistoryCard: View {
         } else {
             when = "on " + title
         }
-        return "\(levels). Best: \(score), \(when)."
+        let isBeaten = history.scored.contains { !$0.isWhole && ($0.score ?? 0) > score }
+        return "\(levels). Best\(isBeaten ? " with sleep, steps and heart rate" : ""): \(score), \(when)."
     }
 
     private func label(average: Int) -> String {
-        "Health status over the last 30 days, \(average) on average, from \(history.scored.count) days with a score."
+        let days = history.scored.count == 1 ? "1 day" : "\(history.scored.count) days"
+        return "Health status over the last 30 days, \(average) on average, from \(days) with a score."
     }
 }
 

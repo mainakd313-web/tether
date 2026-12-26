@@ -8,10 +8,28 @@ public struct HealthStatusDay: Equatable, Identifiable, Sendable {
     public let date: Date
     /// 0 to 100; nil when the day had nothing to score.
     public let score: Int?
+    /// What the score comes from, in the order of `HealthStatus.Part`.
+    public let parts: [HealthStatus.Part]
     public let isToday: Bool
 
     public var id: String { day }
     public var level: HealthStatus.Level? { score.map(HealthStatus.Level.init(score:)) }
+    /// Sleep, steps and resting heart rate were all scored.
+    public var isWhole: Bool { parts.count == HealthStatus.Part.allCases.count }
+
+    /// "without sleep", "steps only": what a score that isn't whole comes from; nil for a whole one, or without a score.
+    public var basis: String? {
+        func name(_ part: HealthStatus.Part) -> String {
+            switch part {
+            case .sleep: return "sleep"
+            case .activity: return "steps"
+            case .heart: return "heart rate"
+            }
+        }
+        if parts.count == 1 { return name(parts[0]) + " only" }
+        let missing = HealthStatus.Part.allCases.filter { !parts.contains($0) }
+        return missing.count == 1 ? "without " + name(missing[0]) : nil
+    }
 }
 
 /// The health status of each of the last 30 days, oldest first and today last. Each past day is scored the
@@ -33,10 +51,12 @@ public struct HealthStatusHistory: Equatable, Sendable {
         return Int((Double(scores.reduce(0, +)) / Double(scores.count)).rounded())
     }
 
-    /// The day with the highest score; the latest of them when several share it.
+    /// The day with the highest score; the latest of them when several share it. A day scored on its steps alone easily
+    /// gets 100, so the best is one with all three parts, as long as there is one.
     public var best: HealthStatusDay? {
         var best: (day: HealthStatusDay, score: Int)?
-        for day in days {
+        let whole = days.filter(\.isWhole)
+        for day in whole.isEmpty ? days : whole {
             guard let score = day.score, score >= (best?.score ?? Int.min) else { continue }
             best = (day, score)
         }
@@ -74,7 +94,7 @@ extension HealthAdvisor {
         let count = max(days, 1)
         // The days shown, and the 4 weeks before the first of them for its normal.
         let points = store.recentDays(now: now, count: count + normalDays)
-        let nights = store.restDays()
+        let nights = store.restDays(), open = store.openDay(now: now)
         let resting = points.map { store.restingHeart($0.day) }
         var out: [HealthStatusDay] = []
         for index in (points.count - count)..<points.count {
@@ -84,7 +104,9 @@ extension HealthAdvisor {
                 sleep = sleepScore(minutes: night.minutes, goal: goals.sleepMinutes)
             }
             var activity: Int?
-            if index > 0, points[index - 1].hasData {
+            // As on the ring: the day the band last synced on counts once it's all in, or once it's at the goal.
+            if index > 0, points[index - 1].hasData,
+               points[index - 1].day != open || points[index - 1].steps >= max(goals.steps, 1) {
                 activity = stepsScore(steps: points[index - 1].steps, goal: goals.steps)
             }
             var heart: Int?
@@ -94,8 +116,10 @@ extension HealthAdvisor {
                     heart = heartScore(resting: rest, usual: Int(usual.typical.rounded()))
                 }
             }
+            let scored: [(part: HealthStatus.Part, score: Int?)] = [(.sleep, sleep), (.activity, activity), (.heart, heart)]
             out.append(HealthStatusDay(day: point.day, date: store.date(ofDay: point.day) ?? now,
                                        score: combined(sleep: sleep, activity: activity, heart: heart),
+                                       parts: scored.filter { $0.score != nil }.map(\.part),
                                        isToday: index == points.count - 1))
         }
         return HealthStatusHistory(days: out)
