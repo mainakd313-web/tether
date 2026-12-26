@@ -61,7 +61,8 @@ private struct TodayScreen: View {
     var body: some View {
         let snapshot = model.snapshot
         ScrollView {
-            LazyVStack(spacing: Spacing.cards) {
+            // Not a lazy stack: at the largest text size iOS 26 never finishes laying one out with these cards.
+            VStack(spacing: Spacing.cards) {
                 // Shows only when GitHub has a newer build than this one.
                 UpdateCard()
                 activity(snapshot)
