@@ -25,10 +25,10 @@ func runWeekReportChecks() {
     }
 
     // The week before: 6,000 steps a day (3,000 on the Thursday), 7 h nights, resting 60. This week: 8,400,
-    // 9,000 and 7,800 steps, three 8 h nights and a 5 h one last night, resting 57; today 3,000 steps by now.
+    // 9,000 and 7,800 steps, three 8 h nights at 57 and a 5 h one last night at 53; today 3,000 steps by now.
     let plan: [(back: Int64, hours: Int64, sleep: Int64, resting: Int)] = [
         (10, 10, 420, 60), (9, 10, 420, 60), (8, 10, 420, 60), (7, 5, 420, 60), (6, 10, 420, 60), (5, 10, 420, 60),
-        (4, 10, 420, 60), (3, 14, 480, 57), (2, 15, 480, 57), (1, 13, 480, 57), (0, 5, 300, 55),
+        (4, 10, 420, 60), (3, 14, 480, 57), (2, 15, 480, 57), (1, 13, 480, 57), (0, 5, 300, 53),
     ]
     let store = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
     var bins: [StepBin] = []
@@ -57,9 +57,9 @@ func runWeekReportChecks() {
     check(week.summary.nights == 4 && week.summary.averageSleep == 435 && week.previous.averageSleep == 420
           && week.sleepChange == "15 min more a night than the same days last week",
           "sleep counts up to last night's, against the same nights last week")
-    check(week.summary.averageResting == 57 && week.previous.averageResting == 60
-          && week.restingChange == "3 bpm lower than the same days last week",
-          "the resting heart rate leaves out today, which isn't over")
+    check(week.summary.averageResting == 56 && week.previous.averageResting == 60
+          && week.restingChange == "4 bpm lower than the same days last week",
+          "the resting heart rate counts up to last night's too, as that night is over")
     check(week.summary.averageActive == 14 && week.previous.averageActive == 10
           && week.activeChange == "4 min more a day than the same days last week", "active time a day")
     check(week.workouts.map(\.id) == ["c"] && week.summary.workouts == 1 && week.previous.workouts == 1
@@ -88,7 +88,8 @@ func runWeekReportChecks() {
     let monday = Date(timeIntervalSince1970: TimeInterval(today - 3 * day + 10 * hour) / 1000)
     let firstDay = WeekReport.make(store, now: monday, firstWeekday: 2, goals: goals)
     check(firstDay.summary.averageSteps == nil && firstDay.summary.averageSleep == 480
-          && firstDay.sleepChange == "1 h more a night than the same days last week" && firstDay.daysSoFar == 1,
+          && firstDay.summary.averageResting == 57 && firstDay.daysSoFar == 1
+          && firstDay.sleepChange == "1 h more a night than the same days last week",
           "on a week's first day only last night counts so far")
 
     let quiet = HealthStore(fileURL: nil, timeZone: TimeZone(identifier: "UTC"))
