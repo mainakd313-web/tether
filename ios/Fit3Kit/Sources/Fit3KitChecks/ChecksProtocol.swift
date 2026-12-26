@@ -16,6 +16,7 @@ func runChecksProtocol() {
     serialNumberChecks()
     brokenTransferChecks()
     futureSyncChecks()
+    bandClockChecks()
 }
 
 // MARK: Frames
@@ -790,6 +791,69 @@ private func futureSyncChecks() {
     }
 }
 
+// MARK: The band's clock
+
+/// The band is told the time in the setup, and again when the iPhone's offset from UTC, clock style or language isn't
+/// the one it was told: iOS tells an app in the background late, or while the band is still being set up.
+private func bandClockChecks() {
+    /// The offset from UTC in seconds of every time the band was told.
+    func told(_ rig: SessionRig) -> [Int] {
+        rig.sent.compactMap { service, message -> Int? in
+            guard service == SapService.oobe, message.first == 0x83, message.count > 8 else { return nil }
+            let end = message.count - 6   // 4, the sign, two bytes of offset, 5, the clock style
+            guard message[end] == 4 else { return nil }
+            let seconds = Int(message[end + 2]) + Int(message[end + 3]) * 256
+            return message[end + 1] == 1 ? -seconds : seconds
+        }
+    }
+    let berlin = TimeZone(identifier: "Europe/Berlin") ?? .current, india = TimeZone(identifier: "Asia/Kolkata") ?? .current
+    let summer = Date(timeIntervalSince1970: TimeInterval(ms("2026-03-29T01:00:00Z") / 1000))
+
+    var rig = SessionRig()
+    rig.link()
+    check(rig.phases.last == .ready && told(rig) == [19_800] && !rig.session.syncTimeIfNeeded() && told(rig) == [19_800],
+          "the band is told the time once, in the setup (\(told(rig)))")
+
+    rig = SessionRig()
+    rig.phone.timeZone = berlin
+    rig.clock.now = summer.addingTimeInterval(-0.4)   // it's told at 0.36 s and ready at 0.56 s
+    rig.link()
+    check(told(rig) == [3_600, 7_200], "summer time that begins while the band is set up reaches it (\(told(rig)))")
+
+    rig = SessionRig()
+    rig.phone.timeZone = berlin
+    rig.clock.now = summer.addingTimeInterval(-3_600)
+    rig.link(3_500)
+    let before = rig.session.syncTimeIfNeeded()
+    rig.clock.advance(200)
+    check(!before && rig.session.syncTimeIfNeeded() && !rig.session.syncTimeIfNeeded() && told(rig) == [3_600, 7_200],
+          "and so does one that begins while it's connected, once (\(told(rig)))")
+    rig.phone.timeZone = india
+    check(rig.session.syncTimeIfNeeded() && told(rig).last == 19_800, "a flight counts too")
+    rig.phone.hour24 = true
+    check(rig.session.syncTimeIfNeeded() && rig.sent.last?.message.last == 1, "and the other clock style")
+    rig.phone.languageTag = "de-DE"
+    check(rig.session.syncTimeIfNeeded() && !rig.session.syncTimeIfNeeded(), "and another language")
+
+    // The iPhone's time is set by hand: iOS says so at any moment.
+    for (at, times) in [(0.1, 1), (0.4, 2), (0.6, 2)] {
+        rig = SessionRig()
+        rig.connect()
+        rig.clock.advance(at)
+        let now = rig.session.syncTime()
+        rig.clock.advance(1)
+        check(now == (at == 0.6) && told(rig).count == times,
+              "a time set by hand \(at) s after the handshake is told by the time the band is ready (\(told(rig).count) times)")
+    }
+
+    rig = SessionRig()
+    rig.link()
+    rig.drop()
+    rig.connect(setup: [0.3])   // the band answers the first step only
+    rig.clock.advance(BandSession.setupStallTimeout + 1)
+    check(rig.phases.last == .ready && told(rig).count == 2, "a band whose setup stalls is told the time nevertheless")
+}
+
 // MARK: Stand-ins
 
 /// A band session on a fake clock, with a band at its other end. That band keeps its batches until Tether confirms
@@ -810,6 +874,8 @@ private final class SessionRig {
     var batches: [[UInt8]] = []
     /// Runs the moment the band is ready.
     var whenReady: (() -> Void)?
+    /// The iPhone's language, clock style and time zone.
+    var phone = BandSession.Settings(languageTag: "en-IN", hour24: false, timeZone: TimeZone(identifier: "Asia/Kolkata") ?? .current)
     private let mtu: Int
     private let fromTether = SapReassembler()
     /// Answers the band still has to give belong to one link.
@@ -818,11 +884,10 @@ private final class SessionRig {
     init(icons: Bool = false, mtu: Int = 500) {
         self.mtu = mtu
         let clock = self.clock
-        let india = TimeZone(identifier: "Asia/Kolkata") ?? .current
         session = BandSession(store: store, clock: { clock.now }, schedule: { clock.schedule($0, $1) },
                               write: { [unowned self] in self.hear($0) },
                               log: { [unowned self] in self.logs.append($0) },
-                              settings: { .init(languageTag: "en-IN", hour24: false, timeZone: india) })
+                              settings: { [unowned self] in self.phone })
         session.onPhase = { [unowned self] phase in
             self.phases.append(phase)
             if phase == .ready { self.whenReady?() }
