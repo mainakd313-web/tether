@@ -16,6 +16,7 @@ func runChecksApple() {
     AppleChecks.lockedIPhone()
     AppleChecks.updateFromBuild41()
     AppleChecks.updateAtNight()
+    AppleChecks.updateBrokenOff()
     AppleChecks.newInstall()
     AppleChecks.sleepsOutOfReach()
     AppleChecks.howFarBack()
@@ -394,6 +395,28 @@ private enum AppleChecks {
         check(faults.isEmpty, "updated between the two parts of a night: it's there once, whole (\(faults))")
     }
 
+    /// iOS stops Tether in the first copy after the update, when all is written and nothing taken out yet. By the next
+    /// copy the oldest night is more than 28 days old.
+    static func updateBrokenOff() {
+        let update = ist("2026-12-20 06:00")
+        let nights = [Part(ist("2026-11-21 23:30"), ist("2026-11-22 07:30")),
+                      Part(ist("2026-12-18 23:00"), ist("2026-12-19 07:00"))]
+        let s = store()
+        s.addVitals(nights.map { record($0) }, now: date(update))
+        var shelf = Shelf(), old = Build41()
+        old.copy(s, to: &shelf, now: update - hour, zone: india)
+        let first = AppleHealthPlan.sleepCopy(AppleHealthPlan.sleeps(in: s), written: [:], namedSince: update,
+                                              canRemove: true, now: update)
+        for stretch in first.write { shelf.save(stretch.name, stretch.start, stretch.end, Double(stretch.kind)) }
+        check(wrong(shelf, nights.map { [$0] }).count == 2, "a first copy that breaks off leaves each night twice")
+        var copier = SleepCopier(since: update)
+        copier.copy(s, to: &shelf, now: update + 4 * hour)
+        let faults = wrong(shelf, nights.map { [$0] })
+        check(faults.isEmpty, "and the next copy puts that right, also for the oldest (\(faults))")
+        let quiet = copier.copy(s, to: &shelf, now: update + 5 * hour)
+        check(quiet.write.isEmpty && quiet.earlier.isEmpty, "after which there is nothing left to do")
+    }
+
     /// Tether deleted and installed again: Apple Health still holds what it wrote, but Tether doesn't know what.
     static func newInstall() {
         let sleeps = life(days: 70, away: 20), again = firstDay + 60 * day
@@ -591,6 +614,14 @@ private enum AppleChecks {
         check(leftOut(true, nil), "a workout Apple Health calls invalid is left out at once")
         check(!leftOut(false, nil) && !leftOut(false, now - 3 * day) && leftOut(false, now - 3 * day - 1),
               "one that fails for another reason is tried again for 3 days")
+
+        func mayBeThere(_ end: Int64, lastCopy: Int64?) -> Bool {
+            AppleHealthPlan.mayBeThere(run("again", end - hour, end), lastCopy: lastCopy)
+        }
+        check(!mayBeThere(now - minute, lastCopy: now - hour), "a workout since the last copy can't be there yet")
+        check(mayBeThere(now - hour, lastCopy: now - hour) && mayBeThere(now - 20 * day, lastCopy: now - hour)
+              && mayBeThere(now - minute, lastCopy: nil),
+              "one that was over when it began may be, and so may any before this install's first copy")
     }
 
     // MARK: On and off

@@ -1,8 +1,9 @@
 // Tether for iPhone. Backups of what Tether keeps on this iPhone (Fit3Kit's TetherBackup): once a day into a
 // folder the person picks in Files, again after a night or a workout, whenever they ask, and restoring one. A
-// backup that may be the only copy of older data is never written over (`TetherBackup.earlier`). One is read back
-// only after the whole file has been checked and its picture made again from its pixels. Nothing is uploaded: the
-// file goes only into the folder the person picked, which iCloud Drive keeps in iCloud if the folder is there.
+// backup that may be the only copy of older data is never written over (`TetherBackup.earlier`) or removed
+// (`TetherBackup.clearing`). One is read back only after the whole file has been checked and its picture made again
+// from its pixels. Nothing is uploaded: the file goes only into the folder the person picked, which iCloud Drive
+// keeps in iCloud if the folder is there.
 import Fit3Kit
 import Foundation
 import UIKit
@@ -67,6 +68,7 @@ final class BackupManager: ObservableObject {
         if problem != nil { return "The last backup didn't work. Open Backup to fix it." }
         guard let lastBackup else { return "Each day to \(folderName)." }
         return "Each day to \(folderName). The last one was \(Self.when(lastBackup))."
+            + (earlier.isEmpty ? "" : " An earlier one there has data this iPhone doesn't have.")
     }
 
     // MARK: The folder
@@ -165,6 +167,9 @@ final class BackupManager: ObservableObject {
             problem = "Tether can't reach \(folderName) any more. Choose the folder again."
         case .unwritable:
             problem = "Tether couldn't write to \(folderName). Check there's space, or choose another folder."
+        case .unreadable:
+            problem = "Tether can't read back the backup it just made, so all the older ones in \(folderName) stay. "
+                + "To have this repaired, open Help and data, then Log, and share the log."
         case .earlierNotKept:
             problem = "Tether couldn't make sure the backups already in \(folderName) are kept, so it wrote nothing. "
                 + "Check that you're online and there's space, then back up again, or choose another folder."
@@ -225,19 +230,19 @@ final class BackupManager: ObservableObject {
     }
 
     private enum WriteFailure: Sendable {
-        case unreachable, unwritable, earlierNotKept
+        case unreachable, unwritable, unreadable, earlierNotKept
     }
 
     private struct WriteResult: Sendable {
         var failure: WriteFailure?
         /// A new bookmark when the old one went stale, as when the folder moved.
         var freshBookmark: Data?
-        /// When the earlier backups were made that have data this iPhone lacks; nil when the folder wasn't searched.
+        /// When the earlier backups were made that have data this iPhone lacks; nil when the ones known stay.
         var earlier: [Date]?
     }
 
     /// Encodes the backup and writes it into the bookmarked folder, coordinated with Files. A daily one then removes
-    /// the daily ones beyond the newest 7.
+    /// the daily ones beyond the newest 7, once what only they have is kept.
     nonisolated private static func write(_ backup: TetherBackup, to target: Target, bookmark: Data) -> WriteResult {
         var name: String
         switch target {
@@ -251,10 +256,13 @@ final class BackupManager: ObservableObject {
             Logbook.shared.add("backup: \(name) couldn't be encoded (\(describe(error)))")
             return WriteResult(failure: .unwritable)
         }
-        // A backup Tether can't read back would be a bug in Tether: say so in the log, and write it anyway.
+        // A backup Tether can't read back would be a bug in Tether. It is written anyway, for a build that can read it, but
+        // no other backup makes room for it: they may be the only ones that can be restored.
+        var isReadable = true
         do {
             _ = try TetherBackup.decode(raw, now: Date())
         } catch {
+            isReadable = false
             Logbook.shared.add("backup: \(name) wouldn't restore (\(detail(error)))")
         }
         var stale = false
@@ -278,6 +286,10 @@ final class BackupManager: ObservableObject {
         }
         var missing: [Date]?
         switch target {
+        case .daily where !isReadable:
+            if let today = contents(of: name, in: folder), (try? TetherBackup.decode(today, now: Date())) != nil {
+                return WriteResult(failure: .unreadable, freshBookmark: fresh)
+            }
         case .daily(_, let before):
             guard let before else { break }
             guard let files = fileNames(in: folder),
@@ -287,13 +299,7 @@ final class BackupManager: ObservableObject {
                 Logbook.shared.add("backup: couldn't read the backups in the folder")
                 return WriteResult(failure: .earlierNotKept, freshBookmark: fresh)
             }
-            for copy in earlier.copies {
-                if let error = put(copy.contents, as: copy.name, in: folder) {
-                    Logbook.shared.add("backup: couldn't write \(copy.name) (\(describe(error)))")
-                    return WriteResult(failure: .earlierNotKept, freshBookmark: fresh)
-                }
-                Logbook.shared.add("backup: kept \(copy.name)")
-            }
+            guard put(earlier, in: folder) else { return WriteResult(failure: .earlierNotKept, freshBookmark: fresh) }
             missing = earlier.missing
         case .beforeRestoring:
             name = TetherBackup.freeName(name, in: fileNames(in: folder) ?? [])
@@ -303,7 +309,10 @@ final class BackupManager: ObservableObject {
             return WriteResult(failure: .unwritable, freshBookmark: fresh)
         }
         Logbook.shared.add("backup: wrote \(name), \(raw.count / 1024) KB")
-        if case .daily(let day, _) = target { removeOutdated(in: folder, today: day) }
+        if case .daily(let day, _) = target {
+            guard isReadable else { return WriteResult(failure: .unreadable, freshBookmark: fresh) }
+            missing = removeOutdated(in: folder, today: day, beside: backup) ?? missing
+        }
         return WriteResult(failure: nil, freshBookmark: fresh, earlier: missing)
     }
 
@@ -333,6 +342,18 @@ final class BackupManager: ObservableObject {
         return coordinationError ?? writeError
     }
 
+    /// Writes the copies of backups from before. False when one can't be written.
+    nonisolated private static func put(_ earlier: TetherBackup.Earlier, in folder: URL) -> Bool {
+        for copy in earlier.copies {
+            if let error = put(copy.contents, as: copy.name, in: folder) {
+                Logbook.shared.add("backup: couldn't write \(copy.name) (\(describe(error)))")
+                return false
+            }
+            Logbook.shared.add("backup: kept \(copy.name)")
+        }
+        return true
+    }
+
     /// A file's contents, which Files first fetches from iCloud Drive when they aren't on the iPhone. Empty for a file
     /// too large to be a backup, nil when it can't be read.
     nonisolated private static func contents(of name: String, in folder: URL) -> Data? {
@@ -346,9 +367,14 @@ final class BackupManager: ObservableObject {
         return raw
     }
 
-    /// Removes Tether's daily backups beyond the newest 7. Files of any other name stay.
-    nonisolated private static func removeOutdated(in folder: URL, today: String) {
-        for name in TetherBackup.outdated(fileNames(in: folder) ?? [], keep: keep, today: today) {
+    /// Removes Tether's daily backups beyond the newest 7, once what `new` lacks of them is kept under other names
+    /// (`TetherBackup.clearing`). Files of any other name stay. Returns when the backups were made that have it, or nil
+    /// when `new` lacks nothing.
+    nonisolated private static func removeOutdated(in folder: URL, today: String, beside new: TetherBackup) -> [Date]? {
+        let outdated = TetherBackup.clearing(fileNames(in: folder) ?? [], keep: keep, today: today, beside: new,
+                                             now: Date(), read: { contents(of: $0, in: folder) })
+        if let earlier = outdated.earlier, !put(earlier, in: folder) { return nil }
+        for name in outdated.remove {
             var error: NSError?
             NSFileCoordinator().coordinate(writingItemAt: folder.appendingPathComponent(name), options: .forDeleting,
                                            error: &error) { url in
@@ -356,6 +382,7 @@ final class BackupManager: ObservableObject {
             }
             Logbook.shared.add(error == nil ? "backup: removed \(name)" : "backup: couldn't remove \(name)")
         }
+        return outdated.earlier?.missing
     }
 
     // MARK: Restoring
@@ -437,12 +464,13 @@ final class BackupManager: ObservableObject {
             renew(bookmark, with: result.freshBookmark)
             guard result.failure == nil else {
                 return "Tether couldn't first save what's on this iPhone to \(folderName ?? "the folder"), so nothing "
-                    + "changed. Choose the folder again, or stop daily backups, then restore."
+                    + "changed. Check there's space, choose the folder again or stop daily backups, then restore."
             }
         }
         guard store.restore(backup.health, now: now) else {
             Logbook.shared.add("backup: couldn't write the restored health data (\(store.lastError ?? "unknown"))")
-            return "Tether couldn't write the health data, so nothing changed. Unlock your iPhone and try again."
+            return "Tether couldn't save the health data, so nothing changed. Check there's space on your iPhone, "
+                + "then restore again."
         }
         ProfileStore.shared.profile = backup.profile
         let defaults = UserDefaults.standard

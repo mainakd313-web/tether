@@ -44,13 +44,16 @@ struct StepsDayDetail: Equatable {
     let currentHour: Int?
     /// The hour with the most steps.
     let peak: StepsHour?
+    /// When the band last synced, on a past day whose rest it still has to send (`HealthStore.openDay`).
+    var syncedUntil: Date?
 }
 
 /// A week or a month of steps.
 struct StepsPeriod: Equatable {
     /// Oldest first, today last.
     let days: [ActivityDay]
-    /// Steps a day, over the days the band counted. Today isn't over, so it counts only while there is no other day.
+    /// Steps a day, over the days the band counted. Today isn't over, nor is a last sync's day that isn't all in: they
+    /// count only while there is no other day.
     let average: Int?
     let best: ActivityDay?
     let distance: Double
@@ -97,6 +100,8 @@ struct HeartDayDetail: Equatable {
     let average: Int?
     /// The lowest 10-minute average of the night that ended that day; nil without a night.
     let resting: Int?
+    /// What that is, or what it takes.
+    let restingNote: String
 }
 
 /// Where a heart rate sits against the typical range at rest, 60 to 100 bpm.
@@ -419,17 +424,18 @@ enum HealthReader {
         s.dayKeys = monthDays.map { $0.day }
         s.activity = todaySteps.activity
         s.hours = todaySteps.hours
-        s.week = period(Array(monthDays.suffix(7)))
-        s.month = period(monthDays)
-        s.heart = store.heartRate.map { latest($0, store: store) }
+        let open = store.openDay(now: now)
+        s.week = period(Array(monthDays.suffix(7)), open: open)
+        s.month = period(monthDays, open: open)
+        s.heart = store.latestHeart(now: now).map { latest($0, store: store) }
         s.heartToday = heartDay(store, day: today)
         s.nights = nights
         s.sleepWeek = sleepBars(nights, keys: weekKeys, store: store, now: now)
-        s.oxygen = store.spo2.map { latest($0, store: store) }
+        s.oxygen = store.latestSpo2(now: now).map { latest($0, store: store) }
         s.oxygenWeek = series(store.spo2Readings(now: now, days: 7), store: store, now: now, days: 7)
         s.oxygenMonth = series(store.spo2Readings(now: now, days: historyDays), store: store, now: now,
                                days: historyDays)
-        s.stress = store.stress.map { latest($0, store: store) }
+        s.stress = store.latestStress(now: now).map { latest($0, store: store) }
         s.stressWeek = series(store.stressReadings(now: now, days: 7), store: store, now: now, days: 7)
         s.stressMonth = series(store.stressReadings(now: now, days: historyDays), store: store, now: now,
                                days: historyDays)
@@ -457,8 +463,10 @@ enum HealthReader {
         }
         let peak = hours.filter { $0.steps > 0 }.max { $0.steps < $1.steps }
         let isToday = day == store.dayKey(now)
+        let synced = day == store.openDay(now: now) ? store.lastSync : nil
         return StepsDayDetail(activity: activity, hours: hours,
-                              currentHour: isToday ? cal.component(.hour, from: now) : nil, peak: peak)
+                              currentHour: isToday ? cal.component(.hour, from: now) : nil, peak: peak,
+                              syncedUntil: synced.map { store.clockDate(ms: Int64($0.timeIntervalSince1970 * 1000)) })
     }
 
     /// One day's heart rate in 10-minute stretches.
@@ -473,7 +481,7 @@ enum HealthReader {
         }.sorted { $0.at < $1.at }
         return HeartDayDetail(day: day, start: span?.start ?? noon, end: span?.end ?? noon, points: points,
                               lowest: heart.lowest, highest: heart.highest, average: heart.average,
-                              resting: heart.resting)
+                              resting: heart.resting, restingNote: HealthRules.restingNote(heart))
     }
 
     /// One day's sleep, with notes that compare a night with the ones before it in `nights`.
@@ -532,8 +540,10 @@ enum HealthReader {
         return bars
     }
 
-    static func period(_ days: [ActivityDay]) -> StepsPeriod {
-        let average = HealthRules.averageSteps(days.map { $0.hasData ? $0.steps : nil })
+    /// `open` is the day whose steps aren't all in yet.
+    static func period(_ days: [ActivityDay], open: String?) -> StepsPeriod {
+        let average = HealthRules.averageSteps(days.map { $0.hasData ? $0.steps : nil },
+                                               open: days.firstIndex { $0.day == open })
         let best = days.filter { $0.hasData && $0.steps > 0 }.max { $0.steps < $1.steps }
         return StepsPeriod(days: days, average: average, best: best,
                            distance: days.reduce(0.0) { $0 + $1.distance },

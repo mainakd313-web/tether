@@ -11,10 +11,18 @@ func runChecksBackup() {
     BackupRules.beganFromNothing()
     BackupRules.whichToKeep()
     BackupRules.installedAgainTwice()
+    BackupRules.installedAgainWithBuild41()
+    BackupRules.updatedFromBuild41()
+    BackupRules.putBack()
+    BackupRules.clearing()
+    BackupRules.twoIPhones()
+    BackupRules.randomLives()
     BackupRules.names()
     BackupRules.nothingToBackUp()
     BackupRules.whatARestoreKeeps()
     BackupRules.olderBuilds()
+    BackupRules.wrongClock()
+    BackupRules.oddValues()
     BackupRules.profileInABackup()
 }
 
@@ -124,12 +132,13 @@ private enum BackupRules {
         check(earlier.map { new.store.restore($0.health, now: date(now)) } == true && new.store.restDays().count == nights + 9
               && new.store.workouts.count == workouts, "restoring it brings back every night and workout beside the new ones")
 
-        // Restored first, and then the folder chosen: nothing is missing, so there's nothing to tell.
+        // Both restored first, and then the folder chosen: nothing is missing, so there's nothing to tell.
         let third = Phone(store: HealthStore(fileURL: nil, timeZone: india))
-        _ = earlier.map { third.store.restore($0.health, now: date(now)) }
-        folder.files["Tether backup 2027-01-04.json"] = folder.files[kept]
+        for name in [kept, "Tether backup 2027-01-04.json"] {
+            _ = folder.read(name, now).map { third.store.restore($0.health, now: date(now)) }
+        }
         check(third.backUp(to: folder, now) && folder.names.contains(kept) && third.missing.isEmpty,
-              "a backup restored before the folder is chosen isn't told of")
+              "backups restored before the folder is chosen aren't told of")
 
         // Written before the band was linked: an empty store with a filled in profile.
         var profile = UserProfile()
@@ -208,12 +217,20 @@ private enum BackupRules {
             TetherBackup.earlier(in: Array(files.keys), than: new, own: own, beganAfresh: nil, now: date(now),
                                  calendar: calendar) { files[$0] }
         }
-        let good = file("2026-12-24 07:20"), older = file("2026-12-23 07:20"), empty = edited(new) { _ in }
+        let phone = filled(until: ist("2026-12-23 07:20"))
+        let older = edited(backup(phone, ist("2026-12-23 07:20"))) { _ in }, empty = edited(new) { _ in }
+        phone.addVitals([night("2026-12-24")], now: date(ist("2026-12-24 07:20")))
+        let good = edited(backup(phone, ist("2026-12-24 07:20"))) { _ in }
         let fromNewer = file("2026-12-25 07:20") { $0["version"] = 2 }, damaged = file("2026-12-25 07:20") { $0["goals"] = [:] }
         let goodName = "Tether backup 2026-12-24 07.20.00 earlier.json"
 
         let two = earlier(["Tether backup 2026-12-23.json": older, "Tether backup 2026-12-24.json": good, "notes.json": older])
         check(two?.copies.map(\.name) == [goodName] && two?.copies.first?.contents == good, "the newest is kept, byte for byte")
+        let others = earlier(["Tether backup 2026-12-22.json": file("2026-12-22 07:20"),
+                              "Tether backup 2026-12-24.json": good])
+        check(others?.copies.map(\.name) == [goodName, "Tether backup 2026-12-22 07.20.00 earlier.json"]
+              && others?.missing == [date(ist("2026-12-24 07:20")), date(ist("2026-12-22 07:20"))],
+              "and so is an older one with days the newest lacks")
         check(earlier([:])?.copies.isEmpty == true && earlier(["photo.jpg": good])?.copies.isEmpty == true,
               "an empty folder has nothing to keep")
         check(earlier(["Tether backup 2026-12-24.json": good, goodName: good])?.copies.isEmpty == true,
@@ -257,6 +274,219 @@ private enum BackupRules {
         for name in copies { _ = folder.read(name, now).map { third.store.restore($0.health, now: date(now)) } }
         third.choose(folder, ist("2026-12-15 20:10"))
         check(third.store.restDays().count == 64 && third.missing.isEmpty, "and with both restored nothing is missing")
+    }
+
+    /// Tether was installed again while it was at build 41, which didn't look at what was in the folder, and updated
+    /// three days later: the nights from before are only in daily backups that are about to go.
+    static func installedAgainWithBuild41() {
+        let folder = Folder(), old = Phone(store: filled(until: ist("2026-12-22 07:20")))
+        old.isOld = true
+        for back in (0..<7).reversed() { old.backUp(to: folder, ist("2026-12-22 07:20") - Int64(back) * day) }
+        let new = Phone(store: HealthStore(fileURL: nil, timeZone: india))
+        for later in 0..<15 {
+            let now = ist("2026-12-23 07:20") + Int64(later) * day
+            new.isOld = later < 3
+            walk(new.store, days: 28, now: now)
+            new.store.addVitals([night(key(now))], now: date(now))
+            new.backUp(to: folder, now)
+        }
+        let kept = "Tether backup 2026-12-22 07.20.00 earlier.json", now = ist("2027-01-06 12:00")
+        check(folder.names.filter { $0.hasSuffix("earlier.json") } == [kept] && folder.names.count == 8
+              && new.missing == [date(ist("2026-12-22 07:20"))],
+              "after a new install of build 41 the newest backup from before is kept when the first one goes")
+        _ = folder.read(kept, now).map { new.store.restore($0.health, now: date(now)) }
+        let nights = new.store.restDays().count
+        check(nights == 75, "and with it restored every night is back: \(nights)")
+    }
+
+    /// Build 41 forgot each night after 30 days, so the backups from before an update have a few that the iPhone lacks:
+    /// one copy keeps them, and the person isn't told of it.
+    static func updatedFromBuild41() {
+        let folder = Folder()
+        var phone = Phone(store: HealthStore(fileURL: nil, timeZone: india)), told: [Date] = []
+        for later in 0..<17 {
+            let now = ist("2026-12-20 07:20") + Int64(later) * day
+            if later < 7 {
+                // What build 41 had that day: the nights of the last 30 days, and nothing of those before.
+                phone = Phone(store: HealthStore(fileURL: nil, timeZone: india))
+                phone.store.addVitals((0..<30).map { night(key(now - Int64($0) * day)) }, now: date(now))
+                walk(phone.store, days: 20 + later, now: now)
+            } else {
+                phone.store.addVitals([night(key(now))], now: date(now))
+                walk(phone.store, days: 1, now: now)
+            }
+            phone.isOld = later < 7
+            phone.backUp(to: folder, now)
+            told += phone.missing
+        }
+        let copies = folder.names.filter { $0.hasSuffix("earlier.json") }
+        check(copies == ["Tether backup 2026-12-20 07.20.00 earlier.json"] && folder.names.count == 8,
+              "after an update from build 41 one backup is kept for the nights it had forgotten: \(copies)")
+        check(told.isEmpty, "and the person isn't told of it: \(told)")
+    }
+
+    /// The iPhone is put back to how it was ten days ago: Tether's health data, and what it remembers of its backups,
+    /// are as of then, and nothing says so.
+    static func putBack() {
+        let folder = Folder(), phone = Phone(store: filled(until: ist("2026-12-16 07:20")))
+        phone.backUp(to: folder, ist("2026-12-16 07:20"))
+        let before = phone.asItIs(ist("2026-12-16 12:00"))
+        for (phone, first) in [(phone, "2026-12-17 07:20"), (before, "2026-12-27 07:20")] {
+            for later in 0..<10 {
+                let now = ist(first) + Int64(later) * day
+                walk(phone.store, days: 28, now: now)
+                phone.store.addVitals([night(key(now))], now: date(now))
+                phone.backUp(to: folder, now)
+            }
+        }
+        let kept = "Tether backup 2026-12-26 07.20.00 earlier.json", now = ist("2027-01-05 12:00")
+        check(folder.names.filter { $0.hasSuffix("earlier.json") } == [kept]
+              && before.missing == [date(ist("2026-12-26 07:20"))],
+              "an iPhone put back to an older state keeps the backup with the nights it lacks")
+        _ = folder.read(kept, now).map { before.store.restore($0.health, now: date(now)) }
+        let nights = before.store.restDays().count
+        check(nights == 80, "and restoring that brings them back: \(nights)")
+    }
+
+    /// The backup of 19 December is the eighth, so it goes, unless something in it is nowhere else.
+    static func clearing() {
+        let then = ist("2026-12-19 07:20"), now = ist("2026-12-26 07:20"), both = filled(until: then)
+        let oldest = "Tether backup 2026-12-19.json", newest = "Tether backup 2026-12-26.json"
+        let names = (19...26).map { "Tether backup 2026-12-\($0).json" }
+        let copied = "Tether backup 2026-12-19 07.10.00 earlier.json"
+        /// Two iPhones that were the same on the 19th, the day of the oldest backup. `change` adds to what the first of
+        /// them had then, and to what the second one has a week later. With `isCopied`, one from ten minutes before the
+        /// oldest is kept in the folder already.
+        func cleared(_ change: (HealthStore, HealthStore) -> Void = { _, _ in }, isCopied: Bool = false,
+                     unreadable: String? = nil) -> (remove: [String], earlier: TetherBackup.Earlier?) {
+            let old = copy(both, then), here = copy(both, then)
+            for later in 1...7 as ClosedRange<Int64> {
+                here.addVitals([night(key(then + later * day))], now: date(then + later * day))
+            }
+            change(old, here)
+            let new = backup(here, now)
+            var files = [oldest: edited(backup(old, then)) { _ in }, newest: edited(new) { _ in }]
+            if isCopied { files[copied] = edited(backup(old, then - 10 * minute)) { _ in } }
+            return TetherBackup.clearing(names + (isCopied ? [copied] : []), keep: 7, today: "2026-12-26", beside: new,
+                                         now: date(now), calendar: calendar) { $0 == unreadable ? nil : files[$0] }
+        }
+        /// A sleep from 17:30 on the 18th, long enough to be that day's night.
+        func evening(until end: String) -> VitalRecord {
+            VitalRecord(type: 16, start: ist("2026-12-18 17:30"), end: ist(end), value: nil, uuid: "evening")
+        }
+        let plain = cleared()
+        check(plain.remove == [oldest] && plain.earlier == nil, "an eighth backup goes")
+        let wentOn = cleared { old, here in
+            old.addVitals([evening(until: "2026-12-18 22:00")], now: date(now))
+            here.addVitals([evening(until: "2026-12-19 06:00")], now: date(now))
+        }
+        check(wentOn.remove == [oldest] && wentOn.earlier == nil, "also when its last sleep went on until the morning")
+        let more: (HealthStore, HealthStore) -> Void = { old, _ in
+            old.addVitals([evening(until: "2026-12-18 22:00")], now: date(now))
+        }
+        let second = cleared(more)
+        check(second.remove == [oldest] && second.earlier?.missing == [date(then)]
+              && second.earlier?.copies.map(\.name) == ["Tether backup 2026-12-19 07.20.00 earlier.json"],
+              "but a second long sleep on a day the iPhone has a night of is kept first")
+        let again = cleared(more, isCopied: true)
+        check(again.remove == [oldest] && again.earlier?.copies.isEmpty == true
+              && again.earlier?.missing == [date(then - 10 * minute)], "once: a copy that has it already will do")
+        let away = cleared(more, unreadable: oldest), blind = cleared(more, unreadable: newest)
+        check(away.remove.isEmpty && away.earlier == nil, "one that can't be read stays")
+        check(blind.remove.isEmpty && blind.earlier == nil, "and nothing goes when Tether can't tell what to keep")
+        let unsure = cleared(more, isCopied: true, unreadable: copied)
+        check(unsure.remove.isEmpty && unsure.earlier == nil, "or what is kept already")
+
+        // Ten days with Tether, the last backup by build 41, which didn't note the time zone, and a flight a week
+        // later.
+        let store = HealthStore(fileURL: nil, timeZone: india)
+        let there = TimeZone(identifier: "America/New_York") ?? .current
+        var old = Data(), clock = calendar
+        for later in -9...7 as ClosedRange<Int64> {
+            let time = then + later * day
+            walk(store, days: 1, now: time)
+            store.addVitals([night(key(time))], now: date(time))
+            if later == 0 {
+                old = edited(backup(store, time)) { json in
+                    var health = json["health"] as? [String: Any] ?? [:]
+                    health["zones"] = nil
+                    json["health"] = health
+                }
+            }
+        }
+        store.timeZone = there
+        clock.timeZone = there
+        let flown = TetherBackup.clearing(names, keep: 7, today: "2026-12-26", beside: backup(store, now + 6 * hour),
+                                          now: date(now + 6 * hour), calendar: clock) { $0 == oldest ? old : nil }
+        check(flown.remove == [oldest] && flown.earlier == nil, "a flight doesn't make a day look like another one")
+    }
+
+    /// Two iPhones with bands of their own use one folder, in turn: what the other one has is kept about once a week,
+    /// not every day.
+    static func twoIPhones() {
+        let folder = Folder(), phones = (0..<2).map { _ in Phone(store: HealthStore(fileURL: nil, timeZone: india)) }
+        for later in 0..<28 {
+            let now = ist("2026-12-01 07:20") + Int64(later) * day
+            for (number, phone) in phones.enumerated() {
+                walk(phone.store, days: 1, now: now)
+                phone.store.addVitals([VitalRecord(type: 16, start: now - 8 * hour, end: now, value: nil,
+                                                   uuid: "night \(later) of \(number)")], now: date(now))
+            }
+            phones[later % 2].backUp(to: folder, now)
+        }
+        let copies = folder.names.count - 7
+        check((3...8).contains(copies), "two iPhones in one folder: \(copies) copies in four weeks")
+    }
+
+    /// Weeks in the life of a folder, at random but the same in every run: Tether is installed again, its data deleted,
+    /// the iPhone put back to how it was some days before, a backup restored, and now and then build 41 is in use. What
+    /// the files hold while this build is in use is never gone from the folder.
+    static func randomLives() {
+        for seed in 1...4 as ClosedRange<UInt64> {
+            var dice = Dice(state: seed), story: [String] = [], held = Set<String>()
+            let folder = Folder()
+            var phone = Phone(store: HealthStore(fileURL: nil, timeZone: india)), before: [Phone] = []
+            var now = ist("2026-10-01 07:20")
+            for turn in 0..<36 {
+                now += day
+                let today = key(now), event = turn < 26 ? Int.random(in: 0..<30, using: &dice) : 30
+                switch event {
+                case 0, 1:
+                    phone = Phone(store: HealthStore(fileURL: nil, timeZone: india))
+                    story.append("\(today) installed again")
+                case 2:
+                    phone.store.clear(now: date(now))
+                    story.append("\(today) data deleted")
+                case 3, 4:
+                    guard let old = before.suffix(12).randomElement(using: &dice) else { break }
+                    phone = old.asItIs(now)
+                    story.append("\(today) put back")
+                case 5, 6:
+                    guard let name = folder.names.randomElement(using: &dice),
+                          let old = folder.read(name, now) else { break }
+                    phone.store.restore(old.health, now: date(now))
+                    story.append("\(today) restored \(name)")
+                case 7, 8:
+                    phone.isOld.toggle()
+                    story.append("\(today) build \(phone.isOld ? 41 : 42)")
+                default: break
+                }
+                if turn >= 26 { phone.isOld = false }
+                walk(phone.store, days: 1, now: now)
+                let luck = Int.random(in: 0..<16, using: &dice)
+                if luck > 3 { phone.store.addVitals([night(today)], now: date(now)) }
+                if luck % 4 == 0 { phone.store.addWorkouts([run(key(now - day))], now: date(now)) }
+                before.append(phone.asItIs(now))
+                phone.backUp(to: folder, now)
+                // Build 41 removed backups without a look at them: what's left counts.
+                if phone.isOld { held = folder.things(folder.names, now) } else {
+                    held.formUnion(folder.things([TetherBackup.fileName(day: today)], now))
+                }
+            }
+            let gone = held.subtracting(folder.things(folder.names, now))
+            check(gone.isEmpty && folder.names.count < 7 + story.count,
+                  "life \(seed) of a folder: \(folder.names.count) files, gone: \(gone.sorted().prefix(5)); \(story)")
+        }
     }
 
     // MARK: Names
@@ -355,6 +585,120 @@ private enum BackupRules {
         }
     }
 
+    /// Builds 34 to 41 also wrote into their backups what the band recorded while the iPhone's clock was ahead, and a
+    /// night's raw data that the band had dated in 1990. Only that is left out: the rest may be the only copy there is.
+    static func wrongClock() {
+        let now = date(ms("2026-12-20T15:00:00Z")), utc = TimeZone(identifier: "UTC") ?? .current
+        let ahead = ms("2027-01-01T06:00:00Z"), at = String(ahead)
+        guard var json = (try? JSONSerialization.jsonObject(with: Data(build41.utf8))) as? [String: Any],
+              var health = json["health"] as? [String: Any], var detail = json["sleepDetail"] as? [String: Any] else {
+            return check(false, "the made-up backup by build 41 can be changed")
+        }
+        /// Adds entries to one part of the health data, a list or a dictionary.
+        func add(_ part: String, _ entry: Any) {
+            if let list = health[part] as? [Any] { health[part] = list + [entry] }
+            if var dictionary = health[part] as? [String: Any] {
+                dictionary[at] = entry
+                health[part] = dictionary
+            }
+        }
+        let reading: [String: Any] = ["value": 61, "at": ahead]
+        add("bins", ["c": 90, "w": 90, "r": 0, "d": 60, "k": 3, "t": 60_000])
+        add("floors", 3)
+        for part in ["heart", "stressLog", "spo2Log"] { add(part, reading) }
+        for part in ["stress", "spo2"] { health[part] = reading }
+        add("episodes", ["id": "ahead", "start": ahead - 8 * hour, "end": ahead])
+        add("stages", ["sleepId": "ahead", "start": ahead - 8 * hour, "end": ahead, "kind": 2])
+        add("workouts", ["id": "ahead", "kind": 1002, "start": ahead - hour, "end": ahead])
+        for part in ["lastSync", "lastAsked", "lastFullSync"] { health[part] = ahead }
+        detail["ahead"] = ["at": ahead, "data": "AQIDBA=="]
+        detail["1990"] = ["at": ms("1990-01-02T00:00:00Z"), "data": "AQIDBA=="]
+        json["health"] = health
+        json["sleepDetail"] = detail
+        let raw = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+        guard let odd = try? TetherBackup.decode(raw, now: now),
+              let plain = try? TetherBackup.decode(Data(build41.utf8), now: now) else {
+            return check(false, "a backup by build 41 with records from a wrong clock opens")
+        }
+        let stores = [odd, plain].map { (backup: TetherBackup) -> HealthStore in
+            let store = HealthStore(fileURL: nil, timeZone: utc)
+            store.restore(backup.health, now: now)
+            return store
+        }
+        let later = ms("2027-01-02T00:00:00Z")
+        check(stores[0].daySummaries() == stores[1].daySummaries() && stores[0].sleepNights() == stores[1].sleepNights()
+              && stores[0].workouts == stores[1].workouts && stores[0].sleepDetailCount == 1
+              && stores[0].heartRates(from: 0, to: later) == stores[1].heartRates(from: 0, to: later),
+              "a backup by build 41 with records from a wrong clock opens, without those")
+        check(stores[0].stressReadings(now: now, days: 30).isEmpty && stores[0].spo2Readings(now: now, days: 30).isEmpty
+              && stores[0].stress == nil && stores[0].spo2 == nil && stores[0].lastSync == nil,
+              "nor do they come up as the latest readings, or as the last sync")
+    }
+
+    /// Whatever Tether takes from a band, however odd, is in a backup that opens and brings it all back. The ranges are
+    /// what `HealthCodec` lets through.
+    static func oddValues() {
+        var dice = Dice(state: 26)
+        for round in 0..<12 {
+            /// The highest values in the first round, the lowest in the second, then anything.
+            func odd(_ range: ClosedRange<Int>) -> Int {
+                round == 0 ? range.upperBound : round == 1 ? range.lowerBound : Int.random(in: range, using: &dice)
+            }
+            let store = HealthStore(fileURL: nil, timeZone: india), end = ist("2026-12-26 12:00")
+            // From 70 days ago on, so that days and nights are folded into totals as well.
+            for (turn, back) in [70, 40, 20, 0].enumerated() {
+                let now = end - Int64(back) * day
+                func time() -> Int64 { now - Int64.random(in: 0..<(25 * 1_440), using: &dice) * minute }
+                store.addStepBins((0..<20).map { (_: Int) -> StepBin in
+                    let count = odd(0...1_000)
+                    return StepBin(start: time(), count: count, walk: odd(0...count), run: odd(0...count),
+                                   distance: Double(odd(0...100_000)), calories: Double(odd(0...10_000)),
+                                   duration: odd(0...86_400_000))
+                }, now: date(now))
+                store.addFloors((0..<5).map { (_: Int) -> FloorRecord in
+                    FloorRecord(at: time(), floors: Double(odd(0...500)))
+                }, now: date(now))
+                for sleep in 0..<6 {
+                    let at = time(), id = "sleep \(turn) \(sleep)", long = Int64(odd(1...2_160)) * minute
+                    let heart = odd(25...250), stress = odd(0...100)
+                    store.addVitals([
+                        VitalRecord(type: 10, start: at, end: at, value: heart, min: odd(25...250), max: odd(25...250)),
+                        VitalRecord(type: 19, start: at, end: at, value: stress, min: odd(0...100), max: odd(0...100)),
+                        VitalRecord(type: 112, start: at, end: at, value: odd(50...100)),
+                        VitalRecord(type: 16, start: at - long, end: at, value: nil, score: odd(0...100), uuid: id),
+                    ], now: date(now))
+                    store.addSleepStages([SleepStageRecord(sleepId: id, start: at - long, end: at,
+                                                           kind: odd(Int(Int32.min)...Int(Int32.max)))], now: date(now))
+                }
+                store.addWorkouts((0..<3).map { (workout: Int) -> Workout in
+                    let at = time(), samples = round == 0 && turn == 3 && workout == 0 ? 100_000 : 3
+                    return Workout(id: "workout \(turn) \(workout)", kind: odd(0...Int(Int32.max)),
+                                   start: at - Int64(odd(0...2_880)) * minute, end: at, activeMs: odd(1...604_800_000),
+                                   distance: Double(odd(1...2_000_000)), steps: odd(1...2_000_000),
+                                   maxSpeed: Double(odd(1...100)), meanSpeed: Double(odd(1...100)),
+                                   maxCadence: odd(1...400), meanCadence: odd(1...400), maxHeart: odd(25...250),
+                                   minHeart: odd(25...250), at: Array(repeating: odd(0...3_000_000), count: samples),
+                                   heart: Array(repeating: odd(0...250), count: samples),
+                                   metres: Array(repeating: odd(0...100_000_000), count: samples))
+                }, now: date(now))
+                store.addSleepDetail([UInt8](repeating: 9, count: round == 0 && turn == 3 ? 1_500_000 : 2_000),
+                                     info: SleepDetailInfo(uuid: "detail \(turn)", sleepId: nil, at: time(), bytes: 1),
+                                     now: date(now))
+            }
+            let copy = HealthStore(fileURL: nil, timeZone: india)
+            do {
+                let back = try TetherBackup.decode(backup(store, end).encoded(), now: date(end))
+                check(copy.restore(back.health, now: date(end)) && copy.workouts == store.workouts
+                      && copy.workouts.count == 12 && copy.sleepNights() == store.sleepNights()
+                      && copy.restDays() == store.restDays() && copy.daySummaries() == store.daySummaries()
+                      && copy.sleepDetailCount == store.sleepDetailCount,
+                      "round \(round) of odd values: all of it is back")
+            } catch {
+                check(false, "round \(round) of odd values: the backup opens (\(error))")
+            }
+        }
+    }
+
     /// A damaged profile refuses a backup, as anything else damaged does. The profile kept on the iPhone opens anyway.
     static func profileInABackup() {
         var profile = UserProfile()
@@ -402,12 +746,24 @@ private enum BackupRules {
         func read(_ name: String, _ now: Int64) -> TetherBackup? {
             files[name].flatMap { try? TetherBackup.decode($0, now: date(now)) }
         }
+
+        /// The days with steps, the nights and the workouts that restoring all of these files brings.
+        func things(_ names: [String], _ now: Int64) -> Set<String> {
+            let store = HealthStore(fileURL: nil, timeZone: india)
+            for name in names { _ = read(name, now).map { store.restore($0.health, now: date(now)) } }
+            var out = Set(store.workouts.map(\.id))
+            for (day, total) in store.daySummaries() where total.steps > 0 { out.insert("steps \(day)") }
+            for day in store.restDays().keys { out.insert("night \(day)") }
+            return out
+        }
     }
 
     /// An iPhone with daily backups on: what BackupManager remembers and does, with a dictionary for the folder.
     private final class Phone {
         let store: HealthStore
         let profile: UserProfile
+        /// With build 41, which wrote the day's backup and removed older ones without looking at them.
+        var isOld = false
         private var last: Date?
         private var held: Int64?
         private(set) var missing: [Date] = []
@@ -415,6 +771,16 @@ private enum BackupRules {
         init(store: HealthStore, profile: UserProfile = UserProfile()) {
             self.store = store
             self.profile = profile
+        }
+
+        /// Another one just like it, to go on from later.
+        func asItIs(_ now: Int64) -> Phone {
+            let copy = Phone(store: BackupRules.copy(store, now), profile: profile)
+            copy.isOld = isOld
+            copy.last = last
+            copy.held = held
+            copy.missing = missing
+            return copy
         }
 
         func backUpIfDue(to folder: Folder, _ now: Int64) -> Bool {
@@ -433,7 +799,7 @@ private enum BackupRules {
         func backUp(to folder: Folder, _ now: Int64, own: Date? = nil) -> Bool {
             let new = BackupRules.backup(store, now, profile: profile)
             guard !new.isEmpty, let raw = try? new.encoded() else { return false }
-            if TetherBackup.mustKeepEarlier(last: last, beganAfresh: store.beganAfresh) {
+            if !isOld, TetherBackup.mustKeepEarlier(last: last, beganAfresh: store.beganAfresh) {
                 guard let earlier = TetherBackup.earlier(in: folder.names, than: new, own: own ?? last, beganAfresh: store.beganAfresh,
                                                          now: date(now), calendar: calendar,
                                                          read: { folder.files[$0] }) else { return false }
@@ -442,14 +808,35 @@ private enum BackupRules {
             }
             let today = TetherBackup.day(date(now), calendar: calendar)
             folder.files[TetherBackup.fileName(day: today)] = raw
-            for name in TetherBackup.outdated(folder.names, keep: 7, today: today) { folder.files[name] = nil }
             last = date(now)
+            guard !isOld else {
+                for name in TetherBackup.outdated(folder.names, keep: 7, today: today) { folder.files[name] = nil }
+                held = nil
+                return true
+            }
+            let outdated = TetherBackup.clearing(folder.names, keep: 7, today: today, beside: new, now: date(now),
+                                                 calendar: calendar, read: { folder.files[$0] })
+            for copy in outdated.earlier?.copies ?? [] { folder.files[copy.name] = copy.contents }
+            for name in outdated.remove { folder.files[name] = nil }
+            missing = outdated.earlier?.missing ?? missing
             held = store.newestSleepOrWorkoutEnd
             return true
         }
     }
 
     // MARK: Helpers
+
+    /// The same numbers in every run.
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9e3779b97f4a7c15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+            z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+            return z ^ (z >> 31)
+        }
+    }
 
     static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -493,6 +880,12 @@ private enum BackupRules {
             if back % 7 == 1 { store.addWorkouts([run(today)], now: date(then + 12 * hour)) }
         }
         return store
+    }
+
+    static func copy(_ store: HealthStore, _ now: Int64) -> HealthStore {
+        let copy = HealthStore(fileURL: nil, timeZone: india)
+        copy.restore(store.backupHealth(now: date(now)), now: date(now))
+        return copy
     }
 
     static func backup(_ store: HealthStore, _ now: Int64, profile: UserProfile = UserProfile()) -> TetherBackup {

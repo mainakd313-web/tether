@@ -61,7 +61,8 @@ struct VersionSheet: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if let checked = updates.checkedAt {
+            // Not one noted while the iPhone's date was set ahead: nobody knows how long ago that was.
+            if let checked = updates.checkedAt, Elapsed.seconds(since: checked).isFinite {
                 Text("Checked GitHub \(BandFormat.ago(checked)).")
                     .font(.footnote)
                     .foregroundStyle(Palette.quiet)

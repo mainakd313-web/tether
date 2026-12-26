@@ -60,7 +60,7 @@ private struct GoalRig {
     mutating func restart(at time: Double) {
         ledger = GoalLedger(revision: ledger.revision, recordId: ledger.recordId, sentRevision: ledger.sentRevision,
                             editedAt: ledger.editedAt, seen: ledger.seen, isNewBand: ledger.isNewBand,
-                            hasGoals: true, now: Self.date(time))
+                            hasGoals: ledger.revision != nil, now: Self.date(time))
     }
 
     /// Profile's goals, and whether they still have to go to the band.
@@ -276,6 +276,20 @@ private func goalKeptChecks() {
     rig = earlier(sent: old)
     check(rig.edit(at: 200) { $0.steps = 9000 } && rig.state == "9000/90/500 to send",
           "goals: the first edit after an update is sent")
+    rig = earlier(sent: old)
+    rig.ledger.started(with: rig.profile)
+    rig.edit(at: 200) { $0.calories = 600 }
+    rig.report(at: 203, [(.steps, 8000, 150)])
+    check(rig.state == "8000/90/600 to send",
+          "goals: and keeps another goal that was set on the band before it (got \(rig.state))")
+    rig.profile.calories = 700
+    rig.ledger.started(with: rig.profile)
+    check(rig.edit(at: 300) { _ in }, "goals: an edit that is there when Tether starts isn't taken for an old goal")
+    rig = earlier(sent: old)
+    rig.ledger.started(with: rig.profile)
+    rig.edit(at: 200) { $0 = ActivityGoals(steps: 7000, activeMinutes: 45, calories: 350) }
+    check(!rig.report(at: 203, [(.steps, 8000, 150)]) && rig.state == "7000/45/350 to send",
+          "goals: those a backup puts back right after an update all go to the band (got \(rig.state))")
     rig = earlier(sent: nil)
     check(rig.state == "6000/90/500 to send", "goals: a change an earlier build couldn't send is still waiting")
     rig = earlier(sent: old - 500)
@@ -285,6 +299,21 @@ private func goalKeptChecks() {
           "goals: nothing to send before anybody set any")
     check(GoalLedger(hasGoals: true, now: GoalRig.date(0)).pending != nil,
           "goals: those set before Tether sent goals go once")
+
+    // Only the calories were ever set in Profile.
+    rig = GoalRig(agreed: false)
+    rig.ledger.started(with: rig.profile)
+    check(rig.edit(at: 0) { $0.calories = 600 } && rig.state == "6000/90/600 to send",
+          "goals: the first goal anybody sets is sent")
+    rig.restart(at: 60)
+    var other = rig
+    rig.report(at: 120, [(.steps, 8000, -300)])
+    check(rig.state == "8000/90/600 to send",
+          "goals: another one, set on the band before it, counts after Tether's next start too (got \(rig.state))")
+    other.send(at: 120)
+    other.report(at: 3600, [(.steps, 8000, -300)])
+    check(other.state == "6000/90/600",
+          "goals: but not once the band took Profile's in its place (got \(other.state))")
 
     // The clock was ten days ahead when the goals were set and sent, and is right again.
     let ahead = 864_000.0
@@ -301,7 +330,8 @@ private func goalKeptChecks() {
 }
 
 /// Any order of changes in Profile, on the band and of meetings between the two: afterwards both have the last change
-/// of each goal. The pretend band takes Tether's goals only when they are newer than its own.
+/// of each goal. The pretend band takes Tether's goals only when they are newer than its own, and every meeting starts
+/// with what the band reports, as GoalSync does it.
 private func goalPlayChecks() {
     var seed: UInt64 = 7
     func random(_ below: Int) -> Int {
@@ -313,12 +343,15 @@ private func goalPlayChecks() {
                                      .calories: [400, 500, 600]]
     var wrong: [String] = []
     for game in 0..<400 {
-        var rig = GoalRig(), band = rig.profile, last = rig.profile
-        var setAt: [GoalKind: Double] = [:], unread: [GoalKind] = []
+        // In every third game nobody has set goals in Profile yet. Every other band reports a goal as it was set on it,
+        // also after Tether's took its place.
+        var rig = GoalRig(agreed: game % 3 != 0), band = rig.profile, last = rig.profile
+        rig.ledger.started(with: rig.profile)
+        var setAt: [GoalKind: Double] = [:], unread: [(GoalKind, Int, Double)] = []
         var time = 0.0
         func meet(ordered: Bool) {
             // The band reports what changed on it, in one message or in several, in any order.
-            var reports = unread.map { ($0, band[$0], setAt[$0] ?? 0) }
+            var reports = game % 2 == 0 ? unread : unread.map { ($0.0, band[$0.0], setAt[$0.0] ?? 0) }
             if !ordered { reports.shuffle(using: &Shuffler.shared) }
             if random(2) == 0 {
                 rig.report(at: time, reports)
@@ -346,7 +379,7 @@ private func goalPlayChecks() {
                 band[kind] = value
                 last[kind] = value
                 setAt[kind] = time.rounded(.down)
-                unread.append(kind)
+                unread.append((kind, value, time.rounded(.down)))
             default:
                 if random(3) == 0 { rig.restart(at: time) }
                 meet(ordered: random(2) == 0)
@@ -389,8 +422,9 @@ private struct ForecastSample {
         + "\"apparent_temperature\":36.2,\"is_day\":1,\"weather_code\":0,\"wind_speed_10m\":4.1"
     /// Answers kept from earlier builds don't have the last three hourly lists.
     var hasAllLists = true
-    /// Hours, counted from the first one, without a temperature.
+    /// Hours, counted from the first one, without a temperature, and what stands there.
     var gaps: Set<Int> = []
+    var gapValue = "null"
     var rain = "20"
     var firstTime = "\(midnight)"
 
@@ -405,7 +439,7 @@ private struct ForecastSample {
         return Data("""
             {"timezone":"Asia/Kolkata","current":{\(current)},
              "hourly":{"time":\(list { $0 == 0 ? firstTime : String(Self.midnight + $0 * 3600) }),
-                       "temperature_2m":\(list { gaps.contains($0) ? "null" : Self.night($0) ? "19.0" : "31.0" }),
+                       "temperature_2m":\(list { gaps.contains($0) ? gapValue : Self.night($0) ? "19.0" : "31.0" }),
                        "precipitation_probability":\(list { _ in rain }),
                        "weather_code":\(list { Self.night($0) ? "95" : "2" }),
                        "is_day":\(list { Self.night($0) ? "0" : "1" })\(hasAllLists ? more : "")},
@@ -439,6 +473,17 @@ private func forecastChecks() {
     }
     check(text(sample.report(after: 1)) == "31.0 feels 34.5, code 2, day, wind 6.3, humidity 40",
           "weather: then the forecast's own for the current hour (got \(text(sample.report(after: 1))))")
+    // A slip of the service: numbers that can't be temperatures. The band must not get them, and the Band tab's row
+    // can't write one that large.
+    var slip = sample
+    slip.current = slip.current.replacingOccurrences(of: "33.4", with: "1e300")
+    check(text(slip.report(after: 0)) == "31.0 feels 34.5, code 2, day, wind 6.3, humidity 40",
+          "weather: the hour's forecast stands in for an impossible temperature (got \(text(slip.report(after: 0))))")
+    slip.gaps = Set(0..<72)
+    check(slip.report(after: 0) == nil, "weather: without a forecast for the hour there is no report then")
+    slip = sample
+    slip.current = slip.current.replacingOccurrences(of: "36.2", with: "-1e12")
+    check(slip.report(after: 0)?.feelsLike == 33.4, "weather: nor does an impossible \"feels like\" count")
     let evening = sample.report(after: 8.6)                    // 22:36
     check(text(evening) == "19.0 feels 18.4, code 95, night, wind 11.2, humidity 77",
           "weather: a forecast from 14:00 shows the night's weather at 22:36 (got \(text(evening)))")
@@ -480,6 +525,9 @@ private func forecastChecks() {
     gap.gaps = [46]
     check(text(gap.report(after: 8.6)) == measured,
           "weather: without a value for this hour the measured ones stay (got \(text(gap.report(after: 8.6))))")
+    gap.gapValue = "1e300"
+    check(text(gap.report(after: 8.6)) == measured,
+          "weather: nor does one that can't be a temperature count (got \(text(gap.report(after: 8.6))))")
     var undated = ForecastSample()
     undated.current = undated.current.replacingOccurrences(of: "\"time\":\(ForecastSample.fetched),", with: "")
     check(text(undated.report(after: 0.5)) == measured

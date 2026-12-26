@@ -16,26 +16,27 @@ public enum SleepInsights {
         guard let stages = night.stages, stages.asleep > 0 else { return [] }
         var out: [String] = []
         let shares = shares(stages), deep = shares.deep, rem = shares.rem
+        // Usual for adults, not for you: your own usual range stands on a card above these notes.
         let deepUsual = "\(usualDeep.lowerBound) to \(usualDeep.upperBound)%"
         let remUsual = "\(usualREM.lowerBound) to \(usualREM.upperBound)%"
 
         if deep < usualDeep.lowerBound {
-            out.append("Deep sleep was short: \(minutes(stages.deep)), \(deep)% of your sleep, where \(deepUsual) is usual. "
+            out.append("Deep sleep was short: \(minutes(stages.deep)), \(deep)% of your sleep, where \(deepUsual) is usual for adults. "
                        + "Deep sleep comes mostly in the first hours of the night, so a late or broken start cuts it.")
         } else if deep > usualDeep.upperBound {
-            out.append("Plenty of deep sleep: \(minutes(stages.deep)), \(deep)% of your sleep, more than the usual \(deepUsual). "
+            out.append("Plenty of deep sleep: \(minutes(stages.deep)), \(deep)% of your sleep, more than the \(deepUsual) that is usual for adults. "
                        + "The body makes up deep sleep after a short night or a hard day.")
         } else {
-            out.append("Deep sleep: \(minutes(stages.deep)), \(deep)% of your sleep, within the usual \(deepUsual).")
+            out.append("Deep sleep: \(minutes(stages.deep)), \(deep)% of your sleep, within the \(deepUsual) that is usual for adults.")
         }
 
         if rem < noteREM.lowerBound {
-            out.append("REM sleep was short: \(minutes(stages.rem)), \(rem)% of your sleep, where \(remUsual) is usual. "
+            out.append("REM sleep was short: \(minutes(stages.rem)), \(rem)% of your sleep, where \(remUsual) is usual for adults. "
                        + "REM sleep grows longer toward morning, so waking early or a restless last hour cuts it most.")
         } else if rem > noteREM.upperBound {
-            out.append("A lot of REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, more than the usual \(remUsual).")
+            out.append("A lot of REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, more than the \(remUsual) that is usual for adults.")
         } else {
-            out.append("REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, close to the usual \(remUsual).")
+            out.append("REM sleep: \(minutes(stages.rem)), \(rem)% of your sleep, close to the \(remUsual) that is usual for adults.")
         }
 
         let inBed = max(night.inBedMinutes, 1), awake = night.awakeMinutes ?? 0

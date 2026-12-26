@@ -192,6 +192,8 @@ struct Chip: View {
     let text: String
     var systemName: String? = nil
     var tint: Color = Palette.quiet
+    /// Grows with the text, or the round ends would come too close to the first and the last letter.
+    @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 9
 
     var body: some View {
         HStack(spacing: 4) {
@@ -200,7 +202,7 @@ struct Chip: View {
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(tint.ink)
-        .padding(.horizontal, 9)
+        .padding(.horizontal, min(max(side, 9), 18))
         .padding(.vertical, 4)
         .background(tint.opacity(0.14), in: Capsule())
     }
@@ -244,6 +246,21 @@ struct NameAndValue<Name: View, Value: View>: View {
             Spacer(minLength: 0)
             value.lineLimit(limit)
         }
+    }
+}
+
+// MARK: - Sentences
+
+/// A sentence with numbers in it. A line never ends between a number and its unit, nor within "3 h 40 min": at the
+/// largest text sizes only within that, where it can be too long for a line.
+struct Sentence: View {
+    private let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(typeSize.isAccessibilitySize ? text.unbroken : text.unbrokenDurations)
     }
 }
 

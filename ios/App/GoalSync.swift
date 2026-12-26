@@ -42,6 +42,13 @@ final class GoalSync {
                             },
                             now: Date())
         if ledger.revision != nil { keep() }
+        guard ledger.seen == nil else { return }
+        // A moment later: an edit in Profile may be what made this object, and that one comes first.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.ledger.started(with: self.goals)
+            self.keep()
+        }
     }
 
     /// Profile's goals, inside what the band takes.
@@ -69,8 +76,11 @@ final class GoalSync {
         settle += 1
         let token = settle
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, token == self.settle else { return }
-            BandManager.shared.sendGoalsIfNeeded()
+            guard let self, token == self.settle, self.ledger.pending != nil else { return }
+            // The band gets all three goals in one message, so one that was set on it since the last sync would be
+            // lost. It's asked first, and gets Profile's goals when that sync is done. Without a link there is
+            // nothing to do here: every link starts with a sync.
+            if BandManager.shared.isReady { BandManager.shared.syncNow() }
         }
     }
 

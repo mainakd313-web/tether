@@ -97,9 +97,10 @@ enum HealthWords {
         return asleep + ", with " + (night.naps.count == 1 ? "your nap." : "your \(night.naps.count) naps.")
     }
 
-    /// "2 PM", for an hour of the day.
+    /// "2 PM", for an hour of the day, or "14:00" where the iPhone counts to 24: "14" alone could be any number.
     static func hour(_ date: Date) -> String {
-        date.formatted(.dateTime.hour())
+        let hour = date.formatted(.dateTime.hour())
+        return hour.contains(where: \.isLetter) ? hour : Format.clock(date)
     }
 
     /// "today", "yesterday" or "on Mon 9 Dec", to end a sentence with.

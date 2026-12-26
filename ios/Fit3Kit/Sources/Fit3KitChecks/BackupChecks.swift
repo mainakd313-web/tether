@@ -121,6 +121,8 @@ func runBackupChecks() {
           && damaged(editedHealth { $0["heartRate"] = ["value": 60, "at": -1] }), "a reading at an impossible time")
     check(damaged(editedHealth { $0["heartRate"] = ["value": -4, "at": today] })
           && damaged(editedHealth { $0["heartRate"] = ["value": 50_000, "at": today] }), "a reading out of range")
+    check(refusal(editedHealth { $0["heartRate"] = ["value": 60, "at": today, "spots": [58, -1, Int.max]] as [String: Any] }) == nil,
+          "odd values that a reading was averaged from don't spoil a backup: the store leaves them out")
     check(damaged(editedHealth { $0["episodes"] = [["id": "x", "start": today + hour, "end": today]] })
           && damaged(editedHealth { $0["episodes"] = [["id": "x", "start": today - 3 * day, "end": today]] }),
           "a sleep whose times are out of order or too long")

@@ -2,8 +2,9 @@
 // against the week before, its best day, and the runs of days reaching your goals. Weeks start on the first
 // day of the week in the iPhone's region. The week we're in is set against the same days of the week before,
 // counting only the days that are over (and last night's sleep and resting heart rate, as the night is) and the
-// workouts done by the same moment, so a half-finished today never looks like a drop. Worked out on the iPhone
-// from the store: nothing is sent anywhere.
+// workouts done by the same moment, so a half-finished today never looks like a drop. The same goes for the day of the
+// last sync, while the rest of it is still on the band. Worked out on the iPhone from the store: nothing is sent
+// anywhere.
 import Foundation
 
 public struct WeekReport: Equatable, Sendable {
@@ -28,6 +29,8 @@ public struct WeekReport: Equatable, Sendable {
         public let isToday: Bool
         /// A day still to come.
         public let isFuture: Bool
+        /// The band last synced on this day, before today: the rest of its steps aren't in yet.
+        public let isOpen: Bool
 
         public var id: String { day }
     }
@@ -52,7 +55,8 @@ public struct WeekReport: Equatable, Sendable {
 
     /// Days in a row reaching a goal.
     public struct Streak: Equatable, Sendable {
-        /// Up to now. Today joins the run once it reaches the goal, and doesn't break it before then.
+        /// Up to now. A day that isn't over, or that the band hasn't sent the rest of, joins the run once it reaches the
+        /// goal, and doesn't break it before then.
         public let current: Int
         /// The longest run in the days Tether keeps.
         public let longest: Int
@@ -71,9 +75,10 @@ public struct WeekReport: Equatable, Sendable {
     public let workouts: [Workout]
     /// This is the week we're in.
     public let isCurrent: Bool
-    /// The days that count so far, and the same days of the week before. For the week we're in, they are the
-    /// days before today, with the nights (sleep and resting heart rate) up to last night, and the workouts up to the
-    /// last sync against those done by the same moment a week earlier; for a past week, all seven.
+    /// The days that count so far, and the same days of the week before. For the week we're in, they are the days before
+    /// today, or before the last sync's when that was earlier, with the nights (sleep and resting heart rate) up to the
+    /// one that day began with, and the workouts up to the last sync against those done by the same moment a week
+    /// earlier; for a past week, all seven.
     public let summary: Summary
     public let previous: Summary
     /// Days in a row at the step goal and nights in a row at the sleep goal, up to now: only for the week
@@ -228,6 +233,7 @@ extension WeekReport {
         let (first, offset) = thisWeek(cal, now: now, firstWeekday: firstWeekday)
         let start = cal.date(byAdding: .day, value: -7 * back, to: first) ?? first
         let sleep = store.restDays().mapValues(\.minutes).filter { $0.value > 0 }
+        let open = store.openDay(now: now)
 
         func week(from first: Date) -> [Day] {
             (0..<7).map { i in
@@ -237,16 +243,19 @@ extension WeekReport {
                 let s = future ? HealthStore.DaySummary() : store.daySummary(key)
                 return Day(day: key, date: date, steps: s.steps, activeMinutes: s.activeMinutes, distance: s.distance,
                            hasSteps: s.hasData, sleepMinutes: future ? nil : sleep[key],
-                           resting: future ? nil : store.restingHeart(key), isToday: key == today, isFuture: future)
+                           resting: future ? nil : store.restingHeart(key), isToday: key == today, isFuture: future,
+                           isOpen: key == open)
             }
         }
         let days = week(from: start)
         let previousDays = week(from: cal.date(byAdding: .day, value: -7, to: start) ?? start)
         let isCurrent = back == 0
         // For the week we're in, steps and active time count on the days before today; sleep, the resting heart rate
-        // and workouts up to today's, since last night and a finished workout are over.
-        let over = isCurrent ? offset : 7
-        let throughToday = isCurrent ? offset + 1 : 7
+        // and workouts up to today's, since last night and a finished workout are over. When the band last synced
+        // earlier in the week, the same goes for that day in place of today: there's nothing from the days since.
+        let latest = days.firstIndex { $0.isOpen } ?? offset
+        let over = isCurrent ? latest : 7
+        let throughToday = isCurrent ? latest + 1 : 7
         // The band has handed over the workouts done by the last sync, so last week's count up to the same moment a
         // week before it: this evening's workout isn't missing before it's done.
         let known = store.clockDate(ms: HealthStore.ms(min(now, store.lastSync ?? now)))
@@ -274,7 +283,7 @@ extension WeekReport {
 
     static func summarize(_ days: [Day], nights: [Day], workouts: [Workout]) -> Summary {
         var s = Summary()
-        let stepDays = days.filter(\.hasSteps)
+        let stepDays = days.filter { $0.hasSteps && !$0.isOpen }
         s.stepDays = stepDays.count
         s.averageSteps = average(stepDays.map(\.steps))
         s.averageActive = average(stepDays.map(\.activeMinutes))
@@ -291,34 +300,35 @@ extension WeekReport {
         values.isEmpty ? nil : Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
     }
 
-    /// Days in a row at the step goal, over the days Tether keeps. Today counts once it gets there.
+    /// Days in a row at the step goal, over the days Tether keeps. Today counts once it gets there, and so do the day of
+    /// the last sync and those since: nothing says yet that they missed it.
     static func stepStreak(_ store: HealthStore, now: Date, goal: Int) -> Streak? {
         guard goal > 0 else { return nil }
-        let met = store.recentDays(now: now, count: Int(HealthStore.keepDays)).map { $0.hasData && $0.steps >= goal }
-        return streak(met, skipToday: met.last != true)
+        let days = store.recentDays(now: now, count: Int(HealthStore.keepDays))
+        let open = store.openDay(now: now) ?? store.dayKey(now)
+        func reached(_ day: HealthStore.DayPoint) -> Bool { day.hasData && day.steps >= goal }
+        return streak(days.map(reached), pending: days.reversed().prefix { $0.day >= open && !reached($0) }.count)
     }
 
-    /// Nights in a row at the sleep goal, over the nights Tether keeps. Until last night is in, the run counts
-    /// up to the night before.
+    /// Nights in a row at the sleep goal, over the nights Tether keeps. Until last night is in, the run counts up to the
+    /// night before; until the band syncs again, up to the last it has sent.
     static func sleepStreak(_ store: HealthStore, now: Date, goal: Int, sleep: [String: Int]) -> Streak? {
         guard goal > 0 else { return nil }
         let keys = (0..<Int(HealthStore.keepDays)).reversed().map { store.dayKey(daysBack: $0, from: now) }
-        return streak(keys.map { (sleep[$0] ?? 0) >= goal }, skipToday: sleep[keys.last ?? ""] == nil)
+        let open = store.openDay(now: now) ?? store.dayKey(now)
+        return streak(keys.map { (sleep[$0] ?? 0) >= goal },
+                      pending: keys.reversed().prefix { $0 >= open && sleep[$0] == nil }.count)
     }
 
-    /// `met` runs oldest first and ends with today. With `skipToday`, the current run ends yesterday.
-    static func streak(_ met: [Bool], skipToday: Bool) -> Streak {
+    /// `met` runs oldest first and ends with today. The current run ends before the `pending` last ones, which can still
+    /// reach the goal.
+    static func streak(_ met: [Bool], pending: Int) -> Streak {
         var longest = 0, run = 0
         for reached in met {
             run = reached ? run + 1 : 0
             longest = max(longest, run)
         }
-        var current = 0
-        var i = met.count - (skipToday ? 2 : 1)
-        while i >= 0 && met[i] {
-            current += 1
-            i -= 1
-        }
+        let current = met.dropLast(pending).reversed().prefix { $0 }.count
         return Streak(current: current, longest: max(longest, current))
     }
 }

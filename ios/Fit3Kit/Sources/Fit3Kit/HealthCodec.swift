@@ -806,6 +806,9 @@ public enum HealthCodec {
             complete: complete)
     }
 
+    /// A workout with more samples has no curve. The band takes one about every 10 seconds of moving: this is 55 hours.
+    static let maxSamples = 20_000
+
     /// A workout's samples (field 46, 28 bytes each: time, heart rate, cadence, two numbers, speed and the
     /// metres since the one before, the rates and metres as floats) and their active times (field 63, 17 bytes
     /// each: active ms, a count, the kilometre it's in, a byte and the sample's time). Returns the seconds moved
@@ -814,7 +817,7 @@ public enum HealthCodec {
     static func workoutSamples(_ m: [UInt8], _ samples: Range<Int>?, _ actives: Range<Int>?, start: Int64)
         -> (at: [Int], heart: [Int], metres: [Int]) {
         guard let samples, !samples.isEmpty, samples.count % 28 == 0, samples.upperBound <= m.count,
-              samples.count / 28 <= 100_000 else { return ([], [], []) }
+              samples.count / 28 <= maxSamples else { return ([], [], []) }
         let n = samples.count / 28
         var stamps: [Int64] = []
         var heart: [Int] = []

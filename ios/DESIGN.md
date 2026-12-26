@@ -74,7 +74,7 @@ field, white light split into its spectrum behind the glass (see Glass below):
   always there. Without a reading a card says how to take one; a reading or a night over two days old is grey, its
   level too, with its date and how to get a new one. A reading's own screen greys it the same way. The week belongs
   to the Health tab's weekly report.
-- Today syncs by pulling it down, so its words say "Pull down", never "Tap Sync" (`HealthRules.pullDown`). Only the
+- Today syncs by pulling it down, so its words say "Pull down", never "Tap Sync now" (`HealthRules.pullDown`). Only the
   card shown before the first data has a button for it: "Sync now", or "Try again" while the band isn't connected.
   Above the button stands what the connection needs or how the last sync ended.
 - The Band tab keeps what's used day to day: the band, Sync now and Find band, Notifications, Weather,
@@ -115,12 +115,17 @@ field, white light split into its spectrum behind the glass (see Glass below):
   7 kept. The day's file is written again once a night or a workout has come in, at most once an hour, because
   the band hands each over only once and the first of the day is made before the night. While there's nothing
   to back up, nothing is written. Before the first backup in a folder, and the first after the health data here
-  began from nothing, the newest daily one there is copied to "… <date and time> earlier.json"; if that fails,
-  nothing is written. Those files, and any other in the folder, are never replaced or removed. The Restore card
-  names the one that has data this iPhone lacks, until it's restored.
+  began from nothing, the newest daily one there is copied to "… <date and time> earlier.json", with any others
+  it takes to bring back every day, night and workout; if that fails, nothing is written. A daily one beyond the
+  newest 7 is opened before it goes: when it has something the new one lacks (the iPhone was put back to an
+  earlier state, or build 41 or an older one was installed again), what brings that back is copied the same way
+  first, and one that can't be read stays. Those files, and any other in the folder, are never replaced or
+  removed. The Restore card names the one with the most data this iPhone lacks, until it's restored.
 - Restoring checks the whole file first (size, kind, version, how many entries, every time, day, number and
-  text, and a profile that can be read) and makes the picture again from its pixels. With daily backups on, what
-  was on the iPhone is saved first, in a file of its own: "… <date and time> before restoring.json". Restoring
+  text, and a profile that can be read) and makes the picture again from its pixels. The limits let through
+  whatever the health data takes from the band. What is dated more than a day after the backup was made is left
+  out: builds 34 to 41 wrote that while a clock was ahead. With daily backups on, what was on the iPhone is saved
+  first, in a file of its own: "… <date and time> before restoring.json". Restoring
   adds to what's on the iPhone: the nights and workouts here stay, because the band hands each over only once.
   The profile, goals and picture are replaced. The question before it counts only what the iPhone still keeps
   (400 days), and says so when the nights are too old for anything but the weekly reports.
@@ -248,7 +253,8 @@ Say what a reading means, plainly, without diagnosing:
 - Shares shown together (sleep stages, heart rate zones) add up to 100: `SleepInsights.percents`. The Sleep
   screen, its notes and Ask take a night's shares from one place, `SleepInsights.shares`.
 - "Your normal" (on screen, "Your usual") is the middle of the last 4 weeks and the range 8 in 10 days fell
-  in, needing a week of days first. Each number counts its own: days with steps, and on Sleep and Heart rate the
+  in, needing a week of days first. All three are whole numbers, the ones on screen: a value inside the printed range
+  is never called above or below it. Each number counts its own: days with steps, and on Sleep and Heart rate the
   nights ("3 of 7 nights so far"). The range of steps, sleep and deep sleep never starts below 0. Compare
   today with it, not with fixed targets. Today's steps compare with past days' up to the same minute, the one
   of the last sync; not at all when that was over an hour ago, or before you usually have 100 steps. It lives
@@ -260,8 +266,12 @@ Say what a reading means, plainly, without diagnosing:
   is "Great", 60 to 79 "Good", 40 to 59 "Fair", under 40 "Low". Always say it's a rough guide written by
   Tether's rules, not a medical score. There is one score only: no second readiness score beside it. Its
   history scores each of the last 30 days the same way (that day's night, the steps of the day before, that
-  day's resting heart rate against the normal of the 4 weeks before it); today's entry is the ring's own.
-  The line under the score never says that all is on track while the Worth a look card below it has something.
+  day's resting heart rate against the normal of the 4 weeks before it); today's entry is the ring's own. Its best
+  day is one with all three parts, while there is one: a day scored on its steps alone easily gets 100. The words of a
+  day with fewer parts say which ("100, great, steps only").
+  The line under the score never says that all is on track while the Worth a look card below it has something, last
+  night was short or outside your usual range, or the resting heart rate is above it. It names only the parts that were
+  scored, and suggests a walk only until today's goal is reached.
 - Workouts count the time moving, not the pauses: the band records both. Pace is minutes a kilometre (or a
   mile, where the iPhone's region uses miles) on foot, speed on a bike. Time in each zone comes from the
   heart rate samples, each standing for the time moved since the one before, against the maximum in the
@@ -271,17 +281,26 @@ Say what a reading means, plainly, without diagnosing:
   night, and workouts up to the last sync against those done by the same moment a week earlier, so a
   half-finished today never looks like a drop: "12% more than the same days last week". A past week is set
   against the whole week before it.
-  Streaks count today once it reaches the goal. "Goal reached on 25 of 26 days" counts the days with steps, and
-  today: a day Tether has nothing from isn't a missed goal. The daily average on Steps leaves today out for the
-  same reason, unless it's the only day. "The last 7 days" and "three nights running" go by the calendar: days
-  without the band are among them, and no older days take their place.
+  Ask takes "this week" and "last week" from the same report; "lately" and "the last week" are the 7 days before today.
+- The day of the last sync isn't over either when that was before today and nothing later is here
+  (`HealthStore.openDay`): the rest of it is still on the band. Its steps are shown with the time they run up to, and
+  count in no average, no usual range and no score until the next sync, or until they reach the goal.
+- Streaks count today, and such a day, once it reaches the goal. "Goal reached on 25 of 26 days" counts the days
+  with steps, and today: a day Tether has nothing from isn't a missed goal. The daily average on Steps leaves today
+  out for the same reason, unless it's the only day. "The last 7 days" and "three nights running" go by the calendar:
+  days without the band are among them, and no older days take their place.
 - Sleep habits need 7 nights in the last two weeks before they name a usual time: the middle night, with
   most nights between the 10th and 90th percentiles. Of an even number it is halfway between the two middle
   ones, or the later one when they are more than an hour apart: after a change of shifts a time halfway
   between is one nobody kept. Within 30 minutes of it on average is "Steady", within an hour "Fairly steady",
   else "Irregular". Sleep owed is the goal less the sleep of each night recorded in the last 7 days. A short
   night is more than an hour under the goal; its resting heart rate and the steps of the day after are
-  compared with the others' only with 3 of each in the last 30 days.
+  compared with the others' only with 3 of each in the last 30 days, last night's among them.
+- An estimated night keeps the band's own time asleep, which the band counts from end to end. The time awake that
+  Tether estimates lowers its efficiency, and the note under the numbers says so.
+- "Usual" alone means yours. The shares of sleep stages from sleep research are "usual for adults".
+- One step is "1 step" (`Format.steps`), a goal just missed is at 99% at most, and a workout's minutes are rounded the
+  same everywhere (`Workout.minutes`).
 - The profile stays on the iPhone, except in the backups the person turns on and a doctor's report they share,
   and says so. A chosen picture is checked, shrunk and saved as a new JPEG, so nothing from the original file
   comes along but its pixels.

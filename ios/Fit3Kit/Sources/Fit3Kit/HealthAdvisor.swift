@@ -243,10 +243,16 @@ public enum HealthAdvisor {
         }
 
         if let day = f.pastDays.last, day.day == f.yesterday, day.hasData {
-            let share = Double(day.steps) / Double(stepGoal)
-            items.append(HealthStatus.Item(part: .activity, score: stepsScore(steps: day.steps, goal: stepGoal),
-                                           value: "\(grouped(day.steps)) steps",
-                                           detail: "Yesterday, \(percent(share)) of your \(grouped(stepGoal)) step goal"))
+            if let asOf = f.stepsAsOf, !f.isOver(day), day.steps < stepGoal {
+                items.append(HealthStatus.Item(part: .activity, score: nil, value: stepCount(day.steps),
+                                               detail: "Yesterday until \(f.clock(asOf)), when your band last synced. "
+                                                   + "The day counts once the rest of it is in."))
+            } else {
+                let share = Double(day.steps) / Double(stepGoal)
+                items.append(HealthStatus.Item(part: .activity, score: stepsScore(steps: day.steps, goal: stepGoal),
+                                               value: stepCount(day.steps),
+                                               detail: "Yesterday, \(percent(share)) of your \(grouped(stepGoal)) step goal"))
+            }
         } else {
             items.append(HealthStatus.Item(part: .activity, score: nil, value: nil,
                                            detail: "Wear your band through the day: yesterday's steps count here."))
@@ -268,27 +274,31 @@ public enum HealthAdvisor {
                                                value: "\(resting) bpm", detail: detail))
             } else {
                 items.append(HealthStatus.Item(part: .heart, score: nil, value: "\(resting) bpm",
-                                               detail: "Counts once Tether knows your normal, after \(minNormalDays) days."))
+                                               detail: "Counts once Tether knows your normal, after \(minNormalDays) nights."))
             }
         } else {
             items.append(HealthStatus.Item(part: .heart, score: nil, value: nil,
-                                           detail: "Wear your band to bed to measure it."))
+                                           detail: f.lastNight == nil ? "Wear your band to bed to measure it."
+                                               : "It takes a night of 3 hours or more with heart rate readings."))
         }
 
         var status = HealthStatus()
         status.items = items
         func part(_ part: HealthStatus.Part) -> Int? { items.first { $0.part == part }?.score }
         status.score = combined(sleep: part(.sleep), activity: part(.activity), heart: part(.heart))
-        status.headline = headline(items, score: status.score, goals: goals, flagged: flagged)
+        status.headline = headline(items, score: status.score, goals: goals, flagged: flagged, f)
         return status
     }
 
-    /// The weakest part leads; with nothing weak, a line for the day. Above an alert that line doesn't say that all is
-    /// well.
-    static func headline(_ items: [HealthStatus.Item], score: Int?, goals: HealthGoals, flagged: Bool) -> String {
+    /// The weakest part leads; with nothing weak, a line for the day. That line says that all is well only when nothing
+    /// on the screens behind the score says otherwise: no alert, no short night and no number on the wrong side of
+    /// your usual range. Of a score from steps alone it says so.
+    static func headline(_ items: [HealthStatus.Item], score: Int?, goals: HealthGoals, flagged: Bool,
+                         _ f: Facts) -> String {
         guard let score else {
             return "Wear your band through the day and to bed, and your health status shows here."
         }
+        let restingIsHigh = f.standing(.restingHeart, f.restingToday) == .above
         var weakest: (part: HealthStatus.Part, score: Int)?
         for item in items {
             guard let s = item.score else { continue }
@@ -299,14 +309,43 @@ public enum HealthAdvisor {
             case .sleep:
                 return "Short sleep is pulling your status down. Aim for \(minutes(goals.sleepMinutes)) tonight."
             case .activity:
-                return "Yesterday was quieter than your step goal. Try to fit in a walk today."
+                return f.stepsToday >= max(goals.steps, 1)
+                    ? "Yesterday was quieter than your step goal, but you've already reached today's."
+                    : "Yesterday was quieter than your step goal. Try to fit in a walk today."
             case .heart:
-                return "Your resting heart rate is up, so take it easier today. If it stays up or you feel unwell, "
-                    + "talk to a doctor."
+                return restingIsHigh
+                    ? "Your resting heart rate is up, so take it easier today. If it stays up or you feel unwell, talk to a "
+                        + "doctor."
+                    : "Your resting heart rate is in the upper part of your usual range, so take it a little easier today."
             }
         }
         if flagged { return "Mostly on track, with something worth a look below." }
-        return score >= 80 ? "Everything Tether measured looks on track." : "A steady day: nothing stands out."
+        if let night = f.lastNight, night.minutes > 0 {
+            if SleepHabits.isShort(night.minutes, goal: goals.sleepMinutes) {
+                return "Mostly on track, but last night was short."
+            }
+            if f.standing(.sleep, night.minutes) == .below {
+                return "Mostly on track, but last night was shorter than usual."
+            }
+        }
+        if restingIsHigh { return "Mostly on track, but your resting heart rate is above your usual range." }
+        let parts = items.filter { $0.score != nil }.map(\.part)
+        if parts == [.activity] { return "This comes from yesterday's steps alone: Tether has no sleep from last night." }
+        return score >= 80 ? onTrack(parts) : "A steady day: nothing stands out."
+    }
+
+    /// "Sleep, steps and resting heart rate all look on track.": the parts that were scored, and no more than those.
+    static func onTrack(_ parts: [HealthStatus.Part]) -> String {
+        let names = parts.map { part -> String in
+            switch part {
+            case .sleep: return "sleep"
+            case .activity: return "steps"
+            case .heart: return "resting heart rate"
+            }
+        }
+        guard let last = names.last, names.count > 1 else { return "Your \(names.first ?? "day") looks on track." }
+        let list = names.dropLast().joined(separator: ", ") + " and " + last
+        return list.prefix(1).uppercased() + list.dropFirst() + (names.count > 2 ? " all" : " both") + " look on track."
     }
 
     /// A share of a goal as 0 to 100.
@@ -314,8 +353,11 @@ public enum HealthAdvisor {
         Int((min(max(share, 0), 1) * 100).rounded())
     }
 
-    /// "63%".
-    static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+    /// "63%". Short of the whole it's 99% at most: a goal missed by a little wasn't reached.
+    static func percent(_ share: Double) -> String {
+        let rounded = Int((share * 100).rounded())
+        return "\(share < 1 ? min(99, rounded) : rounded)%"
+    }
 
     static func summary(_ f: Facts) -> [String] {
         var lines: [String] = []
@@ -333,7 +375,7 @@ public enum HealthAdvisor {
             }
         }
         if f.stepsToday > 0 || f.normal(.steps) != nil {
-            var line = "\(grouped(f.stepsToday)) steps so far today"
+            var line = "\(stepCount(f.stepsToday)) so far today"
             if let usual = f.normal(.steps)?.typicalByNow {
                 let ratio = Double(f.stepsToday) / usual
                 if ratio < 0.8 {
@@ -373,7 +415,7 @@ public enum HealthAdvisor {
         }
         if let normal = f.normal(.steps) {
             let lastThree = f.pastDays.suffix(3)
-            if lastThree.count == 3, lastThree.allSatisfy({ $0.hasData && Double($0.steps) < normal.low }) {
+            if lastThree.count == 3, lastThree.allSatisfy({ $0.hasData && f.isOver($0) && Double($0.steps) < normal.low }) {
                 out.append("You've walked less than usual for three days: under \(grouped(Int(normal.low))) steps a day, "
                            + "where \(grouped(Int(normal.typical))) is normal for you.")
             }
@@ -383,12 +425,35 @@ public enum HealthAdvisor {
 
     // MARK: Questions
 
-    /// An answer to a plain question about your health, from the band's numbers.
-    public static func answer(_ question: String, store: HealthStore, now: Date) -> String {
+    /// The days a question names.
+    enum Span: Equatable {
+        case unnamed
+        /// "Lately", "over the last week": the last 7 days, whichever day the week starts on.
+        case sevenDays
+        /// "This week" or "last week": the weekly report's, that many weeks back.
+        case week(Int)
+    }
+
+    /// An answer to a plain question about your health, from the band's numbers. `firstWeekday` is the weekly report's.
+    public static func answer(_ question: String, store: HealthStore, now: Date,
+                              firstWeekday: Int = Calendar.current.firstWeekday) -> String {
         let f = Facts(store, now: now)
         let q = " " + String(question.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }) + " "
         func has(_ words: String...) -> Bool { words.contains { q.contains(" \($0)") } }
-        let week = has("week", "7 days", "seven days", "lately", "recently")
+        var span = Span.unnamed
+        let against = has("than last week ", "to last week ", "with last week ", "as last week ", "against last week ",
+                          "vs last week ", "versus last week ")
+        if has("this week ") || against {
+            span = .week(0)
+        } else if has("last week "), !has("the last week ") {
+            span = .week(1)
+        } else if has("week", "7 days", "seven days", "lately", "recently") {
+            span = .sevenDays
+        }
+        var report: WeekReport?
+        if case .week(let back) = span {
+            report = WeekReport.make(store, now: now, weeksBack: back, firstWeekday: firstWeekday)
+        }
 
         // Words that can mean only one number come first: stress at night is a question about stress, not about the
         // night, and a heart rate on a walk one about the heart.
@@ -411,24 +476,26 @@ public enum HealthAdvisor {
         if asleep || has("night", "tired", "rest ") {
             // "When do I usually go to bed?" asks for the times you keep, "Did I sleep more than usual?" doesn't.
             let times = usual && has("bed", "asleep", "wake", "waking", "when", "what time")
-            return sleepAnswer(f, week: week, habits: times ? SleepHabits.make(store, now: now) : nil)
+            return sleepAnswer(f, span, report, habits: times ? SleepHabits.make(store, now: now) : nil)
         }
-        if steps { return stepsAnswer(f, week: week, yesterday: has("yesterday")) }
+        if steps { return stepsAnswer(f, span, report, yesterday: has("yesterday")) }
         return "I can answer questions about your sleep, sleep stages, steps, heart rate, stress and blood oxygen, "
             + "from what your band measured. Try: \"How did I sleep last night?\" or \"What's normal for me?\""
     }
 
-    /// With `habits`, the times you usually keep come first.
-    static func sleepAnswer(_ f: Facts, week: Bool, habits: SleepHabits?) -> String {
+    /// With `habits`, the times you usually keep come first. `report` is the week's the question names.
+    static func sleepAnswer(_ f: Facts, _ span: Span, _ report: WeekReport?, habits: SleepHabits?) -> String {
         guard let night = f.lastNight ?? f.nights.last else {
             return "Your band hasn't sent a night's sleep yet. Wear it tonight and Tether will have it in the morning."
         }
         var parts: [String] = []
         if let habits { parts.append(timesAnswer(habits)) }
-        if week {
+        if let line = report.flatMap(sleepOfWeek) {
+            parts.append(line)
+        } else if span != .unnamed {
             let recent = f.nights.filter { $0.day > f.weekAgo }
             if let average = WeekReport.average(recent.map(\.minutes)) {
-                parts.append("Over the last week you slept \(minutes(average)) a night on average, across \(recent.count) "
+                parts.append("Over the last 7 days you slept \(minutes(average)) a night on average, across \(recent.count) "
                              + (recent.count == 1 ? "night." : "nights."))
             }
         }
@@ -446,13 +513,24 @@ public enum HealthAdvisor {
         return parts.joined(separator: " ")
     }
 
+    /// The week's sleep, in the weekly report's numbers. Nil while the week we're in has no night.
+    static func sleepOfWeek(_ report: WeekReport) -> String? {
+        guard let average = report.summary.averageSleep else {
+            return report.isCurrent ? nil : "Tether has no nights from last week."
+        }
+        let nights = report.summary.nights
+        return (report.isCurrent ? "This week you've slept" : "Last week you slept")
+            + " \(minutes(average)) a night on average, across \(nights) \(nights == 1 ? "night" : "nights")."
+            + (report.sleepChange.map { " That's \($0)." } ?? "")
+    }
+
     /// When you usually fall asleep and wake up.
     static func timesAnswer(_ habits: SleepHabits) -> String {
         guard let bedtime = habits.bedtime, let wake = habits.wake else { return habits.learning }
         // The habits count minutes after noon: written as a time on a day whose clocks don't change.
         let format = timeFormat(TimeZone(secondsFromGMT: 0) ?? .current)
         func clock(_ minutes: Int) -> String {
-            format.string(from: Date(timeIntervalSince1970: TimeInterval(minutes + 720) * 60))
+            Date(timeIntervalSince1970: TimeInterval(minutes + 720) * 60).formatted(format)
         }
         return "Over the last 2 weeks you usually fell asleep \(bedtime.words(clock)) and woke up \(wake.words(clock))."
     }
@@ -526,42 +604,14 @@ public enum HealthAdvisor {
         return parts.joined(separator: " ")
     }
 
-    static func stepsAnswer(_ f: Facts, week: Bool, yesterday: Bool) -> String {
+    /// `report` is the week's the question names.
+    static func stepsAnswer(_ f: Facts, _ span: Span, _ report: WeekReport?, yesterday: Bool) -> String {
         var parts = [stepsTodayAnswer(f)]
-        if yesterday {
-            let day = f.pastDays.last { $0.day == f.yesterday && $0.hasData }
-            parts.insert(day.map { "Yesterday you took \(grouped($0.steps)) steps." }
-                             ?? "Tether has no steps from yesterday.", at: 0)
-        }
+        if yesterday { parts.insert(stepsYesterdayAnswer(f), at: 0) }
         if let usual = f.normal(.steps)?.typicalByNow {
             parts.append("By this time of day you usually have about \(grouped(Int(usual.rounded()))).")
         }
-        // By the calendar: days the band has no steps for don't bring older ones into the week.
-        let thisWeek = f.pastDays.suffix(7).filter { $0.hasData }
-        let lastWeek = f.pastDays.dropLast(7).suffix(7).filter { $0.hasData }
-        if let average = WeekReport.average(thisWeek.map(\.steps)) {
-            let steps = grouped(average)
-            var line: String
-            var other = "the week before"
-            switch thisWeek.count {
-            case 1:
-                line = "On the one day recorded in the last 7 you took \(steps) steps"
-                other = "an average day the week before"
-            case 7:
-                line = "Over the last 7 days you averaged \(steps) steps a day"
-            default:
-                line = "On the \(thisWeek.count) days recorded in the last 7 you averaged \(steps) steps a day"
-            }
-            let before = WeekReport.average(lastWeek.map(\.steps)) ?? 0
-            if week, before > 0 {
-                let change = Int((Double(average - before) * 100 / Double(before)).rounded())
-                line += change == 0 ? ", the same as \(other)"
-                    : ", \(abs(change))% \(change > 0 ? "more" : "fewer") than \(other) (\(grouped(before)))"
-            }
-            parts.append(line + ".")
-        } else if week {
-            parts.append("Tether has no steps from the 7 days before today.")
-        }
+        if let line = report.flatMap(stepsOfWeek) ?? stepsOfSevenDays(f, compared: span != .unnamed) { parts.append(line) }
         if let best = f.pastDays.filter({ $0.hasData }).max(by: { $0.steps < $1.steps }), best.steps > 0 {
             parts.append(f.stepsToday > best.steps ? "Today is already your best day in the last 4 weeks."
                 : "Your best day in the last 4 weeks was \(f.dayName(best.day)), with \(grouped(best.steps)).")
@@ -569,14 +619,59 @@ public enum HealthAdvisor {
         return parts.joined(separator: " ")
     }
 
+    /// The week's steps, in the weekly report's numbers. Nil while no day of the week we're in is over.
+    static func stepsOfWeek(_ report: WeekReport) -> String? {
+        guard let average = report.summary.averageSteps else {
+            return report.isCurrent ? nil : "Tether has no whole day of steps from last week."
+        }
+        return (report.isCurrent ? "This week you've averaged \(stepCount(average)) a day so far"
+            : "Last week you averaged \(stepCount(average)) a day") + (report.stepsChange.map { ", \($0)" } ?? "") + "."
+    }
+
+    /// The steps of the 7 days before today, and with `compared` against the 7 before those. By the calendar: days the
+    /// band has no steps for don't bring older ones in.
+    static func stepsOfSevenDays(_ f: Facts, compared: Bool) -> String? {
+        let recent = f.pastDays.suffix(7).filter { $0.hasData && f.isOver($0) }
+        guard let average = WeekReport.average(recent.map(\.steps)) else {
+            return compared ? "Tether has no whole day of steps from the 7 days before today." : nil
+        }
+        var line: String
+        var other = "the week before"
+        switch recent.count {
+        case 1:
+            line = "On the one day recorded in the 7 before today you took \(stepCount(average))"
+            other = "an average day the week before"
+        case 7:
+            line = "Over the 7 days before today you averaged \(stepCount(average)) a day"
+        default:
+            line = "On the \(recent.count) days recorded in the 7 before today you averaged \(stepCount(average)) a day"
+        }
+        let earlier = f.pastDays.dropLast(7).suffix(7).filter { $0.hasData && f.isOver($0) }
+        let before = WeekReport.average(earlier.map(\.steps)) ?? 0
+        if compared, before > 0 {
+            let change = Int((Double(average - before) * 100 / Double(before)).rounded())
+            line += change == 0 ? ", the same as \(other)"
+                : ", \(abs(change))% \(change > 0 ? "more" : "fewer") than \(other) (\(grouped(before)))"
+        }
+        return line + "."
+    }
+
+    static func stepsYesterdayAnswer(_ f: Facts) -> String {
+        guard let day = f.pastDays.last(where: { $0.day == f.yesterday && $0.hasData }) else {
+            return "Tether has no steps from yesterday."
+        }
+        guard let asOf = f.stepsAsOf, !f.isOver(day) else { return "Yesterday you took \(stepCount(day.steps))." }
+        return "Yesterday you had taken \(stepCount(day.steps)) by \(f.clock(asOf)), when your band last synced."
+    }
+
     /// Today's steps, and as of when unless the band sent them within the hour.
     static func stepsTodayAnswer(_ f: Facts) -> String {
         guard f.knowsToday else { return "Your band hasn't sent today's steps yet." }
-        guard let asOf = f.stepsAsOf else { return "You've taken \(grouped(f.stepsToday)) steps so far today." }
+        guard let asOf = f.stepsAsOf else { return "You've taken \(stepCount(f.stepsToday)) so far today." }
         guard f.dayOf(asOf) == f.today else {
             return "Your band hasn't sent today's steps yet: it last synced \(f.when(asOf))."
         }
-        return "You had taken \(grouped(f.stepsToday)) steps today \(f.when(asOf)), when your band last sent them."
+        return "You had taken \(stepCount(f.stepsToday)) today \(f.when(asOf)), when your band last sent them."
     }
 
     static func heartAnswer(_ f: Facts) -> String {
@@ -592,7 +687,10 @@ public enum HealthAdvisor {
             parts.append("The latest reading was \(latest.value) bpm \(f.when(latest.at)).")
         }
         if parts.isEmpty { return "Your band hasn't sent heart rate readings yet." }
-        parts.append("Resting heart rate here is the lowest 10-minute average while you slept.")
+        parts.append(f.restingIsEarly
+            ? "Until your band has sent a night, resting heart rate here is the lowest 10-minute average between 1 and 6 in "
+                + "the morning."
+            : "Resting heart rate here is the lowest 10-minute average while you slept.")
         return parts.joined(separator: " ")
     }
 
@@ -661,28 +759,22 @@ public enum HealthAdvisor {
     /// "1 h 5 min", "2 h", "45 min".
     static func minutes(_ total: Int) -> String { SleepInsights.minutes(total) }
 
-    /// Writes times in the iPhone's own style: "8:00 PM" or "20:00".
-    static func timeFormat(_ zone: TimeZone) -> DateFormatter {
-        let format = DateFormatter()
-        format.dateStyle = .none
-        format.timeStyle = .short
-        format.timeZone = zone
-        return format
+    /// Writes times in the iPhone's own style, as Tether's screens do: "8:00 PM" or "20:00".
+    static func timeFormat(_ zone: TimeZone, locale: Locale = .autoupdatingCurrent) -> Date.FormatStyle {
+        Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: zone)
     }
 
-    /// 12,480.
-    static func grouped(_ n: Int) -> String {
-        let digits = String(abs(n))
-        var out = ""
-        for (i, c) in digits.enumerated() {
-            if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
-            out.append(c)
-        }
-        return (n < 0 ? "-" : "") + out
+    /// "12,480", or "12.480" and the like where the iPhone's region writes it that way, as on Tether's screens.
+    public static func grouped(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
+        n.formatted(.number.locale(locale))
     }
+
+    /// "1 step", "7,391 steps".
+    public static func stepCount(_ n: Int) -> String { n == 1 ? "1 step" : "\(grouped(n)) steps" }
 
     /// The middle value, and the range between the 10th and 90th percentiles, widened to `minWidth` around
-    /// the middle so a very steady number doesn't flag every small change.
+    /// the middle so a very steady number doesn't flag every small change. Whole numbers, as they are shown: a value that
+    /// the words "most days 59-63 bpm" include is never above or below them.
     static func normal(_ values: [Double], minWidth: Double) -> (typical: Double, low: Double, high: Double)? {
         guard values.count >= minNormalDays else { return nil }
         let sorted = values.sorted()
@@ -692,7 +784,8 @@ public enum HealthAdvisor {
             return sorted[i] + (sorted[j] - sorted[i]) * (x - Double(i))
         }
         let typical = at(0.5)
-        return (typical, min(at(0.1), typical - minWidth / 2), max(at(0.9), typical + minWidth / 2))
+        return (typical.rounded(), min(at(0.1), typical - minWidth / 2).rounded(),
+                max(at(0.9), typical + minWidth / 2).rounded())
     }
 
     // MARK: The numbers
@@ -708,6 +801,8 @@ public enum HealthAdvisor {
         let lastNight: HealthStore.SleepNight?
         /// The past days before today, oldest first.
         let pastDays: [HealthStore.DayPoint]
+        /// The one of them the band last synced on (`HealthStore.openDay`): the rest of it isn't in yet.
+        let openDay: String?
         let stepsToday: Int
         /// The band has finished a sync, or sent steps from today: before that, no steps doesn't mean you took none.
         let knowsToday: Bool
@@ -715,6 +810,8 @@ public enum HealthAdvisor {
         /// they are up to date.
         let stepsAsOf: Int64?
         let restingToday: Int?
+        /// Today's resting heart rate is from the small hours: the band hasn't sent a night yet.
+        let restingIsEarly: Bool
         let latestHeart: HealthStore.Reading?
         let stress: [HealthStore.Reading]
         let spo2: [HealthStore.Reading]
@@ -738,6 +835,15 @@ public enum HealthAdvisor {
 
         func normal(_ metric: HealthNormal.Metric) -> HealthNormal? { normals.first { $0.metric == metric } }
 
+        /// Where a value stands against your usual range; nil without either.
+        func standing(_ metric: HealthNormal.Metric, _ value: Int?) -> HealthNormal.Status? {
+            guard let value else { return nil }
+            return normal(metric)?.standing(Double(value))
+        }
+
+        /// All of the day's steps are in.
+        func isOver(_ day: HealthStore.DayPoint) -> Bool { day.day != openDay }
+
         init(_ store: HealthStore, now: Date) {
             let todayKey = store.dayKey(now)
             today = todayKey
@@ -751,16 +857,19 @@ public enum HealthAdvisor {
             let points = store.recentDays(now: now, count: HealthAdvisor.normalDays + 1)
             let past = Array(points.dropLast())
             pastDays = past
+            let open = store.openDay(now: now)
+            openDay = open
             let stepsNow = points.last?.steps ?? 0
             stepsToday = stepsNow
             let restingNow = store.restingHeart(todayKey)
             restingToday = restingNow
-            latestHeart = store.heartRate
+            restingIsEarly = restingNow != nil && store.restDays()[todayKey] == nil
+            latestHeart = store.latestHeart(now: now)
             stress = store.stressReadings(now: now, days: 30)
             spo2 = store.spo2Readings(now: now, days: 30)
             let zone = store.timeZone ?? .autoupdatingCurrent
             let time = HealthAdvisor.timeFormat(zone)
-            clock = { time.string(from: store.clockDate(ms: $0)) }
+            clock = { store.clockDate(ms: $0).formatted(time) }
             let localDay: (Int64) -> String = { store.dayKey(Date(timeIntervalSince1970: TimeInterval($0) / 1000)) }
             dayOf = localDay
             dayName = { key in
@@ -797,7 +906,7 @@ public enum HealthAdvisor {
                                             latestLabel: "last night", typical: n.typical, low: max(0, n.low),
                                             high: n.high, days: staged.count, typicalByNow: nil))
             }
-            let stepDays = past.filter { $0.hasData }
+            let stepDays = past.filter { $0.hasData && $0.day != open }
             if let n = HealthAdvisor.normal(stepDays.map { Double($0.steps) }, minWidth: 1_000) {
                 // What you usually have by now: the middle of past days' steps up to the minute today's run up to.
                 let moment = Date(timeIntervalSince1970: TimeInterval(upTo) / 1000)

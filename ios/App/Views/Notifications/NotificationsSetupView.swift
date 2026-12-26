@@ -216,7 +216,7 @@ struct NotificationSetupWhyCard: View {
     }
 }
 
-/// Keep Tether running: an opt-in that keeps Tether awake in the background.
+/// Keep Tether running: an opt-in that keeps Tether awake in the background. Calls need it, so the card says so.
 struct NotificationKeepAliveCard: View {
     @ObservedObject private var keepAlive = KeepAlive.shared
 
@@ -231,26 +231,34 @@ struct NotificationKeepAliveCard: View {
                 }
             }
             .tint(Palette.accent)
-            Text("Keeps Tether awake in the background so notifications and calls reach your band faster, and new sleep and steps come in every 20 minutes. Uses a little more battery.")
-                .font(.footnote)
-                .foregroundStyle(Palette.quiet)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
-                .font(.footnote)
-                .foregroundStyle(Palette.quiet)
-                .fixedSize(horizontal: false, vertical: true)
             if keepAlive.pausedForLowPower {
-                Label {
-                    Text("Paused while Low Power Mode is on.")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "battery.25")
-                        .foregroundStyle(Color.orange)
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.quiet)
+                notice("Paused while Low Power Mode is on. Most calls don't ring your band.", systemName: "battery.25")
+            } else if !keepAlive.enabled {
+                notice("While this is off, most calls don't ring your band.", systemName: "phone")
+            }
+            words("iOS tells Tether about a call only while Tether is awake, and puts it to sleep soon after you leave it. This keeps Tether awake: calls ring your band, notifications arrive faster, and new sleep and steps come in every 20 minutes. Uses a little more battery.")
+            if keepAlive.enabled {
+                words("Declining a call on the band only quiets the band; your iPhone rings on. If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
             }
         }
+    }
+
+    private func notice(_ text: String, systemName: String) -> some View {
+        Label {
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: systemName)
+                .foregroundStyle(Color.orange)
+        }
+        .font(.footnote.weight(.semibold))
+    }
+
+    private func words(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Palette.quiet)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -273,6 +281,9 @@ struct NotificationQueueCard: View {
 
     private var text: String {
         if count == 1 { return "1 waiting for your band. It shows if the band is back within 10 minutes." }
+        if count >= Outbox.capacity {
+            return "The newest \(count) are waiting for your band. Each shows if the band is back within 10 minutes."
+        }
         return "\(count) waiting for your band. Each shows if the band is back within 10 minutes."
     }
 }

@@ -146,14 +146,19 @@ final class WeatherService: ObservableObject {
            here.distance(from: CLLocation(latitude: place.latitude, longitude: place.longitude)) < Self.moveDistance {
             return
         }
+        let near = place.map {
+            here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) < 30_000
+        } ?? false
         let names = await Self.names(of: here)
-        if names == nil { placeWanted = true }       // without internet, say: the name is still missing
-        let near = place.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) < 30_000 } ?? false
+        if names == nil {
+            // Without internet, say: look it up again. Nearby, the last place stays until then. This one, kept under
+            // the last one's name, would pass for known, and the band would go on showing the wrong town.
+            placeWanted = true
+            if near { return }
+        }
         let found = WeatherPlace(latitude: OpenMeteo.rounded(here.coordinate.latitude),
                                  longitude: OpenMeteo.rounded(here.coordinate.longitude),
-                                 city: names?.city ?? (near ? place?.city ?? "" : ""),
-                                 region: names?.region ?? (near ? place?.region ?? "" : ""),
-                                 country: names?.country ?? (near ? place?.country ?? "" : ""))
+                                 city: names?.city ?? "", region: names?.region ?? "", country: names?.country ?? "")
         place = found
         if let raw = try? JSONEncoder().encode(found) { UserDefaults.standard.set(raw, forKey: Key.place) }
         log("weather: the place changed")
@@ -162,7 +167,9 @@ final class WeatherService: ObservableObject {
     /// True when a new forecast came.
     private func fetchIfNeeded(maxAge: TimeInterval) async -> Bool {
         guard let place else { return false }
-        if forecastPlace == place, OpenMeteo.isFresh(fetchedAt, maxAge: maxAge, now: Date()) { return false }
+        // The Weather row shows a request that failed, so the next one doesn't wait until the forecast is old.
+        if problem == nil, forecastPlace == place,
+           OpenMeteo.isFresh(fetchedAt, maxAge: maxAge, now: Date()) { return false }
         guard let url = OpenMeteo.forecastURL(latitude: place.latitude, longitude: place.longitude) else {
             return false
         }

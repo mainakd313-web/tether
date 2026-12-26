@@ -37,10 +37,7 @@ struct HeartDetailView: View {
             } else {
                 HeartDayCard(detail: detail)
                     .scrollReveal()
-                HealthStatsCard(title: "This day", items: heartStats(detail),
-                                note: detail.resting == nil
-                                    ? "Resting heart rate needs a night with your band."
-                                    : "Resting is your lowest 10-minute average while you slept.")
+                HealthStatsCard(title: "This day", items: heartStats(detail), note: detail.restingNote)
                     .scrollReveal()
             }
             UsualRangeCard(rows: usualRows(snapshot, detail: detail), tint: Palette.heart,
@@ -163,7 +160,7 @@ private struct HeartDayChart: View {
         .chartXSelection(value: $selected)
         .chartXScale(domain: detail.start...detail.end)
         .chartYScale(domain: scale)
-        .healthHourAxis(every: 6)
+        .healthHourAxis(every: 6, in: detail.start...detail.end)
         .healthValueAxis()
         .frame(height: 230)
     }

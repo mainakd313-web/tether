@@ -266,7 +266,7 @@ private struct HabitScheduleChart: View {
         Chart {
             ForEach(nights) { night in
                 BarMark(xStart: .value("Asleep", night.start), xEnd: .value("Awake", night.end),
-                        y: .value("Night", night.label), height: .fixed(10))
+                        y: .value("Night", place(of: night)), height: .fixed(10))
                     .cornerRadius(5)
                     .foregroundStyle(Palette.sleep.gradient)
                     .accessibilityLabel(night.label)
@@ -284,13 +284,31 @@ private struct HabitScheduleChart: View {
             }
         }
         .chartXScale(domain: bounds)
-        .healthHourAxis(every: 3)
+        .chartYScale(domain: -0.5...(Double(nights.count) - 0.5))
+        .healthHourAxis(every: 3, in: bounds)
         .chartYAxis {
-            AxisMarks(position: .leading) { _ in
-                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
+            AxisMarks(position: .leading, values: nights.map { place(of: $0) }) { value in
+                AxisValueLabel {
+                    if let name = name(at: value.as(Double.self)) {
+                        Text(name).foregroundStyle(Palette.quiet)
+                    }
+                }
+                .font(.caption)
             }
         }
         .frame(height: CGFloat(nights.count) * min(row, 27) + 36)
+    }
+
+    /// The rows have numbers, the first night's the highest. Named rows would carry their names above their bars, inside
+    /// the chart, where there is no room for them.
+    private func place(of night: HabitScheduleNight) -> Double {
+        Double(nights.count - 1 - (nights.firstIndex { $0.id == night.id } ?? 0))
+    }
+
+    private func name(at place: Double?) -> String? {
+        guard let place else { return nil }
+        let index = nights.count - 1 - Int(place.rounded())
+        return nights.indices.contains(index) ? nights[index].label : nil
     }
 }
 
@@ -328,12 +346,12 @@ private struct HabitShortNightsCard: View {
         Card(tint: Palette.sleep) {
             CardTitle(title: "Short nights", systemName: "moon.haze.fill", tint: Palette.sleep)
             ForEach(habits.shortNightLines, id: \.self) { line in
-                Text(line.unbroken)
+                Sentence(line)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
-                 + "your band's numbers, not a medical finding.")
+            Sentence("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
+                     + "your band's numbers, not a medical finding.")
                 .font(.footnote)
                 .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)

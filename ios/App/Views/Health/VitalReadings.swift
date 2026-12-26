@@ -125,7 +125,7 @@ private struct VitalReadingsChart: View {
         .chartXSelection(value: $selected)
         .chartXScale(domain: series.start...series.end)
         .chartYScale(domain: scale)
-        .healthDayAxis(every: range.labelEvery, format: range.labelFormat)
+        .healthDayAxis(every: range.labelEvery, format: range.labelFormat, in: series.start...series.end)
         .healthValueAxis()
         .frame(height: 220)
     }

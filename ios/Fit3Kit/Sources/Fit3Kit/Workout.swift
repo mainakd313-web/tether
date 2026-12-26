@@ -58,6 +58,13 @@ public struct Workout: Codable, Equatable, Identifiable, Sendable {
         self.complete = complete
     }
 
+    /// Lets go of the samples: no curve, no zones and no split times then. The numbers stay.
+    mutating func dropSamples() {
+        at = []
+        heart = []
+        metres = []
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, kind, start, end, activeMs, distance, steps, maxSpeed, meanSpeed, maxCadence, meanCadence
         case maxHeart, minHeart, at, heart, metres, complete
@@ -127,6 +134,9 @@ public struct Workout: Codable, Equatable, Identifiable, Sendable {
         let ms = activeMs.map(Int64.init) ?? max(0, end - start)
         return Int((ms + 500) / 1000)
     }
+
+    /// Seconds of working out in whole minutes, rounded the same way on every screen and in the report.
+    public static func minutes(_ seconds: Int) -> Int { (seconds + 30) / 60 }
 
     /// Seconds paused: start to end, less the time moving, when the band says how long it moved.
     public var pausedSeconds: Int {

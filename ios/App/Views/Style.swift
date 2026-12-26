@@ -326,6 +326,12 @@ extension String {
         }
         return text
     }
+
+    /// `unbroken`, with "3 h 40 min" in one piece too.
+    var unbrokenDurations: String {
+        unbroken.replacingOccurrences(of: "([0-9]\u{00A0}h) ([0-9]+\u{00A0}min)", with: "$1\u{00A0}$2",
+                                      options: .regularExpression)
+    }
 }
 
 enum Format {
@@ -351,6 +357,12 @@ enum Format {
 
     /// "12,480".
     static func number(_ value: Int) -> String { value.formatted(.number) }
+
+    /// "1 step", "12,480 steps".
+    static func steps(_ count: Int) -> String { HealthAdvisor.stepCount(count) }
+
+    /// The unit beside a big number of steps.
+    static func stepsUnit(_ count: Int) -> String { count == 1 ? "step" : "steps" }
 
     /// "5 minutes ago" within a week, "on 21 Nov" before that, a day by the clock you lived by then (`clock`). A band's
     /// clock can be a little ahead of the iPhone's: what it measured this moment is "now", never "in 20 seconds".

@@ -57,6 +57,11 @@ public final class HealthStore {
 
     /// A day whose minutes were folded away.
     struct DayTotal: Codable, Equatable {
+        /// The most of each that a day can have, far above what anybody does. A backup may have no more either
+        /// (`TetherBackup`), so one Tether wrote can always be restored.
+        static let most = (steps: 10_000_000, distance: 1_000_000_000.0, calories: 100_000_000.0, active: 1_000_000_000,
+                           floors: 100_000.0)
+
         var steps = 0
         var distance = 0.0
         var calories = 0.0
@@ -64,6 +69,15 @@ public final class HealthStore {
         var floors = 0.0
 
         init() {}
+
+        mutating func add(_ bin: Bin) {
+            steps = min(steps + bin.c, Self.most.steps)
+            distance = min(distance + bin.d, Self.most.distance)
+            calories = min(calories + bin.k, Self.most.calories)
+            active = min(active + bin.t, Self.most.active)
+        }
+
+        mutating func add(floors count: Double) { floors = min(floors + count, Self.most.floors) }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -278,6 +292,8 @@ public final class HealthStore {
         /// The resting heart rate (`restingHeart`): the lowest 10-minute average of the night that ended that day,
         /// so it's there once the night is, and stays the same all day. Nil on a day without a night.
         public let resting: Int?
+        /// A night ended that day. Without one a resting heart rate comes from the small hours (`restingHeart`).
+        public let hasNight: Bool
         public var lowest: Int? { buckets.compactMap { $0.min ?? $0.value }.min() }
         public var highest: Int? { buckets.compactMap { $0.max ?? $0.value }.max() }
         public var average: Int? {
@@ -324,6 +340,30 @@ public final class HealthStore {
     /// Workouts are kept this long, the newest this many: about 3 KB an hour of workout.
     static let keepWorkoutDays: Int64 = 400
     static let keepWorkouts = 1_000
+    /// The most that one day can have of each kind of record (`DayRoom`): far above what a band records. Only a band at
+    /// fault, or a device that passes itself off as one, sends more. Without a limit that would make Tether too slow to
+    /// start, for a month, and its data too large for a backup. As each day has its own limit, a day that goes wrong
+    /// can't push out the others.
+    static let keepBinsADay = 1_900
+    static let keepFloorsADay = 600
+    static let keepReadingsADay = 800
+    static let keepSleepsADay = 32
+    static let keepStagesADay = 320
+    static let keepWorkoutsADay = 48
+    static let keepWorkoutSamplesADay = 40_000
+    static let keepDetailsADay = 24
+    /// The most of everything, the newest of it: a little above what the days above can hold together.
+    static let keepBins = 60_000
+    static let keepFloors = 20_000
+    static let keepReadings = 100_000
+    static let keepSleeps = 1_000
+    static let keepStages = 10_000
+    /// All workouts together: 400 days with almost 3 hours of moving on each. Older ones keep their numbers.
+    static let keepWorkoutSamples = 400_000
+    /// The raw sleep records: one batch, a day's and all of them, the last two in base64. A night is about 28 KB of it.
+    static let keepDetailSize = 1_500_000
+    static let keepDetailBytesADay = 2_000_000
+    static let keepDetailBytes = 8 * 1024 * 1024
 
     /// A night's raw sleep sensor data (type 139), base64, kept in its own file.
     struct DetailEntry: Codable, Equatable {
@@ -523,10 +563,7 @@ public final class HealthStore {
         for (start, bin) in snapshot.bins {
             let key = keys.key(Int64(start))
             guard var total = snapshot.days[key] else { continue }
-            total.steps += bin.c
-            total.distance += bin.d
-            total.calories += bin.k
-            total.active += bin.t
+            total.add(bin)
             snapshot.days[key] = total
             snapshot.bins.removeValue(forKey: start)
         }
@@ -575,7 +612,8 @@ public final class HealthStore {
     // MARK: Backup
 
     /// The health data and the kept sleep detail as they are now, for a backup. What is dated more than a day ahead,
-    /// recorded while the iPhone's clock was wrong, stays out: restoring refuses a file with such a time in it.
+    /// recorded while the iPhone's clock was wrong, stays out: build 41 refuses a file with such a time in it, and
+    /// `TetherBackup.decode` reads one without it.
     public func backupHealth(now: Date) -> HealthBackup {
         let limit = Self.ms(now) + Self.day, lastDay = localTime.day(limit)
         func past(_ ms: Int64) -> Bool { ms <= limit }
@@ -709,6 +747,18 @@ public final class HealthStore {
     public var heartRate: Reading? { data.heartRate }
     public var stress: Reading? { data.stress }
     public var spo2: Reading? { data.spo2 }
+
+    /// The latest heart rate, stress and blood oxygen at `now`. One that lies ahead of it was measured while the
+    /// iPhone's date was set ahead by hand: until its time, or until a new one comes, the newest before now stands in.
+    public func latestHeart(now: Date) -> Reading? { Self.latest(data.heartRate, or: data.heart, now: now) }
+    public func latestStress(now: Date) -> Reading? { Self.latest(data.stress, or: data.stressLog, now: now) }
+    public func latestSpo2(now: Date) -> Reading? { Self.latest(data.spo2, or: data.spo2Log, now: now) }
+
+    private static func latest(_ kept: Reading?, or log: [Int: Reading], now: Date) -> Reading? {
+        let limit = ms(now) + 5 * minute
+        guard let kept, kept.at > limit else { return kept }
+        return log.filter { Int64($0.key) <= limit }.max { $0.key < $1.key }?.value
+    }
     public var lastSync: Date? { data.lastSync.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
     public var lastAsked: Date? { data.lastAsked.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
     public var lastFullSync: Date? { data.lastFullSync.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
@@ -805,6 +855,28 @@ public final class HealthStore {
         }
     }
 
+    /// How much room each day still has for one kind of record. What a day has first stays.
+    private struct DayRoom {
+        let limit: Int
+        private var keys: DayKeys
+        private var taken: [String: Int] = [:]
+
+        /// `times`: those of the records that are here.
+        init(_ limit: Int, _ clock: LocalTime, _ times: some Sequence<Int64>) {
+            self.limit = limit
+            keys = DayKeys(clock)
+            for at in times { taken[keys.key(at), default: 0] += 1 }
+        }
+
+        /// Takes a place on the day of `at`. False when it has none left.
+        mutating func take(_ at: Int64) -> Bool {
+            let day = keys.key(at)
+            guard taken[day, default: 0] < limit else { return false }
+            taken[day, default: 0] += 1
+            return true
+        }
+    }
+
     /// "YYYY-MM-DD" of a moment, in local time.
     public func dayKey(_ date: Date) -> String { localTime.day(Self.ms(date)) }
 
@@ -874,6 +946,7 @@ public final class HealthStore {
         let clock = localTime
         let cutoff = binCutoffDay(windowNow(nowMs), clock)
         var keys = DayKeys(clock)
+        var room = DayRoom(Self.keepBinsADay, clock, data.bins.keys.lazy.map { Int64($0) })
         var added = 0
         for b in bins {
             guard b.start > 946_684_800_000, b.start <= nowMs + 5 * Self.minute, !wasDeleted(b.start),
@@ -888,6 +961,7 @@ public final class HealthStore {
             if let old = data.bins[key] {
                 if old == bin { continue }
             } else {
+                guard room.take(b.start) else { continue }
                 added += 1
             }
             data.bins[key] = bin
@@ -905,6 +979,7 @@ public final class HealthStore {
         let clock = localTime
         let cutoff = binCutoffDay(windowNow(nowMs), clock)
         var keys = DayKeys(clock)
+        var room = DayRoom(Self.keepFloorsADay, clock, data.floors.keys.lazy.map { Int64($0) })
         var added = 0
         for f in floors {
             guard f.at > 946_684_800_000, f.at <= nowMs + 5 * Self.minute, f.floors >= 0, f.floors <= 500,
@@ -914,7 +989,10 @@ public final class HealthStore {
             guard day >= cutoff, data.days[day] == nil else { continue }
             let key = Int(f.at)
             if data.floors[key] == f.floors { continue }
-            if data.floors[key] == nil { added += 1 }
+            if data.floors[key] == nil {
+                guard room.take(f.at) else { continue }
+                added += 1
+            }
             data.floors[key] = f.floors
             touch()
         }
@@ -934,10 +1012,7 @@ public final class HealthStore {
             let key = keys.key(Int64(start))
             guard key < cutoff else { continue }
             var total = data.days[key] ?? DayTotal()
-            total.steps += bin.c
-            total.distance += bin.d
-            total.calories += bin.k
-            total.active += bin.t
+            total.add(bin)
             data.days[key] = total
             data.bins.removeValue(forKey: start)
             folded = true
@@ -946,9 +1021,14 @@ public final class HealthStore {
             let key = keys.key(Int64(at))
             guard key < cutoff else { continue }
             var total = data.days[key] ?? DayTotal()
-            total.floors += count
+            total.add(floors: count)
             data.days[key] = total
             data.floors.removeValue(forKey: at)
+            folded = true
+        }
+        if data.bins.count > Self.keepBins || data.floors.count > Self.keepFloors {
+            Self.keepNewest(Self.keepBins, of: &data.bins)
+            Self.keepNewest(Self.keepFloors, of: &data.floors)
             folded = true
         }
         let dayCutoff = clock.day(now - Self.keepDays * Self.day)
@@ -971,8 +1051,15 @@ public final class HealthStore {
         data.spo2Log = data.spo2Log.filter { Int64($0.key) >= readingCutoff }
         data.stages = data.stages.filter { $0.end >= historyCutoff }
         data.workouts = data.workouts.filter { $0.end >= now - Self.keepWorkoutDays * Self.day }
+        Self.keepNewest(Self.keepReadings, of: &data.stressLog)
+        Self.keepNewest(Self.keepReadings, of: &data.spo2Log)
         let after = data.heart.count + data.stressLog.count + data.spo2Log.count + data.stages.count + data.workouts.count
         if folded || before != after { touch() }
+    }
+
+    private static func keepNewest<Value>(_ limit: Int, of log: inout [Int: Value]) {
+        guard log.count > limit else { return }
+        for at in log.keys.sorted().prefix(log.count - limit) { log.removeValue(forKey: at) }
     }
 
     /// Drops the sleeps of the days before `day`, and keeps a few numbers of each night among them. True when
@@ -1040,6 +1127,18 @@ public final class HealthStore {
     /// Steps, distance (m), calories (kcal), active minutes and floors for one local day.
     public func daySummary(_ day: String) -> DaySummary {
         daySummaries()[day] ?? DaySummary()
+    }
+
+    /// The day of the last sync, when that was before today and nothing later is here: the rest of that day is still on
+    /// the band. Like today it isn't over, so its steps count in no average, and in a run of days only once they reach
+    /// the goal. Nil when the band has synced today.
+    public func openDay(now: Date) -> String? {
+        guard let lastSync else { return nil }
+        let day = dayKey(lastSync), today = dayKey(now)
+        guard day < today, !daySummaries().contains(where: { $0.key > day && $0.key <= today && $0.value.hasData }) else {
+            return nil
+        }
+        return day
     }
 
     /// The last `count` days, oldest first.
@@ -1155,9 +1254,13 @@ public final class HealthStore {
         let latest: (Int64, Reading?) -> Bool = { at, old in
             old.map { $0.at <= at || $0.at > nowMs + 5 * Self.minute } ?? true
         }
+        let clock = localTime
+        lazy var sleepRoom = DayRoom(Self.keepSleepsADay, clock, data.episodes.lazy.map(\.end))
+        lazy var stressRoom = DayRoom(Self.keepReadingsADay, clock, data.stressLog.keys.lazy.map { Int64($0) })
+        lazy var spo2Room = DayRoom(Self.keepReadingsADay, clock, data.spo2Log.keys.lazy.map { Int64($0) })
         for s in samples {
             if s.type == HealthCodec.DataType.sleep {
-                if addSleepEpisode(s, nowMs, window) { touch() }
+                if addSleepEpisode(s, nowMs, window, &sleepRoom) { touch() }
                 continue
             }
             guard let at = s.at else { continue }
@@ -1169,6 +1272,7 @@ public final class HealthStore {
                 let reading = Reading(value: value, min: Self.validStress(s.min) ? s.min : nil,
                                       max: Self.validStress(s.max) ? s.max : nil, at: at)
                 if data.stressLog[Int(at)] != reading {
+                    guard data.stressLog[Int(at)] != nil || stressRoom.take(at) else { continue }
                     data.stressLog[Int(at)] = reading
                     touch()
                 }
@@ -1180,6 +1284,7 @@ public final class HealthStore {
                 guard fresh(at), let value = s.value, value >= 50, value <= 100 else { continue }
                 let reading = Reading(value: value, at: at)
                 if data.spo2Log[Int(at)] != reading {
+                    guard data.spo2Log[Int(at)] != nil || spo2Room.take(at) else { continue }
                     data.spo2Log[Int(at)] = reading
                     changed(at: at)
                 }
@@ -1250,10 +1355,11 @@ public final class HealthStore {
         guard let old, old.fromMinutes != true else {
             return Reading(value: reading.value, min: reading.min, max: reading.max, at: bucket)
         }
-        var spots = old.spots ?? [old.value]
+        // Only what a heart can do: numbers from a changed backup could be too large to add up.
+        var spots = (old.spots ?? [old.value]).filter { validHeart($0) }
         if !spots.contains(reading.value) { spots.append(reading.value) }
         let lowest = [old.min, reading.min].compactMap { $0 }.min(), highest = [old.max, reading.max].compactMap { $0 }.max()
-        guard spots.count > 1 else { return Reading(value: old.value, min: lowest, max: highest, at: bucket) }
+        guard spots.count > 1 else { return Reading(value: spots[0], min: lowest, max: highest, at: bucket) }
         spots.sort()
         let average = Int((Double(spots.reduce(0, +)) / Double(spots.count)).rounded())
         return Reading(value: average, min: min(lowest ?? spots[0], spots[0]),
@@ -1263,12 +1369,12 @@ public final class HealthStore {
     /// Heart rate in 10-minute buckets for one local day, in time order, and its resting heart rate.
     public func heartDay(_ day: String) -> HeartDay {
         let clock = localTime
-        guard let span = clock.span(ofDay: day) else { return HeartDay(buckets: [], resting: nil) }
+        guard let span = clock.span(ofDay: day) else { return HeartDay(buckets: [], resting: nil, hasNight: false) }
         var keys = DayKeys(clock)
         let rows = data.heart.filter {
             Int64($0.key) >= span.start && Int64($0.key) < span.end && keys.key(Int64($0.key)) == day
         }.sorted { $0.key < $1.key }.map(\.value)
-        return HeartDay(buckets: rows, resting: restingHeart(day))
+        return HeartDay(buckets: rows, resting: restingHeart(day), hasNight: restDays()[day] != nil)
     }
 
     /// Heart rate in 10-minute buckets between two moments (Unix ms), in time order.
@@ -1291,7 +1397,7 @@ public final class HealthStore {
 
     /// True when the episode is new or changed. The band may send a sleep again with new times or a
     /// score (the same uuid): the newest version counts.
-    private func addSleepEpisode(_ s: VitalRecord, _ now: Int64, _ window: Int64) -> Bool {
+    private func addSleepEpisode(_ s: VitalRecord, _ now: Int64, _ window: Int64, _ room: inout DayRoom) -> Bool {
         guard let start = s.start, let end = s.end, Self.validSpan(start, end, now),
               end >= window - Self.keepHistoryDays * Self.day, !wasDeleted(end) else { return false }
         let id = s.uuid ?? "\(start):\(end)"
@@ -1306,8 +1412,10 @@ public final class HealthStore {
             data.episodes.sort { $0.start < $1.start }
             return true
         }
+        guard room.take(end) else { return false }
         data.episodes.append(Episode(id: id, start: start, end: end, score: score))
         data.episodes.sort { $0.start < $1.start }
+        if data.episodes.count > Self.keepSleeps { data.episodes.removeFirst(data.episodes.count - Self.keepSleeps) }
         return true
     }
 
@@ -1339,12 +1447,22 @@ public final class HealthStore {
     /// be confirmed to the band. A detail file that exists but can't be read is never overwritten.
     @discardableResult
     public func addSleepDetail(_ payload: [UInt8], info: SleepDetailInfo?, now: Date) -> Bool {
-        guard !loadFailed, var all = loadDetails() else { return false }
+        guard !loadFailed else { return false }
+        // No night is that long. The band may forget it.
+        guard payload.count <= Self.keepDetailSize else { return true }
+        guard var all = loadDetails() else { return false }
         let at = info?.at ?? Self.ms(now)
         if wasDeleted(at) { return true }
         let key = info?.uuid ?? "at\(at)"
         let entry = DetailEntry(sleepId: info?.sleepId, at: at, data: Data(payload).base64EncodedString())
         if all[key] == entry { return true }
+        // As for the sleeps, a day has room for only so many.
+        let clock = localTime, day = clock.day(at)
+        let sameDay = all.filter { $0.key != key && clock.day($0.value.at) == day }.values
+        guard sameDay.count < Self.keepDetailsADay,
+              sameDay.reduce(entry.data.utf8.count, { $0 + $1.data.utf8.count }) <= Self.keepDetailBytesADay else {
+            return true
+        }
         all[key] = entry
         return storeDetails(all, now: Self.ms(now))
     }
@@ -1362,12 +1480,20 @@ public final class HealthStore {
         }
     }
 
-    /// Writes the records of the nights still kept, the newest `keepDetails` at most.
+    /// Writes the records of the nights still kept, the newest `keepDetails` at most, in `keepDetailBytes` at most. One
+    /// dated ahead of now, from a time when a clock was wrong, stays only while there's room beside all the others.
     @discardableResult
     private func storeDetails(_ all: [String: DetailEntry], now: Int64) -> Bool {
         let cutoff = windowNow(now) - (Self.keepHistoryDays + 1) * Self.day
-        let newest = all.filter { $0.value.at >= cutoff }.sorted { $0.value.at > $1.value.at }.prefix(Self.keepDetails)
-        let kept = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        func rank(_ entry: DetailEntry) -> Int64 { entry.at <= now + 5 * Self.minute ? entry.at : .min }
+        let newest = all.filter { $0.value.at >= cutoff }.sorted { rank($0.value) > rank($1.value) }.prefix(Self.keepDetails)
+        var kept: [String: DetailEntry] = [:]
+        var bytes = 0
+        for (key, entry) in newest {
+            bytes += entry.data.utf8.count
+            if bytes > Self.keepDetailBytes { break }
+            kept[key] = entry
+        }
         detailVersion += 1
         estimateCache = nil
         guard let url = detailURL else {
@@ -1398,7 +1524,8 @@ public final class HealthStore {
         if let cache = estimateCache, cache.detail == detailVersion, cache.episodes == data.episodes { return cache.stages }
         let episodes = Dictionary(data.episodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var out: [String: [Stage]] = [:]
-        for entry in sleepDetailEntries().values {
+        // The newest record first: with two of one sleep it's always the same one that counts.
+        for (_, entry) in sleepDetailEntries().sorted(by: { ($0.value.at, $0.key) > ($1.value.at, $1.key) }) {
             guard let bytes = Data(base64Encoded: entry.data) else { continue }
             for night in SleepEstimate.nights(in: [UInt8](bytes)) {
                 guard let sleepId = night.info.sleepId, out[sleepId] == nil, let episode = episodes[sleepId],
@@ -1450,12 +1577,14 @@ public final class HealthStore {
     public func addWorkouts(_ list: [Workout], now: Date) -> Int {
         var added = 0
         noteClock(Self.ms(now))
-        let oldest = windowNow(Self.ms(now)) - Self.keepWorkoutDays * Self.day
+        let oldest = windowNow(Self.ms(now)) - Self.keepWorkoutDays * Self.day, clock = localTime
+        var room = DayRoom(Self.keepWorkoutsADay, clock, data.workouts.lazy.map(\.end))
         for w in list where workoutProblem(w, now: now) == nil && w.end >= oldest && !wasDeleted(w.end) {
             if let i = data.workouts.firstIndex(where: { $0.id == w.id }) {
                 guard !data.workouts[i].complete && w.complete else { continue }
                 data.workouts[i] = w
             } else {
+                guard room.take(w.end) else { continue }
                 data.workouts.append(w)
             }
             added += 1
@@ -1463,6 +1592,17 @@ public final class HealthStore {
         guard added > 0 else { return 0 }
         data.workouts.sort { $0.start > $1.start }
         if data.workouts.count > Self.keepWorkouts { data.workouts.removeLast(data.workouts.count - Self.keepWorkouts) }
+        var samples = 0, perDay: [String: Int] = [:], keys = DayKeys(clock)
+        for i in data.workouts.indices {
+            let count = data.workouts[i].at.count, day = keys.key(data.workouts[i].end)
+            if samples + count > Self.keepWorkoutSamples
+                || perDay[day, default: 0] + count > Self.keepWorkoutSamplesADay {
+                data.workouts[i].dropSamples()
+            } else {
+                samples += count
+                perDay[day, default: 0] += count
+            }
+        }
         touch()
         prune(Self.ms(now))
         return added
@@ -1583,21 +1723,28 @@ public final class HealthStore {
         }
     }
 
+    /// The band's own stages by the sleep they belong to, each sleep's oldest first.
+    private var stagesBySleep: [String: [Stage]] { Dictionary(grouping: data.stages, by: \.sleepId) }
+
     @discardableResult
     public func addSleepStages(_ stages: [SleepStageRecord], now: Date) -> Bool {
         let nowMs = Self.ms(now), oldest = windowNow(nowMs) - Self.keepHistoryDays * Self.day
+        var bySleep = stagesBySleep
+        var room = DayRoom(Self.keepStagesADay, localTime, data.stages.lazy.map(\.end))
         var changed = false
         for st in stages {
             guard Self.validSpan(st.start, st.end, nowMs), st.end >= oldest, !wasDeleted(st.end) else { continue }
             let stage = Stage(sleepId: st.sleepId, start: st.start, end: st.end, kind: st.kind)
-            if data.stages.contains(stage) { continue }
+            if bySleep[st.sleepId]?.contains(stage) == true { continue }
+            guard room.take(st.end) else { continue }
             // The band may send a sleep again with other stages: the newest version counts.
-            data.stages.removeAll { $0.sleepId == st.sleepId && $0.start < st.end && $0.end > st.start }
-            data.stages.append(stage)
+            bySleep[st.sleepId, default: []].removeAll { $0.start < st.end && $0.end > st.start }
+            bySleep[st.sleepId, default: []].append(stage)
             changed = true
         }
         if changed {
-            data.stages.sort { $0.start < $1.start }
+            data.stages = bySleep.values.flatMap { $0 }.sorted { ($0.start, $0.end, $0.sleepId) < ($1.start, $1.end, $1.sleepId) }
+            if data.stages.count > Self.keepStages { data.stages.removeFirst(data.stages.count - Self.keepStages) }
             touch()
         }
         return changed
@@ -1650,13 +1797,13 @@ public final class HealthStore {
         var score: Int? { main.last(where: { $0.score != nil })?.score }
     }
 
-    /// Every day with sleep, oldest first.
-    private func sleepDays() -> [SleepDay] {
+    /// Every day with sleep, oldest first. `stages` are `stagesBySleep`.
+    private func sleepDays(_ stages: [String: [Stage]]) -> [SleepDay] {
         let clock = localTime
         var byDay: [String: [(parts: [Episode], span: SleepSpan, asleep: Int64)]] = [:]
         for sleep in Self.sleeps(data.episodes, clock) {
             guard let start = sleep.map(\.start).min(), let end = sleep.map(\.end).max() else { continue }
-            let asleep = Self.sleepDurationMs(sleep, data.stages)
+            let asleep = Self.sleepDurationMs(sleep, stages)
             let span = SleepSpan(start: start, end: end, minutes: Int((Double(asleep) / 60_000).rounded()))
             byDay[clock.day(end), default: []].append((sleep, span, asleep))
         }
@@ -1675,7 +1822,8 @@ public final class HealthStore {
     /// its night, or its longest nap on a day without one (`SleepNight.isNight`); its other sleeps are its naps.
     /// Like Samsung Health, nothing the band measured is left out.
     public func sleepNights() -> [SleepNight] {
-        sleepDays().map { night($0) }
+        let stages = stagesBySleep
+        return sleepDays(stages).map { night($0, stages) }
     }
 
     /// The sleeps that are over by `now`. One that ends later was recorded while the iPhone's date was set ahead by hand:
@@ -1709,7 +1857,7 @@ public final class HealthStore {
         if let cache = restCache, cache.changes == changes, cache.zone == zone { return cache.value }
         let heart = data.heart.map { (start: Int64($0.key), average: $0.value.value) }
         var out = data.restDays
-        for sleep in sleepDays() where sleep.isNight {
+        for sleep in sleepDays(stagesBySleep) where sleep.isNight {
             let from = sleep.span.start, to = sleep.span.end
             let resting = to - from < 3 * Self.hour ? nil
                 : heart.filter { $0.start >= from && $0.start + Self.heartBucket <= to }.map(\.average).min()
@@ -1754,32 +1902,34 @@ public final class HealthStore {
     /// The most recent day with sleep data.
     public func latestSleep() -> SleepNight? { sleepNights().last }
 
-    private func night(_ sleep: SleepDay) -> SleepNight {
+    private func night(_ sleep: SleepDay, _ bandStages: [String: [Stage]]) -> SleepNight {
         let night = sleep.main
         var stages: StageMinutes?
         var blocks: [StageBlock] = []
         // The band's own stages when it sent them for the whole night; else Tether's estimate from the
         // minute-by-minute records. A part without one, or too short to tell (a doze of 25 minutes before the
         // night), counts as light sleep, as long as such parts are no more than a quarter of the night.
-        var source: [Stage]?
+        var source: [String: [Stage]]?
         var estimated = false
-        if night.allSatisfy({ Self.completeStages($0, data.stages) }) {
-            source = data.stages
+        if night.allSatisfy({ Self.completeStages($0, bandStages[$0.id] ?? []) }) {
+            source = bandStages
         } else {
             let estimates = estimatedStages().filter { !$0.value.isEmpty }
             func length(_ parts: [Episode]) -> Int64 { parts.reduce(0) { $0 + $1.end - $1.start } }
             if length(night.filter { estimates[$0.id] == nil }) * 4 <= length(night) {
-                source = night.flatMap { part in
-                    estimates[part.id] ?? [Stage(sleepId: part.id, start: part.start, end: part.end,
-                                                 kind: HealthCodec.SleepStageKind.light)]
+                var parts: [String: [Stage]] = [:]
+                for part in night {
+                    parts[part.id] = estimates[part.id] ?? [Stage(sleepId: part.id, start: part.start, end: part.end,
+                                                                  kind: HealthCodec.SleepStageKind.light)]
                 }
+                source = parts
                 estimated = true
             }
         }
         if let source {
             var deep = 0.0, light = 0.0, rem = 0.0, awake = 0.0
             for e in night {
-                for st in Self.stagesFor(e, source) {
+                for st in Self.stagesFor(e, source[e.id] ?? []) {
                     let mins = Double(st.end - st.start) / 60_000
                     switch st.kind {
                     case HealthCodec.SleepStageKind.deep: deep += mins
@@ -1858,11 +2008,12 @@ public final class HealthStore {
         return unionMs(rows.map { ($0.start, $0.end) }) == ep.end - ep.start
     }
 
-    static func sleepDurationMs(_ episodes: [Episode], _ stages: [Stage]) -> Int64 {
+    static func sleepDurationMs(_ episodes: [Episode], _ stages: [String: [Stage]]) -> Int64 {
         var intervals: [(Int64, Int64)] = []
         for ep in episodes {
-            if completeStages(ep, stages) {
-                intervals += stagesFor(ep, stages)
+            let own = stages[ep.id] ?? []
+            if completeStages(ep, own) {
+                intervals += stagesFor(ep, own)
                     .filter { $0.kind != HealthCodec.SleepStageKind.awake }
                     .map { ($0.start, $0.end) }
             } else {

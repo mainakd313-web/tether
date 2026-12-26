@@ -311,7 +311,9 @@ private struct DoctorReportPageOne: View {
             // As tall as their words: with no charts below them, the boxes would stretch over the empty page.
             .fixedSize(horizontal: false, vertical: true)
             DoctorReportChartSection(title: "Resting heart rate",
-                                     note: "The lowest 10-minute average while asleep, in beats a minute",
+                                     note: "The lowest 10-minute average while asleep"
+                                         + (report.restingBeforeNights ? ", or early in the morning" : "")
+                                         + ", in beats a minute",
                                      empty: report.resting.isEmpty ? noResting : nil) {
                 DoctorReportRestingChart(report: report)
             }
@@ -340,7 +342,8 @@ private struct DoctorReportPageOne: View {
 
     /// Why there is no resting heart rate: it takes nights, and the band may have measured by day only.
     private var noResting: String {
-        report.heartLowest == nil ? "No heart rate in these days." : "No nights with a heart rate in these days."
+        report.heartLowest == nil ? "No heart rate in these days."
+            : "No nights of 3 hours or more with a heart rate in these days."
     }
 
     private var restingFact: DoctorReportFact {
@@ -410,15 +413,18 @@ private struct DoctorReportPageOne: View {
     }
 
     private var stepsFact: DoctorReportFact {
-        let over = report.steps.filter { $0.day < report.lastDay }.count
         if let average = report.stepsAverage {
-            var detail = "Average of \(DoctorReportWords.count(over, "day", "days")), not counting today"
-            if let active = report.activeAverage { detail += ", with \(active) active minutes a day" }
+            var detail = "Average of \(DoctorReportWords.count(report.stepsDays, "day", "days")), not counting today"
+            if let open = report.openDate { detail += " or \(DoctorReportWords.day(open)), which isn't all in" }
+            if let active = report.activeAverage {
+                detail += ", with \(DoctorReportWords.count(active, "active minute", "active minutes")) a day"
+            }
             return DoctorReportFact(title: "Steps", figure: "\(average.formatted()) a day", detail: detail + ".",
                                     tint: Palette.steps)
         }
-        if let today = report.steps.last {
-            return DoctorReportFact(title: "Steps", figure: today.value.formatted(), detail: "Today so far; no whole days yet.",
+        if let last = report.steps.last {
+            let when = last.day == report.lastDay ? "Today so far" : "On \(DoctorReportWords.day(last.date)), until the last sync"
+            return DoctorReportFact(title: "Steps", figure: last.value.formatted(), detail: when + "; no whole days yet.",
                                     tint: Palette.steps)
         }
         return DoctorReportFact(title: "Steps", figure: "None", detail: "No steps in these days.", tint: Palette.steps)
@@ -426,13 +432,14 @@ private struct DoctorReportPageOne: View {
 
     private var workoutsFact: DoctorReportFact {
         guard !report.workouts.isEmpty else {
-            return DoctorReportFact(title: "Workouts", figure: "None", detail: "No workouts recorded on the band.",
+            return DoctorReportFact(title: "Workouts", figure: "None",
+                                    detail: "No workouts recorded on the band in these days.",
                                     tint: Palette.active)
         }
         let seconds = report.workouts.reduce(0) { $0 + $1.seconds }
         let kinds = Array(Set(report.workouts.map(\.name))).sorted().joined(separator: ", ")
         return DoctorReportFact(title: "Workouts", figure: "\(report.workouts.count)",
-                                detail: "\(DoctorReportWords.minutes((seconds + 30) / 60)) moving in all: \(kinds).",
+                                detail: "\(DoctorReportWords.minutes(Workout.minutes(seconds))) moving in all: \(kinds).",
                                 tint: Palette.active)
     }
 }
@@ -604,7 +611,9 @@ private struct DoctorReportPageTwo: View {
             "Blood oxygen and stress are spot readings, taken when the band measured them. Stress is the band's own "
                 + "0 to 100 scale.",
             sleep,
-            "Step averages leave out today, which isn't over. Workout times count the time moving, not pauses.",
+            "Step averages leave out today, which isn't over"
+                + (report.openDate == nil ? "" : ", and the day of the last sync, whose rest the band hasn't sent yet")
+                + ". Workout times count the time moving, not pauses.",
         ]
     }
 }
@@ -669,7 +678,7 @@ private struct DoctorReportWorkoutTable: View {
                     GridRow {
                         Text(workout.date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
                         Text(workout.name)
-                        Text(DoctorReportWords.minutes((workout.seconds + 30) / 60))
+                        Text(DoctorReportWords.minutes(Workout.minutes(workout.seconds)))
                         Text(workout.distance.map(DoctorReportWords.distance) ?? "None")
                         Text(workout.heart.map { "\($0) bpm" } ?? "None")
                     }
@@ -698,11 +707,7 @@ private enum DoctorReportWords {
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
     /// A time given in minutes after noon the day before, as the iPhone shows times: "23:10" or "11:10 PM".
-    static func clock(_ offset: Int) -> String {
-        let time = DoctorReport.clock(offset)
-        let date = Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: Date()) ?? Date()
-        return date.formatted(date: .omitted, time: .shortened)
-    }
+    static func clock(_ offset: Int) -> String { HabitWords.clock(offset) }
 
     /// Kilometres, or miles where the iPhone's region uses them, to one decimal place.
     static func distance(_ metres: Double) -> String {

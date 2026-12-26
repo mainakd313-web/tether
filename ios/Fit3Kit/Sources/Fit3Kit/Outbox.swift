@@ -2,7 +2,7 @@
 // comes without a text or without a sender.
 import Foundation
 
-/// Messages waiting for the band. In memory only: at most 20, each kept 10 minutes, oldest dropped first.
+/// Messages waiting for the band. In memory only: at most `capacity`, each kept 10 minutes, oldest dropped first.
 /// BandManager sends them in order as soon as the band is ready again, before a sync starts.
 public struct Outbox {
     public struct Item: Equatable {
@@ -29,14 +29,16 @@ public struct Outbox {
         /// title is then what there is to read, under the app's name.
         public init(message: String, from sender: String, app: ForwardedApp, at: Date) {
             let chat = app.category == "msg"
-            let title = sender.isEmpty || (message.isEmpty && !chat) ? app.displayName : sender
-            var text = message
+            // Where a picture was, there may be a character that stands for it and that the band can't draw.
+            var text = message.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = sender.isEmpty || (text.isEmpty && !chat) ? app.displayName : sender
             if text.isEmpty { text = chat ? "Sent an attachment" : sender }
             if text.isEmpty { text = "New notification" }
             self.init(title: title, text: text, app: app, at: at, fromShortcut: true)
         }
     }
 
+    /// They all go to the band in one go, so this isn't more than a band can be expected to take.
     public static let capacity = 20
     public static let lifetime: TimeInterval = 10 * 60
 
@@ -47,7 +49,7 @@ public struct Outbox {
 
     public var count: Int { items.count }
 
-    /// Adds a message in time order. Returns the dropped ones: expired, then the oldest while more than 20 wait.
+    /// Adds a message in time order. Returns the dropped ones: expired, then the oldest while too many wait.
     @discardableResult
     public mutating func add(_ item: Item, now: Date) -> [Item] {
         var dropped = expire(now: now)
@@ -77,5 +79,50 @@ public struct Outbox {
 
     public mutating func removeAll() {
         items.removeAll()
+    }
+}
+
+/// Tells a message that comes twice from two that say the same. A text comes twice when both shortcuts bring it, and any
+/// message when its shortcut ran twice. Three pictures in a row, or "ok" once more, are new messages.
+public struct RecentMessages {
+    /// Through the other shortcut the same message comes a little later.
+    public static let window: TimeInterval = 30
+    /// Shortcuts runs a shortcut again only after its last run. The same words through the same one are a new message,
+    /// unless they come as soon as this after that.
+    public static let repeatWindow: TimeInterval = 3
+
+    /// What the messages said is only kept as a number. `at` is when a message came, then when its shortcut was through.
+    private var seen: [(words: Int, app: ForwardedApp, at: Date, isRunning: Bool)] = []
+
+    public init() {}
+
+    /// Whether this one is on the band already, or on its way there. Remembers it when it isn't.
+    public mutating func isDuplicate(_ item: Outbox.Item, now: Date) -> Bool {
+        let words = Self.words(of: item)
+        seen.removeAll { Elapsed.seconds(since: $0.at, now: now) > Self.window }
+        for other in seen where other.words == words {
+            if other.app == item.app {
+                if other.isRunning || Elapsed.seconds(since: other.at, now: now) < Self.repeatWindow { return true }
+            } else if other.app == .messages || item.app == .messages {
+                return true
+            }
+        }
+        seen.append((words: words, app: item.app, at: now, isRunning: true))
+        return false
+    }
+
+    /// The shortcut that brought the message is through: up to 14 seconds later when the band is away or silent.
+    public mutating func finished(_ item: Outbox.Item, now: Date) {
+        let words = Self.words(of: item)
+        guard let index = seen.lastIndex(where: { $0.words == words && $0.app == item.app }) else { return }
+        seen[index].at = now
+        seen[index].isRunning = false
+    }
+
+    private static func words(of item: Outbox.Item) -> Int {
+        var hasher = Hasher()
+        hasher.combine(item.title)
+        hasher.combine(item.text)
+        return hasher.finalize()
     }
 }

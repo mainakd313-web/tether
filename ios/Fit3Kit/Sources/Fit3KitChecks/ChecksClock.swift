@@ -34,6 +34,10 @@ private enum ClockChecks {
     static func sleep(_ from: Int64, _ to: Int64, _ id: String) -> VitalRecord {
         VitalRecord(type: 16, start: from, end: to, value: nil, uuid: id)
     }
+    /// One stretch of deep sleep.
+    static func stage(_ id: String, _ from: Int64, _ to: Int64) -> SleepStageRecord {
+        SleepStageRecord(sleepId: id, start: from, end: to, kind: 40_003)
+    }
 
     /// In Egypt 24 April 2026 begins at 1:00 and has 23 hours.
     static func dayFromOne() {
@@ -98,17 +102,32 @@ private enum ClockChecks {
     /// The date stood three days ahead for a night, then it was put right.
     static func nightDatedAhead() {
         let s = HealthStore(fileURL: nil, timeZone: zone("Asia/Kolkata"))
+        s.addVitals([sleep(ist("2026-12-21 23:30"), ist("2026-12-22 07:00"), "before"), vital(19, ist("2026-12-22 08:00"), 30),
+                     vital(112, ist("2026-12-22 08:05"), 97), pulse(ist("2026-12-22 08:10"), 71)],
+                    now: date(ist("2026-12-22 09:00")))
+        s.addSleepStages([stage("before", ist("2026-12-21 23:30"), ist("2026-12-22 07:00"))], now: date(ist("2026-12-22 09:00")))
         s.addVitals([sleep(ist("2026-12-25 23:30"), ist("2026-12-26 05:10"), "ahead"), vital(19, ist("2026-12-26 07:30"), 91),
-                     vital(112, ist("2026-12-26 07:35"), 90)], now: date(ist("2026-12-26 08:00")))
+                     vital(112, ist("2026-12-26 07:35"), 90), pulse(ist("2026-12-26 07:40"), 140)],
+                    now: date(ist("2026-12-26 08:00")))
+        s.addSleepStages([stage("ahead", ist("2026-12-25 23:30"), ist("2026-12-26 05:10"))], now: date(ist("2026-12-26 08:00")))
         let now = date(ist("2026-12-24 09:00"))
+        let latest = { [s.latestStress(now: now)?.value, s.latestSpo2(now: now)?.value, s.latestHeart(now: now)?.value] }
+        check(latest() == [30, 97, 71], "until a new reading comes, the latest is the one before now: \(latest())")
+        let staged = HealthAdvisor.answer("How much deep sleep did I get?", store: s, now: now)
+        check(staged.contains("22 December") && !staged.contains("26 December"),
+              "Ask's last night with stages isn't one dated ahead: \(staged)")
+        let heart = HealthAdvisor.answer("What is my heart rate?", store: s, now: now)
+        check(heart.contains("71 bpm") && !heart.contains("140"), "nor is its latest heart rate: \(heart)")
         s.addVitals([sleep(ist("2026-12-23 23:30"), ist("2026-12-24 07:00"), "real"), vital(19, ist("2026-12-24 08:00"), 26),
                      vital(112, ist("2026-12-24 08:05"), 98)], now: now)
-        check(s.sleepNights(now: now).map(\.day) == ["2026-12-24"] && s.sleepNights().count == 2,
+        check(latest() == [26, 98, 71], "a new one is the latest at once: \(latest())")
+        check(s.sleepNights(now: now).map(\.day) == ["2026-12-22", "2026-12-24"] && s.sleepNights().count == 3,
               "the newest night is last night's, not the one dated ahead")
-        check(s.stressReadings(now: now, days: 30).map(\.value) == [26] && s.spo2Readings(now: now, days: 30).map(\.value) == [98],
+        check(s.stressReadings(now: now, days: 30).map(\.value) == [30, 26]
+              && s.spo2Readings(now: now, days: 30).map(\.value) == [97, 98],
               "readings dated ahead wait for their time")
         let stress = HealthAdvisor.answer("How is my stress?", store: s, now: now)
         check(stress.contains("26") && !stress.contains("91"), "Ask names the reading that was the latest: \(stress)")
-        check(s.sleepNights(now: date(ist("2026-12-26 08:00"))).count == 2, "once that date is there, they count")
+        check(s.sleepNights(now: date(ist("2026-12-26 08:00"))).count == 3, "once that date is there, they count")
     }
 }

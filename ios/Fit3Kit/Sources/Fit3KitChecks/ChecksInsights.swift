@@ -226,8 +226,11 @@ private enum InsightsChecks {
             return HealthAdvisor.brief(s, now: now)
         }
         let fine = brief(short: 2), flagged = brief(short: 3)
-        check(fine.alerts.isEmpty && fine.status.headline == "Everything Tether measured looks on track.",
-              "with a good score and no alert everything is on track (\(fine.status.headline))")
+        check(fine.alerts.isEmpty && fine.status.headline == "Mostly on track, but last night was shorter than usual.",
+              "with a good score and no alert, a night under your usual range still shows (\(fine.status.headline))")
+        let usual = brief(short: 0).status.headline
+        check(usual == "Sleep, steps and resting heart rate all look on track.",
+              "with nothing out of your usual ranges all is on track (\(usual))")
         check(flagged.alerts.count == 1 && (flagged.status.score ?? 0) >= 80
               && flagged.status.headline == "Mostly on track, with something worth a look below.",
               "with an alert below it the same score doesn't say so (\(flagged.status.headline))")
@@ -342,7 +345,7 @@ private enum InsightsChecks {
 
     static func stepsOfTheWeek() {
         /// 1,000 steps for each of `thousands`, on the day that many days ago.
-        func answer(_ thousands: [Int64: Int64], _ question: String = "Am I walking more this week?") -> String {
+        func answer(_ thousands: [Int64: Int64], _ question: String = "Am I walking more lately?") -> String {
             let s = store(), now = date(today + 9 * hour)
             s.addStepBins(thousands.flatMap { walk(today - $0.key * day + 12 * hour, minutes: 10 * $0.value, 100) },
                           now: now)
@@ -352,20 +355,20 @@ private enum InsightsChecks {
         var drawer: [Int64: Int64] = [1: 8, 2: 8]
         for back in Int64(22)...28 { drawer[back] = 4 }
         let back = answer(drawer)
-        check(back.contains("On the 2 days recorded in the last 7 you averaged 8,000 steps a day.")
+        check(back.contains("On the 2 days recorded in the 7 before today you averaged 8,000 steps a day.")
               && !back.contains("the week before"),
               "days from before a break aren't among the last 7 (\(back))")
         let first = answer([1: 8])
-        check(first.contains("On the one day recorded in the last 7 you took 8,000 steps."),
+        check(first.contains("On the one day recorded in the 7 before today you took 8,000 steps."),
               "a single day is one day (\(first))")
         var week: [Int64: Int64] = [:]
         for back in Int64(1)...7 { week[back] = 6; week[back + 7] = 4 }
-        check(answer(week).contains("Over the last 7 days you averaged 6,000 steps a day, "
+        check(answer(week).contains("Over the 7 days before today you averaged 6,000 steps a day, "
                                     + "50% more than the week before (4,000)."), "a full week against the one before")
-        check(answer(week, "How many steps today?").contains("Over the last 7 days you averaged 6,000 steps a day. "),
+        check(answer(week, "How many steps today?").contains("Over the 7 days before today you averaged 6,000 steps a day. "),
               "which only a question about the week compares")
         let gap = answer([12: 5, 13: 5, 14: 5])
-        check(gap.contains("Tether has no steps from the 7 days before today.") && !gap.contains("averaged"),
+        check(gap.contains("Tether has no whole day of steps from the 7 days before today.") && !gap.contains("averaged"),
               "without steps in the last 7 days there's no average (\(gap))")
         let one = answer([1: 6, 8: 4, 9: 4])
         check(one.contains("you took 6,000 steps, 50% more than an average day the week before (4,000)."),
@@ -402,12 +405,17 @@ private enum InsightsChecks {
             if back < 6 { s.addStepBins(walk(start + 12 * hour, minutes: 1, 1), now: now) }
         }
         let week = WeekReport.make(s, now: now, firstWeekday: 1)
-        let nights = HealthAdvisor.answer("How did I sleep this week?", store: s, now: now)
+        func ask(_ question: String) -> String { HealthAdvisor.answer(question, store: s, now: now, firstWeekday: 1) }
+        let nights = ask("How did I sleep this week?"), lately = ask("How did I sleep over the last week?")
         check(week.summary.averageSleep == 421
-              && nights.hasPrefix("Over the last week you slept 7 h 1 min a night on average, across 7 nights."),
+              && nights.hasPrefix("This week you've slept 7 h 1 min a night on average, across 7 nights. Last night"),
               "a week's nights average the same in Ask and in the weekly report (\(nights))")
-        let steps = HealthAdvisor.answer("Am I walking more this week?", store: s, now: now)
-        check(steps.contains("Over the last 7 days you averaged 6,001 steps a day."), "and so do steps (\(steps))")
+        check(lately.hasPrefix("Over the last 7 days you slept 7 h 1 min a night on average, across 7 nights."),
+              "and over the last 7 days (\(lately))")
+        let steps = ask("Am I walking more this week?"), recent = ask("Am I walking more lately?")
+        check(week.summary.averageSteps == 6_001 && steps.contains("This week you've averaged 6,001 steps a day so far."),
+              "so do its steps (\(steps))")
+        check(recent.contains("Over the 7 days before today you averaged 6,001 steps a day."), "and lately (\(recent))")
     }
 
     // MARK: Workouts of the week so far

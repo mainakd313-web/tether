@@ -64,14 +64,16 @@ struct StepsDetailView: View {
                 return StepsHero(caption: "Steps", value: 0, unit: goal > 0 ? "of \(Format.number(goal))" : "steps",
                                  detail: "Not synced today", tint: Palette.quiet)
             }
-            guard goal > 0 else { return StepsHero(caption: "Steps", value: steps, unit: "steps", detail: nil) }
             var detail: String?
-            if steps >= goal {
+            if goal > 0, steps >= goal {
                 detail = "Daily goal reached"
-            } else if day.currentHour != nil {
-                detail = "\(Format.number(goal - steps)) steps to go"
+            } else if let until = day.syncedUntil {
+                detail = "Until \(Format.clock(until)), when your band last synced"
+            } else if goal > 0, day.currentHour != nil {
+                detail = "\(Format.steps(goal - steps)) to go"
             }
-            return StepsHero(caption: "Steps", value: steps, unit: "of \(Format.number(goal))", detail: detail)
+            return StepsHero(caption: "Steps", value: steps,
+                             unit: goal > 0 ? "of \(Format.number(goal))" : Format.stepsUnit(steps), detail: detail)
         case .week:
             return periodHero(snapshot.week)
         case .month:
@@ -80,19 +82,20 @@ struct StepsDetailView: View {
     }
 
     /// The day's steps against your usual: today's against what you usually have by this time, a past day's
-    /// against whole days.
+    /// against whole days. A day that isn't all in yet is compared with neither.
     private func usualRows(_ snapshot: TodaySnapshot, day: StepsDayDetail) -> [UsualRow] {
         guard let normal = snapshot.normal(.steps) else { return [] }
         let today = day.currentHour != nil
         return [UsualRow(name: "Steps", normal: normal,
-                         value: waiting(snapshot, day: day) ? nil : Double(day.activity.steps),
+                         value: waiting(snapshot, day: day) || day.syncedUntil != nil ? nil : Double(day.activity.steps),
                          valueName: today ? "Today so far" : "This day", byNow: today)]
     }
 
     private func periodHero(_ period: StepsPeriod) -> StepsHero {
         let days = period.daysCounted == 1 ? "1 day" : "\(period.daysCounted) days"
         let detail: String? = goal > 0 ? "Goal reached on \(period.daysReaching(goal)) of \(days)" : nil
-        return StepsHero(caption: "Daily average", value: period.average ?? 0, unit: "steps", detail: detail)
+        let average = period.average ?? 0
+        return StepsHero(caption: "Daily average", value: average, unit: Format.stepsUnit(average), detail: detail)
     }
 }
 
@@ -190,9 +193,9 @@ private struct StepsHourCard: View {
     }
 
     private func callValue(_ picked: StepsHour?) -> String {
-        if let picked { return "\(Format.number(picked.steps)) steps" }
+        if let picked { return Format.steps(picked.steps) }
         guard let peak = detail.peak else { return "No steps yet" }
-        return "\(HealthWords.hour(peak.start)), \(Format.number(peak.steps)) steps"
+        return "\(HealthWords.hour(peak.start)), \(Format.steps(peak.steps))"
     }
 
     private var label: String {
@@ -216,9 +219,15 @@ private struct StepsHourChart: View {
                 .opacity(highlight == nil || highlight == hour.hour ? 1 : 0.55)
         }
         .chartXSelection(value: $selected)
-        .healthHourAxis(every: 6)
+        .healthHourAxis(every: 6, in: span)
         .healthValueAxis()
         .frame(height: 220)
+    }
+
+    /// From the first hour to the end of the last.
+    private var span: ClosedRange<Date> {
+        let first = hours.first?.start ?? Date()
+        return first...Swift.max(first, (hours.last?.start ?? first).addingTimeInterval(3600))
     }
 }
 
@@ -277,7 +286,7 @@ private struct StepsDaysCard: View {
         let picked = pickedDay
         Card(tint: Palette.steps) {
             HealthChartCallout(title: picked.map { Format.dayTitle($0.date) } ?? "Daily average",
-                               value: "\(Format.number(picked?.steps ?? period.average ?? 0)) steps")
+                               value: Format.steps(picked?.steps ?? period.average ?? 0))
             StepsDaysChart(days: period.days, goal: goal, highlight: picked?.day ?? period.days.last?.day,
                            labelEvery: labelEvery, labelFormat: labelFormat, selected: $selected)
                 .accessibilityLabel(label)
@@ -331,9 +340,15 @@ private struct StepsDaysChart: View {
         }
         .chartXSelection(value: $selected)
         .chartYScale(domain: 0...top)
-        .healthDayAxis(every: labelEvery, format: labelFormat)
+        .healthDayAxis(every: labelEvery, format: labelFormat, in: span)
         .healthValueAxis()
         .frame(height: 220)
+    }
+
+    /// From the first day to the end of the last.
+    private var span: ClosedRange<Date>? {
+        guard let first = days.first?.date, let last = days.last?.date, first <= last else { return nil }
+        return first...last.addingTimeInterval(86_400)
     }
 
     /// Room for the tallest bar and the goal line.

@@ -45,6 +45,9 @@ public final class BandSession {
     /// frames in order, one at a time (30-90 ms each on the real band), so pacing the chunks keeps a
     /// notification or a health reply from waiting behind a whole icon: at most one chunk is ahead of it.
     public static let iconFrameInterval: TimeInterval = 0.1
+    /// The band rings this long after Tether heard of a call. iOS tells an app that slept of a call's ringing and of its
+    /// end in one go, once it wakes: without the wait the band would buzz for a call that is long over.
+    public static let ringDelay: TimeInterval = 0.5
     /// The band rings for a call at most this long. Without a limit, a call whose end Tether never heard of (iOS had
     /// suspended it) would ring on, or ring the band at some later connection.
     public static let longestRing: TimeInterval = 60
@@ -134,6 +137,10 @@ public final class BandSession {
     /// The call that rings on the phone, until it is answered, ends or is stopped on the band. Kept when the link goes,
     /// so a band that gets ready in the middle of it rings too.
     private var call: Call?
+    /// The call the band rang for last.
+    private var rang: Call?
+    /// The band rings for a call, and not to be found.
+    private var ringsForCall = false
     /// Missed calls whose cards haven't gone to the band yet, oldest first. Kept when the link goes.
     private var missedCalls: [Call] = []
     private var iconCapabilityAnswered = false
@@ -189,6 +196,7 @@ public final class BandSession {
         assembler.reset()
         pendingNotes.removeAll()
         ringing = false
+        ringsForCall = false
         ringToken += 1
         health.reset()
         if iconSender.count > 0 {
@@ -421,9 +429,10 @@ public final class BandSession {
         syncTimeIfNeeded()
         // A call that rings on the phone rings the band too. Without one, the calls missed while it was away show.
         dropOldMissedCalls()
-        if !ringForCall() && !missedCalls.isEmpty {
-            send(service: SapService.call, message: CallCodec.enableNotification(true))
-            send(service: SapService.call, message: CallCodec.state(.idle))
+        if let call, isJustHeard {
+            ringSoon(for: call)
+        } else if !ringForCall() && !missedCalls.isEmpty {
+            switchCallsOn()
             sendMissedCalls()
         }
         later(0.3) { me in me.requestBattery() }
@@ -687,22 +696,40 @@ public final class BandSession {
 
     // MARK: Calls (service 3). Ringing = enable -> contact -> RINGING; it lasts until IDLE or OFFHOOK.
 
-    /// An incoming call. Rings the band until the call is answered or ends, the band's own buttons stop it, or
-    /// `longestRing` is over. When the band isn't ready the call is remembered, and rings for the rest of that time
-    /// once it is. True when the band rings now.
+    /// An incoming call. Rings the band after `ringDelay`, until the call is answered or ends, the band's own buttons
+    /// stop it, or `longestRing` is over. When the band isn't ready the call is remembered, and rings for the rest of
+    /// that time once it is. True when the band is ready to ring.
     @discardableResult
     public func callRinging(name: String, number: String = "") -> Bool {
-        call = Call(name: name, number: number, at: clock())
-        return ringForCall()
+        let new = Call(name: name, number: number, at: clock())
+        call = new
+        ringSoon(for: new)
+        return phase == .ready
+    }
+
+    private func ringSoon(for new: Call) {
+        later(Self.ringDelay) { me in
+            if me.call == new && me.rang != new { me.ringForCall() }
+        }
+    }
+
+    /// Tether heard of the call only just now, so the band hasn't rung for it yet.
+    private var isJustHeard: Bool {
+        guard let call, call != rang else { return false }
+        return abs(clock().timeIntervalSince(call.at)) < Self.ringDelay
     }
 
     /// Rings the band for the call on the phone. False without one, when it began too long ago (or in the future:
     /// the phone's clock was set back), or when the band isn't ready.
+    @discardableResult
     private func ringForCall() -> Bool {
         guard let call else { return false }
         let age = clock().timeIntervalSince(call.at)
-        guard abs(age) < Self.longestRing else { return false }
-        return ring(name: call.name, number: call.number, timeout: Self.longestRing - max(0, age))
+        guard abs(age) < Self.longestRing,
+              ring(name: call.name, number: call.number, timeout: Self.longestRing - max(0, age)) else { return false }
+        rang = call
+        ringsForCall = true
+        return true
     }
 
     /// Rings the band the way an incoming call does, to find it: until its own buttons or `stopRinging` stop it, or
@@ -711,6 +738,7 @@ public final class BandSession {
     public func ring(name: String, number: String = "", timeout: TimeInterval? = nil) -> Bool {
         guard phase == .ready else { return false }
         ringing = true
+        ringsForCall = false
         ringToken += 1
         send(service: SapService.call, message: CallCodec.enableNotification(true))
         send(service: SapService.call, message: CallCodec.contactPacket(name: name, number: number, when: clock()))
@@ -725,10 +753,11 @@ public final class BandSession {
         return true
     }
 
-    /// The call was answered on the phone.
+    /// The call was answered on the phone. The band is quiet from then on, whichever call it rang for.
     public func callAnswered() {
+        let unheard = isJustHeard
         call = nil
-        guard phase == .ready else { return }
+        guard phase == .ready, !unheard || (ringing && ringsForCall) else { return }
         let wasRinging = ringing
         ringing = false
         ringToken += 1
@@ -736,26 +765,44 @@ public final class BandSession {
         if wasRinging { onRingingStopped?("answered") }
     }
 
-    /// The call ended. A call that was never answered also shows as missed on the band, or once the band is ready.
-    public func callEnded(missed: Bool, name: String = "", number: String = "") {
+    /// The call ended. A call that was never answered also shows as missed on the band, or once the band is ready: as
+    /// `lateName` when Tether heard of all of it only now, because then nobody knows when it was. `at` is when it was,
+    /// when that isn't now.
+    public func callEnded(missed: Bool, name: String = "", lateName: String? = nil, number: String = "",
+                          at time: Date? = nil) {
+        let unheard = isJustHeard
         call = nil
-        dropOldMissedCalls()
-        if missed { missedCalls.append(Call(name: name, number: number, at: clock())) }
+        if phase != .ready { dropOldMissedCalls() }
+        if missed {
+            missedCalls.append(Call(name: unheard ? lateName ?? name : name, number: number, at: time ?? clock()))
+        }
         guard phase == .ready else { return }
-        let wasRinging = ringing
-        ringing = false
-        ringToken += 1
-        send(service: SapService.call, message: CallCodec.state(.idle))
-        if wasRinging { onRingingStopped?("ended") }
+        if unheard || (ringing && !ringsForCall) {
+            // The band didn't ring for this one: what it rings for, or to be found, goes on.
+            if missed && !ringing { switchCallsOn() }
+        } else {
+            let wasRinging = ringing
+            ringing = false
+            ringToken += 1
+            send(service: SapService.call, message: CallCodec.state(.idle))
+            if wasRinging { onRingingStopped?("ended") }
+        }
         sendMissedCalls()
     }
 
-    /// Sends the cards of the missed calls 2 s after IDLE, each with its own time. A card stays in `missedCalls` until
-    /// it goes out, so a link that drops before that loses none.
+    /// What the band has to hear before a missed call's card when it didn't ring.
+    private func switchCallsOn() {
+        send(service: SapService.call, message: CallCodec.enableNotification(true))
+        send(service: SapService.call, message: CallCodec.state(.idle))
+    }
+
+    /// Sends the cards of the missed calls 2 s after IDLE, each with its own time; when the band rings by then, once
+    /// that is over. A card stays in `missedCalls` until it goes out, so a link that drops before that loses none.
     private func sendMissedCalls() {
         let due = missedCalls
         guard !due.isEmpty else { return }
         later(2) { me in
+            guard !me.ringing else { return }
             for missed in due {
                 guard let index = me.missedCalls.firstIndex(of: missed) else { continue }
                 me.missedCalls.remove(at: index)
@@ -777,6 +824,7 @@ public final class BandSession {
         ringToken += 1
         send(service: SapService.call, message: CallCodec.state(.idle))
         onRingingStopped?(reason)
+        sendMissedCalls()
     }
 
     // MARK: Helpers
