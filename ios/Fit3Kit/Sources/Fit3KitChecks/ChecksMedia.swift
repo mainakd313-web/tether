@@ -439,6 +439,17 @@ private func forecastChecks() {
     }
     check(text(sample.report(after: 1)) == "31.0 feels 34.5, code 2, day, wind 6.3, humidity 40",
           "weather: then the forecast's own for the current hour (got \(text(sample.report(after: 1))))")
+    // A slip of the service: numbers that can't be temperatures. The band must not get them, and the Band tab's row
+    // can't write one that large.
+    var slip = sample
+    slip.current = slip.current.replacingOccurrences(of: "33.4", with: "1e300")
+    check(text(slip.report(after: 0)) == "31.0 feels 34.5, code 2, day, wind 6.3, humidity 40",
+          "weather: the hour's forecast stands in for an impossible temperature (got \(text(slip.report(after: 0))))")
+    slip.gaps = Set(0..<72)
+    check(slip.report(after: 0) == nil, "weather: without a forecast for the hour there is no report then")
+    slip = sample
+    slip.current = slip.current.replacingOccurrences(of: "36.2", with: "-1e12")
+    check(slip.report(after: 0)?.feelsLike == 33.4, "weather: nor does an impossible \"feels like\" count")
     let evening = sample.report(after: 8.6)                    // 22:36
     check(text(evening) == "19.0 feels 18.4, code 95, night, wind 11.2, humidity 77",
           "weather: a forecast from 14:00 shows the night's weather at 22:36 (got \(text(evening)))")
