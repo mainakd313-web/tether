@@ -395,11 +395,12 @@ private enum InsightsChecks {
         // Saturday, the last day of a week from Sunday. Four nights of 7 h 1 min and three of 7 h; five days of 6,001
         // steps and two of 6,000.
         let s = store(), now = date(today + 10 * hour)
-        s.addVitals((Int64(0)...6).map { night($0, minutes: $0 % 2 == 0 ? 421 : 420) }, now: now)
-        s.addStepBins((Int64(1)...7).flatMap { back in
-            walk(today - back * day + 9 * hour, minutes: 60, 100)
-                + walk(today - back * day + 12 * hour, minutes: back < 6 ? 1 : 0, 1)
-        }, now: now)
+        for back in Int64(0)...6 { s.addVitals([night(back, minutes: back % 2 == 0 ? 421 : 420)], now: now) }
+        for back in Int64(1)...7 {
+            let start: Int64 = today - back * day
+            s.addStepBins(walk(start + 9 * hour, minutes: 60, 100), now: now)
+            if back < 6 { s.addStepBins(walk(start + 12 * hour, minutes: 1, 1), now: now) }
+        }
         let week = WeekReport.make(s, now: now, firstWeekday: 1)
         let nights = HealthAdvisor.answer("How did I sleep this week?", store: s, now: now)
         check(week.summary.averageSleep == 421
