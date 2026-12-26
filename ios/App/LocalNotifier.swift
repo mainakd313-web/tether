@@ -1,7 +1,7 @@
 // Tether for iPhone. Tether's own notifications on the iPhone: the permission, the self-test's notification,
-// the reminders (Reminders.swift), and showing Tether's banners while the app is open. It remembers what it posted in the last 10 minutes:
-// the "Band notifications" shortcut also brings Tether's own notifications back, and only the self-test's
-// code may go through. The rest are dropped, so nothing goes round in a loop.
+// the reminders (Reminders.swift), and showing Tether's banners while the app is open. It remembers what it posted in
+// the last 10 minutes: the "Band notifications" shortcut also brings Tether's own notifications back, and only the
+// self-test's code may go through. The rest are dropped, so nothing goes round in a loop.
 import Foundation
 import UserNotifications
 
@@ -68,11 +68,6 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Takes back a notification that hasn't been shown yet.
-    func cancelPending(id: String) {
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-    }
-
     /// Takes a notification that was shown out of Notification Center. One still waiting stays.
     func clearShown(id: String) {
         center.removeDeliveredNotifications(withIdentifiers: [id])
@@ -120,10 +115,10 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         completionHandler([.banner, .list, .sound])
     }
 
-    /// A tap on the reminder that this install ends opens the Version pop-up, which has the button.
+    /// A tap on a reminder about this install opens the Version pop-up, which has the button.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.notification.request.identifier == Reminders.installID,
+        if Reminders.installIDs.contains(response.notification.request.identifier),
            response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             Task { @MainActor in UpdateInstaller.shared.showVersion = true }
         }

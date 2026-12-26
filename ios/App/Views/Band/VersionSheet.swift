@@ -1,6 +1,7 @@
 // The Version pop-up, opened from the Band tab, from Today's card and from the reminder that this install ends: this
 // build, whether a newer one is on GitHub, until when this install opens, and the button that has siboot install
 // Tether again: the newest build, for 7 more days.
+import Fit3Kit
 import SwiftUI
 import UIKit
 
@@ -61,8 +62,8 @@ struct VersionSheet: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if let until = UpdateCheck.signedUntil {
-                expiry(until)
+            if let until = UpdateCheck.signedUntil, let state = UpdateCheck.endState() {
+                expiry(UpdateInstaller.day(until), state)
             }
             if updates.available == nil && !updates.checking {
                 Button("Check again") {
@@ -89,13 +90,19 @@ struct VersionSheet: View {
     }
 
     /// The day a free Apple Account's 7 days run out, orange in the last 2.
-    private func expiry(_ until: Date) -> some View {
-        let soon = UpdateCheck.endsSoon()
-        let when = UpdateInstaller.day(until)
+    private func expiry(_ when: String, _ state: InstallEnd.State) -> some View {
+        let soon = state == .soon || state == .over
+        let text: String
+        switch state {
+        case .open, .soon:
+            text = "This install opens until \(when). Renewing gives it 7 more days. Tether reminds you a day before."
+        case .over:
+            text = "This install ended on \(when). Tether runs until iOS closes it, and then it won't open. Renew it now."
+        case .renewed:
+            text = "This install was made to open until \(when). It still opens, so siboot has refreshed it since. Tether can't see for how long. The button below gives it 7 days from now."
+        }
         return Label {
-            Text(until > Date()
-                 ? "This install opens until \(when). Renewing gives it 7 more days. Tether reminds you a day before."
-                 : "This install ended on \(when). Renew it now, while Tether is still open.")
+            Text(text)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: soon ? "exclamationmark.triangle.fill" : "calendar")

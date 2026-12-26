@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         CallMonitor.shared.start()
         KeepAlive.shared.reconcile()
         BackgroundRefresh.schedule()
-        Reminders.refreshInstall()
+        Reminders.refreshInstall(inFront: false)
         return true
     }
 }

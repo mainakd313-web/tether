@@ -12,7 +12,7 @@ It reads steps, heart rate, sleep, blood oxygen and stress from the band, keeps 
 
 Sleep syncs through the day: last night shows in the morning, and a nap or an evening sleep shows soon after it ends.
 
-Tether sends a few reminders of its own: a day before this install stops opening, once it has, and in the evening when the band's battery is at 20% or less, so it can charge before bed and track the night.
+Tether sends a few reminders of its own: a day before this install stops opening, when its 7 days are over, every six days after that (siboot can renew Tether without Tether seeing it), and in the evening when the band's battery is at 20% or less, so it can charge before bed and track the night.
 
 **Backup** (**Band** tab › **Help and data** › **Backup**) saves a copy of your health data, profile, goals and picture once a day to a folder you choose in Files, and keeps the newest 7. A folder in iCloud Drive keeps the copy safe if you change or lose your iPhone. **Restore** puts a backup back, on this iPhone or a new one. It checks the whole file first and refuses anything that isn't a backup Tether wrote, and it makes the picture again from its pixels.
 
@@ -51,7 +51,7 @@ The app works within what iOS allows:
 - iOS doesn't let an app read other apps' notifications by itself. A Shortcuts automation with the Notification trigger passes them to Tether, and iOS makes you create it: the app's Notifications setup walks you through it.
 - iOS doesn't tell apps who is calling, so the band shows "Incoming call". Calls only reach the band while Tether is running.
 - The band shows song names only for Apple's Music app: iOS keeps the song another app plays private, so for Spotify and the rest the band shows "Your iPhone" with working play, pause and skip buttons. The band's buttons reach other apps through MediaRemote, the iOS service behind Control Center's media buttons; it is private, so a future iOS could close it, and the buttons would then control only the Music app. The band can't show album art, because it fetches art over a kind of Bluetooth link iOS apps can't open. Volume changes from the band may only work while Tether is open.
-- It can't write to Apple Health or update the band's firmware.
+- It can't update the band's firmware.
 - It can't open while Developer Mode is off. Apple lets an app installed with a free Apple Account open only while Developer Mode is on, whichever tool installed it. The ways around that, such as TestFlight, need a paid Apple Developer account, and Tether stays free.
 
 ## Build the iPhone app

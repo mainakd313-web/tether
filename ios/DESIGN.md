@@ -70,9 +70,15 @@ field, white light split into its spectrum behind the glass (see Glass below):
   and data. There's no clock button: Tether sets the band's clock on every connection and whenever the
   iPhone's time, time zone or region changes.
 - Reminders are few, and each says what to do: a day before this install stops opening (moved to 19:00
-  when that falls before 9:00 or after 21:00; a tap opens Version, which has the button), once it has
-  stopped, and once an evening (18:00 to 23:00) when the band's battery
-  is at 20% or less and it isn't charging. Charging takes the battery reminder back.
+  when that falls before 9:00 or after 21:00; a tap opens Version, which has the button), when its 7 days
+  are over, every six days after that, and once an evening (18:00 to 23:00) when the band's battery is at
+  20% or less and it isn't charging. The first comes once for each end. Charging takes the battery reminder
+  back, and so does a battery that has charged.
+- Until when an install opens stands in the profile inside the app. siboot's Refresh gives the iPhone a new
+  profile and leaves the app as it is, so Tether can't see that end. Its own helper tells it
+  (`tether-fit3://siboot?done=<Unix seconds>`); any app can open that address, so only a moment in the next
+  8 days counts. After a Refresh made in siboot itself, Tether starts though its end has passed: Version
+  says so, and the reminders every six days leave a day to renew it again.
 - Backups are one JSON file a day ("Tether backup YYYY-MM-DD.json") in a folder the person picks, the newest
   7 kept; no other file in the folder is touched. Restoring checks the whole file first (size, kind,
   version, how many entries, and every time, day, number and text) and makes the picture again from its
