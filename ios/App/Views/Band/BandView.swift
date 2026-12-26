@@ -194,7 +194,7 @@ struct PermissionsSummary {
 }
 
 /// A row of the Band tab: an icon, a name, a line under it if there's more to say and, when it opens a
-/// screen, a chevron.
+/// screen, a chevron. At the large accessibility text sizes the words go below the icon and get the whole width.
 struct BandRowLabel: View {
     let title: String
     let systemName: String
@@ -202,28 +202,25 @@ struct BandRowLabel: View {
     var subtitle: String? = nil
     var opens = false
     var destructive = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 14) {
-            GlowIcon(systemName: systemName, tint: tint, size: 34)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(destructive ? Color.red : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 14) {
+                        icon
+                        Spacer(minLength: 0)
+                        chevron
+                    }
+                    words
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if opens {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+            } else {
+                HStack(spacing: 14) {
+                    icon
+                    words
+                    chevron
+                }
             }
         }
         .padding(16)
@@ -231,6 +228,35 @@ struct BandRowLabel: View {
         .background { CardBackground(tint: nil) }
         .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+
+    private var icon: some View { GlowIcon(systemName: systemName, tint: tint, size: 34) }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(destructive ? Color.red : Color.primary)
+                .titleTextSize()
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var chevron: some View {
+        if opens {
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
     }
 }
 

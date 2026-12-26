@@ -169,7 +169,7 @@ struct CardTitle: View {
     var body: some View {
         HStack(spacing: 10) {
             GlowIcon(systemName: systemName, tint: tint)
-            Text(title).font(.cardTitle).foregroundStyle(.primary)
+            Text(title).font(.cardTitle).foregroundStyle(.primary).titleTextSize()
             Spacer(minLength: 0)
             if opens {
                 Image(systemName: "chevron.right")
@@ -179,6 +179,12 @@ struct CardTitle: View {
             }
         }
     }
+}
+
+extension View {
+    /// A title's text grows up to the third of the five accessibility sizes. Beyond that a long word such as
+    /// "Notifications" is wider than the card and would break in the middle.
+    func titleTextSize() -> some View { dynamicTypeSize(...DynamicTypeSize.accessibility3) }
 }
 
 /// A short status word in a capsule of its colour: "Normal", "Low", "Passed".
