@@ -1,9 +1,8 @@
 #!/bin/sh
 # Renews, updates or installs Tether from one tap. The button on Tether's web page and the ones in Tether run this in
 # a-Shell mini through an ashellmini: link, as if this line were typed there:
-#   pbcopy <Tether's link> | curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh -s <tap>
-# where <tap> is when the button was tapped (Unix seconds). Tether's link is copied first, for siboot's Custom .ipa
-# box in case anything here stops.
+#   curl -fsSL https://mainakd313-web.github.io/tether/tether.sh | sh -s <tap>
+# where <tap> is when the button was tapped (Unix seconds).
 #
 # It downloads Tether's helper (tether.py, beside this file) to ~/Documents/.tether and runs it. The helper brings
 # siboot up to date, starts it, and asks it for what the taps on its page would ask.

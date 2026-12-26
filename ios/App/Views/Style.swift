@@ -286,9 +286,12 @@ struct Metric: View {
 enum Format {
     static func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(ms) / 1000) }
 
-    static func distance(_ meters: Double) -> String {
-        Measurement(value: meters, unit: UnitLength.meters)
-            .formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0...1))))
+    /// "850 m", "12.4 km", or "0.46 mi", "3.2 mi" where the iPhone's region has miles.
+    static func distance(_ metres: Double) -> String {
+        let miles = WorkoutUnits.miles
+        if !miles, metres.rounded() < 1000 { return "\(number(Int(metres.rounded()))) m" }
+        let value = miles ? metres / 1609.344 : metres / 1000
+        return value.formatted(.number.precision(.fractionLength(0...(miles && value < 1 ? 2 : 1)))) + (miles ? " mi" : " km")
     }
 
     /// "7 h 20 min", "8 h", "45 min".

@@ -160,12 +160,16 @@ struct WatchFaceScreen: View {
 /// The face the band shows now, large.
 private struct WatchFaceNowCard: View {
     @EnvironmentObject private var band: BandManager
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let current = band.faces?.current
         let styles = current.map { FaceCatalog.styleCount(id: $0.id) } ?? 0
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
         Card(tint: Palette.accent) {
-            HStack(alignment: .center, spacing: 18) {
+            layout {
                 WatchFacePicture(face: current, cornerRadius: 20)
                     .frame(width: 112)
                 VStack(alignment: .leading, spacing: 8) {
@@ -197,15 +201,24 @@ private struct WatchFaceNowCard: View {
 /// Every face on the band. Tapping one asks the band to show it, and the band confirms.
 private struct WatchFaceGridCard: View {
     @EnvironmentObject private var band: BandManager
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let columns = [GridItem(.adaptive(minimum: 92, maximum: 150), spacing: 14, alignment: .top)]
 
     var body: some View {
         Card {
             CardTitle(title: "Faces on your band", systemName: "square.grid.2x2", tint: Palette.accent)
             if let info = band.faces, !info.faces.isEmpty {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(info.faces, id: \.listKey) { face in
-                        WatchFaceTile(face: face)
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(info.faces, id: \.listKey) { face in
+                            WatchFaceTile(face: face, beside: true)
+                        }
+                    }
+                } else {
+                    LazyVGrid(columns: columns, spacing: 16) {
+                        ForEach(info.faces, id: \.listKey) { face in
+                            WatchFaceTile(face: face)
+                        }
                     }
                 }
                 Text(band.isReady ? "Tap a face to show it on your band." : "Connect your band to switch faces.")
@@ -240,13 +253,17 @@ private struct WatchFaceGridCard: View {
 private struct WatchFaceTile: View {
     @EnvironmentObject private var band: BandManager
     let face: WatchFaceCodec.Face
+    /// The name beside the picture instead of under it, for the large text sizes: a name needs more width than a column
+    /// of the grid has.
+    var beside = false
 
     var body: some View {
         let switching = face.sameEntry(as: band.switchingFace)
+        let layout = beside ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 8))
         Button {
             band.selectFace(face)
         } label: {
-            VStack(spacing: 8) {
+            layout {
                 WatchFacePicture(face: face, cornerRadius: 14)
                     .overlay {
                         if switching {
@@ -272,12 +289,15 @@ private struct WatchFaceTile: View {
                         RoundedRectangle(cornerRadius: 17, style: .continuous)
                             .strokeBorder(face.current ? Palette.accent : Color.clear, lineWidth: 2.5)
                     }
+                    .frame(width: beside ? 92 : nil)
                 Text(face.label)
                     .font(.footnote.weight(face.current ? .semibold : .regular))
                     .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .multilineTextAlignment(beside ? .leading : .center)
+                    .lineLimit(beside ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: beside ? .infinity : nil, alignment: .leading)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility4)
             }
         }
         .buttonStyle(.pressable)
@@ -318,6 +338,7 @@ private struct BandSettingSwitch: View {
 /// The band's screen: always on, waking, brightness, how long it stays on, and the music controls.
 private struct BandScreenCard: View {
     @EnvironmentObject private var band: BandManager
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var brightness: Double = 7
     @State private var dragging = false
 
@@ -387,9 +408,20 @@ private struct BandScreenCard: View {
         .disabled(level == nil || !band.isReady)
     }
 
-    @ViewBuilder
+    /// The choice stands beside its words, and under them at the large text sizes.
     private func timeoutRow(_ seconds: Int?) -> some View {
-        LabeledContent {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Screen timeout")
+                Text("How long the screen stays on after you look.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let seconds {
                 let choices = BandSettingsCodec.screenTimeoutChoices
                 let options = choices.contains(seconds) ? choices : (choices + [seconds]).sorted()
@@ -402,19 +434,12 @@ private struct BandScreenCard: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
+                .fixedSize()
                 .tint(Palette.accent)
                 .disabled(!band.isReady)
             } else {
                 Text("Not read yet")
                     .foregroundStyle(.secondary)
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Screen timeout")
-                Text("How long the screen stays on after you look.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

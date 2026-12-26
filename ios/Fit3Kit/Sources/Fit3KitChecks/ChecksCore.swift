@@ -18,6 +18,7 @@ func runCoreChecks() {
     CoreChecks.deletingLasts()
     CoreChecks.flights()
     CoreChecks.flightsAroundADeletion()
+    CoreChecks.midnightTwice()
     CoreChecks.stagesOfSplitNights()
     CoreChecks.readingsTogether()
     CoreChecks.olderFiles()
@@ -444,6 +445,13 @@ private enum CoreChecks {
             let there = calendar(newYork).dateComponents([.hour, .minute], from: s.clockDate(ms: nights[0].start))
             check(there.hour == 23 && there.minute == 30, "a night slept from 23:30 at home still reads 23:30")
             check(s.clockDate(ms: landed) == date(landed), "a time since the landing is just that time")
+            // The clocks there go forward on 14 March.
+            let spring = store(), woke = ist("2027-03-14 07:15")
+            spring.markSynced(date(woke + hour))
+            spring.timeZone = newYork
+            let read = calendar(newYork).dateComponents([.hour, .minute], from: spring.clockDate(ms: woke))
+            check(read.hour == 7 && read.minute == 15,
+                  "a morning at home reads right on the day the clocks change there")
             let habits = SleepHabits.make(s, now: date(landed))
             check(habits.bedtime?.typical == 690 && habits.wake?.typical == 1_125 && habits.bedtime?.spread == 0,
                   "the usual bedtime doesn't move with the flight")
@@ -501,6 +509,37 @@ private enum CoreChecks {
         check(t.clear(now: date(evening + hour)) && t.restore(copy, now: date(evening + 2 * hour)), "deleted and restored")
         t.addStepBins([steps(evening, 100)], now: date(evening + 3 * hour))
         check(t.daySummary("2026-12-11").steps == 100, "a new time zone is noted before everything is deleted")
+    }
+
+    /// Dubai to New York in the afternoon: midnight passes over the ocean, and once more after landing at 19:30.
+    static func midnightTwice() {
+        let dubai = TimeZone(identifier: "Asia/Dubai") ?? .current, landing = ms("2026-12-11T00:30:00Z")
+        let s = HealthStore(fileURL: nil, timeZone: dubai)
+        let times = (-96..<96).map { (i: Int) -> Int64 in landing + Int64(i) * 30 * minute }
+        for (i, at) in times.enumerated() {
+            s.timeZone = at < landing ? dubai : newYork
+            s.addStepBins([steps(at, i + 1)], now: date(at + minute))
+            s.addVitals([pulse(at, 60 + i % 20)], now: date(at + 20 * minute))
+            s.markSynced(date(at + 20 * minute))
+        }
+        let days = (8...13).map { (date: Int) -> String in String(format: "2026-12-%02d", date) }
+        let total = days.reduce(0) { $0 + s.daySummary($1).steps }
+        let wrong = days.filter { s.hourlySteps($0)?.reduce(0, +) != s.daySummary($0).steps }
+        check(total == times.count * (times.count + 1) / 2 && wrong.isEmpty,
+              "with midnight twice on the way, the hours of each day still add up to its steps")
+        check(days.reduce(0) { $0 + s.heartDay($1).buckets.count } == times.count,
+              "and each heart rate belongs to one day")
+
+        // Awake again after three and a half hours, at 4:30 in the morning there.
+        let start = ms("2026-12-11T06:00:00Z"), end = ms("2026-12-11T09:30:00Z")
+        s.addVitals([sleep(start, end, "first night")], now: date(landing + 2 * day))
+        check(s.sleepNight("2026-12-11")?.isNight == true && s.restingHeart("2026-12-11") != nil,
+              "a short first night there is a night, not a nap")
+        let nap = HealthStore(fileURL: nil, timeZone: dubai)
+        nap.addStepBins([steps(landing - 30 * minute, 1)], now: date(landing))
+        nap.timeZone = newYork
+        nap.addVitals([sleep(start + 8 * hour, end + 8 * hour, "after breakfast")], now: date(landing + 2 * day))
+        check(nap.sleepNight("2026-12-11")?.isNight == false, "and one from 9:00 to 12:30 there is a nap")
     }
 
     // MARK: Sleep stages
@@ -777,7 +816,17 @@ private enum CoreChecks {
             let s = store(), now = ist("2026-12-26 12:00"), later = now + ahead * day
             steady(s, last: ist("2026-12-26 00:00"), days: 5, now: now)
             s.addVitals([pulse(later, 80), sleep(later - 9 * hour, later - hour, "ahead")], now: date(later))
+            s.addVitals([VitalRecord(type: HealthCodec.DataType.stress, start: later, end: later, value: 30),
+                         VitalRecord(type: HealthCodec.DataType.spo2, start: later, end: later, value: 97)],
+                        now: date(later))
+            s.addSleepStages([SleepStageRecord(sleepId: "ahead", start: later - 9 * hour, end: later - hour,
+                                               kind: HealthCodec.SleepStageKind.deep)], now: date(later))
+            s.addSleepDetail([1], info: SleepDetailInfo(uuid: "d", sleepId: "ahead", at: later - 9 * hour, bytes: 1),
+                             now: date(later))
             s.addStepBins([steps(later, 30)], now: date(later))
+            s.addFloors([FloorRecord(at: later, floors: 1)], now: date(later))
+            s.addWorkouts([run("ahead", later - hour)], now: date(later))
+            s.timeZone = newYork
             s.markSynced(date(later), asked: date(later), full: true)
             let backup = TetherBackup(created: date(now), app: "build 42", health: s.backupHealth(now: date(now)),
                                       profile: UserProfile(), goals: ActivityGoals(), photo: nil)

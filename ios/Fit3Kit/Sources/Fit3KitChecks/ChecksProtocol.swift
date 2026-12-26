@@ -13,6 +13,7 @@ func runChecksProtocol() {
     batteryChecks()
     logChecks()
     earlierLogChecks()
+    serialNumberChecks()
     brokenTransferChecks()
     futureSyncChecks()
 }
@@ -594,6 +595,40 @@ private func earlierLogChecks() {
     let log = rig.logs.joined(separator: "\n")
     check(rig.logs.count > 100 && BandSession.withoutReadings(log) == log,
           "a log written without readings stays as it is")
+}
+
+/// The band's answer about itself, in the order a real one has it: the log keeps its software version and leaves out
+/// its serial number, and an earlier build's log loses it.
+private func serialNumberChecks() {
+    let version: [UInt8] = [1, 12] + Array("R390XXU0AZE2".utf8)
+    let serial = Array("R0XX000X00X".utf8)
+    var rest: [UInt8] = [2, 11] + Array("Galaxy Fit3".utf8)
+    rest += [3] + Array("SM-R390".utf8) + [4, 1, 5] + serial + [6] + Array("SM-R390XXXXXXX".utf8)
+    let answer: [UInt8] = [0x41] + version + rest
+    let head = "RX OOBE " + ([0x41] + version).hex + "…"
+
+    let rig = SessionRig()
+    rig.link()
+    rig.say(SapService.oobe, answer)
+    check(rig.session.firmware == "R390XXU0AZE2" && rig.logs.contains(head + " (\(answer.count) bytes)"),
+          "the band's answer about itself is logged up to its software version")
+    // The same without the version in front: nothing says then where the serial number is.
+    rig.say(SapService.oobe, [0x41] + rest)
+    check(rig.logs.contains("RX OOBE 4102… (\(rest.count + 1) bytes)"), "in another order, by its first two bytes")
+    rig.say(SapService.oobe, [0x42] + version + rest)
+    check(rig.logs.contains("RX OOBE " + Array(([0x42] + version + rest).prefix(60)).hex + "…"),
+          "the band's other setup answers stay whole")
+    let telling = rig.logs.filter { !$0.contains("RX OOBE 42") && $0.contains(serial.hex) }
+    check(telling.isEmpty, "no line holds the serial number (\(telling))")
+
+    let time = "2026-12-20 10:00:00.000  "
+    let old = time + "RX OOBE " + Array(answer.prefix(60)).hex + "…"
+    let clean = BandSession.withoutReadings(old)
+    check(old.contains(serial.hex) && clean == time + head,
+          "an earlier build's log loses it and keeps the version (\(clean))")
+    check(BandSession.withoutReadings(clean) == clean, "once is enough")
+    let others = ["RX OOBE 41", "RX OOBE 41010c", "RX OOBE 4201000200", "TX OOBE 01040200000005000e"].map { time + $0 }
+    check(others.allSatisfy { BandSession.withoutReadings($0) == $0 }, "the other lines of the setup stay as they are")
 }
 
 // MARK: Syncs

@@ -757,21 +757,24 @@ public final class BandSession {
     /// A message's bytes for the log. Notifications and calls carry message text, names and numbers, the
     /// forecast names the place and the music screen gets the song, so only their first bytes and size are
     /// logged; their short acknowledgements, states and requests in full. Health data and the daily goals are
-    /// logged up to where their values start.
+    /// logged up to where their values start, and the band's answer about itself up to its serial number.
     static func preview(_ service: Int, _ m: [UInt8]) -> String {
         let personal = [SapService.notifications, SapService.call, SapService.weather, SapService.media]
         if personal.contains(service) && m.count > 12 {
             return Array(m.prefix(2)).hex + "… (\(m.count) bytes)"
         }
-        if service == SapService.health, let start = HealthCodec.lengthBeforeReadings(m), m.count > start {
+        let start: Int? = service == SapService.health ? HealthCodec.lengthBeforeReadings(m)
+            : service == SapService.oobe ? OobeCodec.lengthBeforeSerial(m) : nil
+        if let start, m.count > start {
             return Array(m.prefix(start)).hex + "… (\(m.count) bytes)"
         }
         return Array(m.prefix(60)).hex + (m.count > 60 ? "…" : "")
     }
 
-    /// A log from an earlier build without what the band measured. Those builds logged the first 60 bytes of every
-    /// health message, and 40 of a frame they couldn't read: these are cut where the readings start, as `preview` and
-    /// `receive` do. Every other line stays as it is, and so does a line that is cut already.
+    /// A log from an earlier build without what the band measured and without its serial number. Those builds logged
+    /// the first 60 bytes of such a message, and 40 of a frame they couldn't read: these are cut where the readings or
+    /// the serial number start, as `preview` and `receive` do. Every other line stays as it is, and so does a line
+    /// that is cut already.
     public static func withoutReadings(_ log: String) -> String {
         log.split(separator: "\n", omittingEmptySubsequences: false).map(cutReadings).joined(separator: "\n")
     }
@@ -779,14 +782,16 @@ public final class BandSession {
     private static func cutReadings(_ line: Substring) -> String {
         // The bytes follow the message's name, or the reason in brackets why the frame couldn't be read.
         let health = line.range(of: "RX HEALTH ") ?? line.range(of: "TX HEALTH ")
+        let setup = line.range(of: "RX OOBE ")
         let unread = line.contains("RX undecodable (") ? line.range(of: ") ", options: .backwards) : nil
-        guard let start = (health ?? unread)?.upperBound else { return String(line) }
+        guard let start = (health ?? setup ?? unread)?.upperBound else { return String(line) }
         let hex = line[start...].prefix { $0.isHexDigit }
-        // The first 12 bytes, and whether more follow, say where the readings start.
+        // The first 12 bytes, and whether more follow, say where the readings or the serial number start.
         guard let bytes = parseHexBytes(String(hex.prefix(min(26, hex.count / 2 * 2)))) else { return String(line) }
-        let kept = health == nil ? SapCodec.frameHeader(bytes, transportMtu: 500).count
-            : HealthCodec.lengthBeforeReadings(bytes) ?? bytes.count
-        guard bytes.count > kept else { return String(line) }
+        let length: Int? = health != nil ? HealthCodec.lengthBeforeReadings(bytes)
+            : setup != nil ? OobeCodec.lengthBeforeSerial(bytes)
+            : SapCodec.frameHeader(bytes, transportMtu: 500).count
+        guard let kept = length, hex.count / 2 > kept else { return String(line) }
         let rest = line[hex.endIndex...].drop { $0 == "…" }
         return "\(line[..<start])\(hex.prefix(kept * 2))…\(rest)"
     }

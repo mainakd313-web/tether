@@ -54,7 +54,9 @@ struct LocalTime {
     /// The local day of `ms`, "YYYY-MM-DD".
     func day(_ ms: Int64) -> String { HealthStore.dayKey(ms: ms, calendar(at: ms)) }
 
-    /// Unix ms of the start and end of a local day. A day with a flight in it is longer or shorter than 24 hours.
+    /// Unix ms of the start and end of a local day. A day with a flight in it is longer or shorter than 24 hours. On a
+    /// flight west midnight can pass twice, and then the days on both sides of it overlap: `day` says which of them a
+    /// moment belongs to.
     func span(ofDay key: String) -> (start: Int64, end: Int64)? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }

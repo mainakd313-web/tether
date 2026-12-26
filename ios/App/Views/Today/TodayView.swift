@@ -116,7 +116,8 @@ private struct TodayScreen: View {
             TodaySyncCard(onOpenBand: onOpenBand)
         } else {
             HealthCardLink(.steps, zoom: zoom) {
-                ActivityCard(activity: snapshot.activity, hours: snapshot.hours, currentHour: snapshot.currentHour)
+                ActivityCard(activity: snapshot.activity, hours: snapshot.hours, currentHour: snapshot.currentHour,
+                             known: snapshot.knowsToday)
             }
         }
     }

@@ -351,7 +351,7 @@ final class BandManager: NSObject, ObservableObject {
         central?.stopScan()
         guard link == .searching else { return }
         if found.isEmpty && timedOut {
-            setLink(.noBand, "No band found. Wake the band's screen, keep it next to the iPhone and search again.")
+            setLink(.noBand, Self.noneFound)
         } else {
             setLink(.noBand, found.isEmpty ? "Choose your band to connect it." : "Choose your band from the list.")
         }
@@ -1385,6 +1385,9 @@ final class BandManager: NSObject, ObservableObject {
         Task { @MainActor in AppleHealth.shared.dataReplaced() }
         if syncing || session.phase == .ready { reconnectFresh() }
     }
+
+    /// What a search says that ended without a band.
+    static let noneFound = "No band found. Wake the band's screen, keep it next to your iPhone and search again."
 
     // MARK: Helpers
 

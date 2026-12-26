@@ -8,6 +8,7 @@ import UIKit
 struct VersionSheet: View {
     @ObservedObject private var updates = UpdateCheck.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var copied = false
 
     var body: some View {
@@ -39,8 +40,11 @@ struct VersionSheet: View {
     // MARK: - This build and the newest one
 
     private var statusCard: some View {
-        Card {
-            HStack(spacing: 14) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return Card {
+            layout {
                 GlowIcon(systemName: updates.available == nil ? "checkmark.seal.fill" : "arrow.down.circle.fill",
                          tint: Palette.accent, size: 44)
                 VStack(alignment: .leading, spacing: 3) {
@@ -127,7 +131,7 @@ struct VersionSheet: View {
                       systemName: "arrow.down.app.fill", tint: Palette.accent)
             InstallSteps(button: installTitle)
             InstallButton(title: installTitle, prominent: updates.available != nil || UpdateCheck.endsSoon())
-            DisclosureGroup("If it doesn't work") {
+            DisclosureGroup {
                 VStack(alignment: .leading, spacing: 10) {
                     trouble("Nothing happens in a-Shell mini: something else still runs there. Swipe a-Shell mini away, then tap the button again.")
                     trouble("It asks for your Apple Account: sign in there, with the account you used the first time.")
@@ -144,6 +148,9 @@ struct VersionSheet: View {
                     .sensoryFeedback(.success, trigger: copied) { _, isCopied in isCopied }
                 }
                 .padding(.top, 8)
+            } label: {
+                Text("If it doesn't work")
+                    .multilineTextAlignment(.leading)
             }
             .font(.subheadline.weight(.semibold))
             .tint(Palette.accent)

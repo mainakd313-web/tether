@@ -194,8 +194,10 @@ Swift Charts, in the metric's colour:
 - Bars have rounded tops (`.cornerRadius(5)`) and a `LinearGradient` from the metric's `…Glow` colour at
   the top to its main colour. The current bar (today, this hour) is full strength and the others at 0.55.
 - Detail charts have `.caption` axis labels and hairline grid lines (`Palette.hairline`). A label for every day
-  stands in the middle of its day; dates a week apart stand where their day starts (`healthDayAxis`). Small charts
-  in cards have no axes.
+  stands in the middle of its day; dates a week apart stand where their day starts (`healthDayAxis`). A chart of
+  the last days runs to the end of today, not to this moment, or today would have no label
+  (`HealthRules.chartSpan`). A sleep's stage chart has a time every second hour; every hour when the sleep is under
+  4 hours, and every 15 minutes when it's under one. Small charts in cards have no axes.
 - Pressing and dragging selects a value (`chartXSelection`) and shows it above the chart, with
   `.sensoryFeedback(.selection, trigger:)`.
 - A typical range is a `RectangleMark` band in the metric's colour at 0.12 behind the data.
@@ -215,7 +217,8 @@ Say what a reading means, plainly, without diagnosing:
   time in bed). Stages Tether worked out itself (the band sends none) always say "Estimated by Tether";
   the band's own sleep time is never changed by them. Times awake and efficiency show only for a night where
   something tells the time awake: its stages, or a gap between its parts. A night without stages says why.
-- A stage's share is of the time asleep. The time awake shows its minutes only.
+- A stage's share is of the time asleep. The time awake shows its minutes only: the awake stages and the gaps
+  between the night's parts, the same time that efficiency and the wake-ups count.
 - A sleep belongs to the day it ended on. The day's night is its longest sleep that counts as one: 4 hours or
   more; or 30 minutes or more between midnight and 6:00; or 2 hours or more begun before 9:00. Any other sleep is
   a nap, and a day with only naps has no night. Parts up to 90 minutes apart are one sleep, up to 3 hours apart

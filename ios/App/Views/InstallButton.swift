@@ -89,6 +89,8 @@ struct InstallSteps: View {
 struct NumberedStep: View {
     private let number: Int
     private let text: String
+    @ScaledMetric(relativeTo: .footnote) private var circle: CGFloat = 22
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ number: Int, _ text: String) {
         self.number = number
@@ -96,11 +98,14 @@ struct NumberedStep: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        layout {
             Text("\(number)")
                 .font(.footnote.weight(.bold).monospacedDigit())
                 .foregroundStyle(Palette.accent)
-                .frame(width: 22, height: 22)
+                .frame(width: circle, height: circle)
                 .background(Palette.accent.opacity(0.16), in: Circle())
             Text(text)
                 .font(.subheadline)

@@ -128,13 +128,15 @@ struct HeartVitalCard: View {
     }
 }
 
-/// Today's heart rate as a thin line, without axes.
+/// Today's heart rate as a thin line, without axes. It follows the time that passed and not the clock, which a flight
+/// west sets back: the line would run over itself then.
 struct HeartSparkline: View {
     let day: HeartDayDetail
 
     var body: some View {
-        Chart(day.points) { point in
-            LineMark(x: .value("Time", point.at), y: .value("Heart rate", point.average))
+        let points = day.points.sorted { $0.id < $1.id }
+        Chart(points) { point in
+            LineMark(x: .value("Time", Format.date(point.id)), y: .value("Heart rate", point.average))
                 .interpolationMethod(.catmullRom)
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 .foregroundStyle(Palette.heart)

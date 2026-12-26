@@ -25,8 +25,14 @@ struct HeartDetailView: View {
                               onForward: { withMotion(Motion.snappy) { daysBack -= 1 } })
                 .padding(.top, 6)
             if detail.points.isEmpty {
-                HealthEmptyState(systemName: "heart.fill", title: "No heart rate for this day",
-                                 message: "Wear your band to see your heart rate here.", tint: Palette.heart)
+                let waiting = daysBack == 0 && !snapshot.knowsToday
+                HealthEmptyState(systemName: "heart.fill",
+                                 title: waiting ? "Nothing from today yet"
+                                     : daysBack == 0 ? "No heart rate yet today" : "No heart rate for this day",
+                                 message: waiting
+                                     ? "Your band hasn't synced today. Your heart rate shows here after the next sync."
+                                     : "Wear your band to see your heart rate here.",
+                                 tint: Palette.heart)
                     .scrollReveal()
             } else {
                 HeartDayCard(detail: detail)

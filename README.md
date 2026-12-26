@@ -63,7 +63,7 @@ On a Mac with Xcode, `brew install xcodegen`, then run `xcodegen generate` in `i
 
 ## The web page
 
-The page is `index.html` with `fonts/` and `icons/`; `iphone/` sends old links to it. [.github/workflows/pages.yml](.github/workflows/pages.yml) publishes those files, with `LICENSE` and `NOTICE.md`, to GitHub Pages, which is free. `node tools/make-icons.mjs` remakes the icons.
+The page is `index.html` with `fonts/` and `icons/`; `iphone/` sends old links to it. [.github/workflows/pages.yml](.github/workflows/pages.yml) publishes those files, with `LICENSE`, `NOTICE.md`, the helper its button runs (`tools/siboot/tether.sh` and `tether.py`) and a copy of the newest `Tether.ipa`, to GitHub Pages, which is free. `node tools/make-icons.mjs` remakes the icons.
 
 ## License
 
