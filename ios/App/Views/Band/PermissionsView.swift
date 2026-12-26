@@ -10,7 +10,7 @@ struct PermissionsView: View {
             VStack(alignment: .leading, spacing: Spacing.cards) {
                 Text("Tether asks only for what it needs. You can change these any time in Settings.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     .appearReveal(0)

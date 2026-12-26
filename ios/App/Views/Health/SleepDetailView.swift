@@ -152,7 +152,7 @@ private struct SleepStagesCard: View {
             if night.estimated {
                 Text("Estimated by Tether from your band's heart and movement readings.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             SleepStagesChart(night: night)
@@ -179,7 +179,7 @@ private struct SleepStagesChart: View {
         .healthHourAxis(every: labels.every, labels.unit)
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
-                AxisValueLabel().font(.caption)
+                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .frame(height: 190)
@@ -237,7 +237,7 @@ private struct SleepStageRow: View {
             }
             Text(verbatim: time)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         }
         .font(.body)
         .accessibilityElement(children: .combine)
@@ -273,7 +273,7 @@ private struct SleepNotesCard: View {
                  ? "Written by Tether's rules from its estimate of your stages, so take them as a rough guide."
                  : "Written by Tether's rules from your band's stages.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -384,7 +384,7 @@ private struct SleepWeekChart: View {
                 AxisValueLabel {
                     if let hours = value.as(Double.self) {
                         let minutes = Int((hours * 60).rounded())
-                        Text(minutes == 0 ? "0h" : Format.shortDuration(minutes))
+                        Text(minutes == 0 ? "0h" : Format.shortDuration(minutes)).foregroundStyle(Palette.quiet)
                     }
                 }
                 .font(.caption)

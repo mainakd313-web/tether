@@ -9,14 +9,14 @@ struct LogView: View {
             VStack(alignment: .leading, spacing: Spacing.cards) {
                 Text("What Tether and your band said to each other, newest first. Share it when something isn't working.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                 if logbook.lines.isEmpty {
                     Card {
                         Text("Nothing logged yet. Tether writes here as it connects to your band.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.quiet)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {

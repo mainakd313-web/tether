@@ -29,7 +29,7 @@ struct ActivityCard: View {
             if !known {
                 Text("Nothing from today yet. It comes with the next sync.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             } else if hours.contains(where: { $0.steps > 0 }) {
                 StepsHourBars(hours: hours, currentHour: currentHour)
@@ -45,13 +45,13 @@ struct ActivityCard: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         return layout {
             VStack(alignment: .leading, spacing: 2) {
-                RollingNumber(value: activity.steps, font: nil, tint: known ? Palette.steps : Color.secondary)
+                RollingNumber(value: activity.steps, font: nil, tint: known ? Palette.steps : Palette.quiet)
                     .numberFont(size: 48)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text("of \(Format.number(stepsGoal)) steps")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
@@ -136,7 +136,7 @@ private struct ActivityMetrics: View {
     }
 
     private func cell(_ item: HealthStat) -> some View {
-        Metric(value: item.value, label: item.label, tint: known ? item.tint : Color.secondary)
+        Metric(value: item.value, label: item.label, tint: known ? item.tint : Palette.quiet)
     }
 
     /// Always four, in this order.

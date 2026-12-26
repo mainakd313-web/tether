@@ -140,7 +140,7 @@ struct OnboardingHeader: View {
             if let line {
                 Text(line)
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

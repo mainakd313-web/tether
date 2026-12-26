@@ -240,7 +240,7 @@ private struct TodaySyncCard: View {
         if let words {
             Text(words)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -286,7 +286,7 @@ private struct TodayFooter: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Palette.quiet)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.top, 4)

@@ -65,7 +65,7 @@ struct WeekCard: View {
                       tint: Palette.steps, opens: true)
             Text(WeekWords.caption(report))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
             VStack(spacing: 14) {
                 WeekMetricRow(systemName: "figure.walk", tint: Palette.steps, title: "Steps", value: steps,
                               noValue: report.noData, change: report.stepsChange)
@@ -80,7 +80,7 @@ struct WeekCard: View {
             if let highlight {
                 Text(highlight)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -126,12 +126,12 @@ private struct WeekMetricRow: View {
                     Text(value ?? noValue)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(value == nil ? Color.secondary : Color.primary)
+                        .foregroundStyle(value == nil ? Palette.quiet : Color.primary)
                 }
                 if let change {
                     Text(WeekWords.sentence(change))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -286,14 +286,14 @@ private struct WeekBarsChart: View {
             if let goal {
                 RuleMark(y: .value("Goal", goal))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
         }
         .chartLegend(.hidden)
         .chartYScale(domain: 0...top)
         .chartXAxis {
             AxisMarks { _ in
-                AxisValueLabel().font(.caption)
+                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .chartYAxis {
@@ -301,7 +301,7 @@ private struct WeekBarsChart: View {
                 AxisGridLine().foregroundStyle(Palette.hairline)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text(label(number)).font(.caption)
+                        Text(label(number)).font(.caption).foregroundStyle(Palette.quiet)
                     }
                 }
             }
@@ -338,7 +338,7 @@ private struct WeekLegend: View {
             if before { item(Color.secondary.opacity(0.3), "The week before") }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Palette.quiet)
         .accessibilityHidden(true)
     }
 
@@ -361,7 +361,7 @@ private struct WeekLine: View {
         NameAndValue {
             Text(label)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         } value: {
             Text(value)
                 .font(.subheadline.weight(.semibold))
@@ -439,13 +439,13 @@ private struct ReportSleepCard: View {
                 if let change = report.sleepChange {
                     Text(WeekWords.sentence(change) + ".")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(report.noNights)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -482,7 +482,7 @@ private struct ReportHeartCard: View {
             }
             Text(note)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -540,7 +540,7 @@ private struct WeekHeartChart: View {
         .chartYScale(domain: low...high)
         .chartXAxis {
             AxisMarks { _ in
-                AxisValueLabel().font(.caption)
+                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .healthValueAxis()
@@ -568,7 +568,7 @@ private struct ReportStreaksCard: View {
             }
             Text("Today joins a streak once it reaches the goal. Change your goals in your profile.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -593,11 +593,11 @@ private struct WeekStreakRow: View {
                     Text(WeekWords.streak(streak.current, unit: unit))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(streak.current > 0 ? Color.primary : Color.secondary)
+                        .foregroundStyle(streak.current > 0 ? Color.primary : Palette.quiet)
                 }
                 Text(detail)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

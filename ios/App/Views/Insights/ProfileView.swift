@@ -67,7 +67,7 @@ private struct ProfileHeader: View {
                 if let line = Self.summary(profile) {
                     Text(line)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                 }
                 if let score = status.score, let level = status.level {
                     Text("Health status \(score) out of 100, \(level.name.lowercased())")
@@ -84,7 +84,7 @@ private struct ProfileHeader: View {
             if let problem {
                 Text(problem)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -206,7 +206,7 @@ private struct ProfileAboutCard: View {
             Text("Your birthday sets your heart rate zones, and your height and weight give your body mass index. "
                  + "Sex is only printed in a report for your doctor.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -270,7 +270,7 @@ private struct ProfileGoalsCard: View {
             Text("Today's rings and charts use these goals, and your health status measures your steps and sleep "
                  + "against them. Tether sends your steps, active time and calorie goals to your band too.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: steps) { GoalSync.shared.changed() }
@@ -316,7 +316,7 @@ private struct ProfileHeartCard: View {
                     ProfileRow("Maximum heart rate") {
                         Text(estimate.map { "\($0) bpm" } ?? "Add your birthday")
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.quiet)
                     }
                 }
             }
@@ -330,7 +330,7 @@ private struct ProfileHeartCard: View {
             }
             Text(note(estimate: estimate))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -367,7 +367,7 @@ private struct ProfileZoneRow: View {
                         .font(.subheadline.weight(.semibold))
                     Text(zone.name)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                 }
             } value: {
                 Text("\(zone.low)-\(zone.high) bpm")
@@ -394,7 +394,7 @@ private struct ProfileStatusCard: View {
                                 .font(.subheadline.weight(.semibold))
                             Text(Self.explanation(part))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Palette.quiet)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -404,7 +404,7 @@ private struct ProfileStatusCard: View {
             Text("80 and up is great, 60 to 79 good, 40 to 59 fair and under 40 low. A part without data leaves its "
                  + "share to the others. It's a rough guide from your band's numbers, not a medical score.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -429,7 +429,7 @@ private struct ProfileFooter: View {
             Text("Your profile stays on this iPhone, except in backups you turn on and reports you share. Only your "
                  + "step, active time and calorie goals go to your band.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if !profiles.profile.isEmpty || profiles.photo != nil {
@@ -483,7 +483,7 @@ private struct ProfileValueLabel: View {
         } value: {
             Text(value)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         }
     }
 }

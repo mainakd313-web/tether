@@ -91,12 +91,12 @@ struct HealthHero<Number: View>: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(caption)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
             number
             if let detail {
                 Text(detail.unbroken)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -143,7 +143,7 @@ struct HealthFigure<Number: View>: View {
             if let unit {
                 Text(unit)
                     .font(.system(.title3, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
         }
     }
@@ -156,7 +156,7 @@ struct HealthNoNumber: View {
     var body: some View {
         Text(text)
             .font(.system(.title, design: .rounded, weight: .bold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.quiet)
             .padding(.vertical, 8)
     }
 }
@@ -238,7 +238,7 @@ struct HealthChartCallout: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
             Text(value)
                 .font(.rowNumber)
                 .monospacedDigit()
@@ -264,7 +264,7 @@ struct HealthEmptyState: View {
                     .font(.headline)
                 Text(message)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -300,20 +300,20 @@ struct HealthRangeCard: View {
                 if !typeSize.isAccessibilitySize {
                     Spacer(minLength: 8)
                 }
-                Chip(text: level, tint: stale ? .secondary : levelTint)
+                Chip(text: level, tint: stale ? Palette.quiet : levelTint)
             }
-            RangeBar(value: Double(value), scale: scale, normal: typical, tint: stale ? .secondary : tint, unit: unit)
+            RangeBar(value: Double(value), scale: scale, normal: typical, tint: stale ? Palette.quiet : tint, unit: unit)
             HStack {
                 Text("\(Int(scale.lowerBound))\(unit)")
                 Spacer()
                 Text("\(Int(scale.upperBound))\(unit)")
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.quiet)
             .accessibilityHidden(true)
             Text(advice.unbroken)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -340,7 +340,7 @@ struct HealthStatsCard: View {
             if let note {
                 Text(note.unbroken)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -362,7 +362,7 @@ struct HealthDisclaimer: View {
     var body: some View {
         Text(text)
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.quiet)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 6)

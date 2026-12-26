@@ -242,7 +242,7 @@ struct BandRowLabel: View {
             if let subtitle {
                 Text(subtitle)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -271,7 +271,7 @@ struct BandFooter: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Palette.quiet)
         .frame(maxWidth: .infinity)
         .padding(.top, 12)
         .accessibilityElement(children: .combine)

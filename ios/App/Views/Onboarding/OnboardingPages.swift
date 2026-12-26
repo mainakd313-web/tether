@@ -18,7 +18,7 @@ struct OnboardingWelcomePage: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("Tether keeps your band connected, syncs your health data and sends your notifications to it. It's free.")
                         .font(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .multilineTextAlignment(.center)
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -192,7 +192,7 @@ struct OnboardingBandCard: View {
             if link != .ready {
                 Text(band.statusText)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             BandConnectionState()

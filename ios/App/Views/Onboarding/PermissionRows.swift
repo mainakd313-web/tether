@@ -50,7 +50,7 @@ struct PermissionRow: View {
                         .font(.headline)
                     Text(kind.why)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,7 +98,7 @@ struct PermissionRow: View {
         switch state {
         case .allowed: return Palette.accent
         case .denied: return Color.orange
-        case .notAsked: return Color.secondary
+        case .notAsked: return Palette.quiet
         }
     }
 
