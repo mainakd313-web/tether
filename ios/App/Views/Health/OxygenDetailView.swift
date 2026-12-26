@@ -41,7 +41,7 @@ private struct OxygenHeader: View {
         if let latest {
             HealthHero(caption: "Latest", detail: HealthWords.measured(latest)) {
                 HealthNumber(value: latest.value, unit: "%",
-                             tint: HealthWords.isStale(latest.at) ? .secondary : Palette.oxygen)
+                             tint: HealthWords.isStale(latest.at) ? Palette.quiet : Palette.oxygen)
             }
         } else {
             HealthHero(caption: "Latest", detail: "Measure blood oxygen on your band to see it here.") {

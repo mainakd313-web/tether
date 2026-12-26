@@ -105,7 +105,7 @@ struct NotificationSetupStatusContent: View {
                         .foregroundStyle(Color.orange)
                 }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
             }
             if summary.isWorking {
                 sendButton
@@ -116,7 +116,7 @@ struct NotificationSetupStatusContent: View {
             }
             Text("Tap it, then lock your iPhone. In about 5 seconds Tether sends itself a test notification. If the shortcut works, it shows on your band.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -210,7 +210,7 @@ struct NotificationSetupWhyCard: View {
             CardTitle(title: "Why two shortcuts", systemName: "questionmark.circle", tint: Color.gray)
             Text("iOS doesn't let any app read other apps' notifications or make shortcuts for you, so you make two shortcuts once. It takes about 5 minutes, and Tether checks that they work. Shortcuts can occasionally miss a notification, most often after your iPhone has been locked for a long time.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -233,11 +233,11 @@ struct NotificationKeepAliveCard: View {
             .tint(Palette.accent)
             Text("Keeps Tether awake in the background so notifications and calls reach your band faster, and new sleep and steps come in every 20 minutes. Uses a little more battery.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
             Text("If calls you miss don't show on the band, turn off Live Voicemail: Settings, Apps, Phone, Live Voicemail.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
             if keepAlive.pausedForLowPower {
                 Label {
@@ -248,7 +248,7 @@ struct NotificationKeepAliveCard: View {
                         .foregroundStyle(Color.orange)
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
             }
         }
     }

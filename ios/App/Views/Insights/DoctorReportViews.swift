@@ -17,7 +17,7 @@ struct DoctorReportCard: View {
                 Text("A PDF of your last two or four weeks: resting heart rate, sleep, blood oxygen, stress, steps "
                      + "and workouts. You see it first, then choose who gets it.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(.primary)
@@ -52,7 +52,7 @@ struct DoctorReportView: View {
             Text("The PDF stays on this iPhone until you share it. Tether isn't a medical device: readings come from "
                  + "your band and can be off.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -728,13 +728,13 @@ private extension View {
         chartXAxis {
             AxisMarks(values: .stride(by: .day, count: days > 14 ? 7 : 2)) { _ in
                 AxisGridLine().foregroundStyle(DoctorReportInk.rule)
-                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.system(size: 7))
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.system(size: 7)).foregroundStyle(Palette.quiet)
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisGridLine().foregroundStyle(DoctorReportInk.rule)
-                AxisValueLabel().font(.system(size: 7))
+                AxisValueLabel().font(.system(size: 7)).foregroundStyle(Palette.quiet)
             }
         }
     }

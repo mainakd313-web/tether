@@ -843,6 +843,7 @@ final class BandManager: NSObject, ObservableObject {
         for (_, done) in waiters { done(outcome) }
         endHold(.sync)
         endHold(.link)
+        session.syncTimeIfNeeded()
         if outcome == .completed {
             refreshBatteryIfStale()
             sendGoalsIfNeeded()
@@ -1535,9 +1536,9 @@ final class BandManager: NSObject, ObservableObject {
 
     @objc private func clockChanged() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.session.phase == .ready else { return }
-            self.log("the iPhone's time, time zone or region changed; setting the band's clock")
-            self.syncBandClock()
+            // While the band is still being set up, it's told as soon as it's ready.
+            guard let self, self.syncBandClock() else { return }
+            self.log("the iPhone's time, time zone or region changed; set the band's clock")
         }
     }
 

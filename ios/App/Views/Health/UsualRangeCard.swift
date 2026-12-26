@@ -35,14 +35,14 @@ struct UsualRangeCard: View {
             if rows.isEmpty {
                 Text(waiting)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                 let needed = HealthAdvisor.minNormalDays
                 if daysOfData < needed {
                     ScoreBar(fraction: Double(daysOfData) / Double(needed), tint: tint)
                     Text("\(daysOfData) of \(needed) \(unit) so far")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .monospacedDigit()
                 }
             } else {
@@ -53,7 +53,7 @@ struct UsualRangeCard: View {
                 }
                 Text("The middle of your last 4 weeks, and the range 8 in 10 of those days fell in.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -88,7 +88,7 @@ private struct UsualRowView: View {
                 .accessibilityHidden(true)
             Text(words.unbroken)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -134,7 +134,7 @@ private struct UsualRowView: View {
         case .above: text = row.byNow ? "Ahead of usual" : "Above usual"
         }
         let concern = normal.metric == .restingHeart ? status == .above : status == .below
-        return (text, concern ? Palette.statusFair : Color.secondary)
+        return (text, concern ? Palette.statusFair : Palette.quiet)
     }
 
     /// The range in the middle with room either side, wide enough for the dot.

@@ -103,7 +103,7 @@ struct WorkoutsCard: View {
                 Text("Start a workout on your band. After the next sync it shows here, with your heart rate zones, "
                      + "pace and splits.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 WorkoutRows(workouts: Array(workouts.prefix(3)))
@@ -112,7 +112,7 @@ struct WorkoutsCard: View {
                         HStack {
                             Text("See all \(workouts.count) workouts")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Palette.active)
+                                .foregroundStyle(Palette.active.ink)
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
                                 .font(.footnote.weight(.semibold))
@@ -165,7 +165,7 @@ private struct WorkoutRow: View {
                         .foregroundStyle(.primary)
                     Text(WorkoutFormat.when(workout))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                 }
             } value: {
                 VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
@@ -177,7 +177,7 @@ private struct WorkoutRow: View {
                         Text(detail)
                             .font(.caption)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.quiet)
                     }
                 }
             }
@@ -316,7 +316,7 @@ private struct WorkoutScreen: View {
                 Text("Part of this workout's record is in a form Tether can't read yet. Tether kept a copy, so a later "
                      + "version can show the rest.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -472,6 +472,7 @@ private struct WorkoutHeartChart: View {
                     if let minutes = value.as(Double.self) {
                         Text("\(Int(minutes.rounded())) min")
                             .font(.caption)
+                            .foregroundStyle(Palette.quiet)
                     }
                 }
             }
@@ -506,20 +507,20 @@ private struct WorkoutZonesCard: View {
                     if times.below > 0 {
                         WorkoutZoneRow(title: "Below zone 1", name: nil, range: "Under \(zones.first?.low ?? 0) bpm",
                                        seconds: times.below, percent: percents.last ?? 0, total: times.total,
-                                       tint: Color.secondary)
+                                       tint: Palette.quiet)
                     }
                 }
                 Text((ownMax ? "Zones are shares of the maximum heart rate you set, \(maxHeart) bpm."
                              : "Zones are shares of your maximum heart rate, \(maxHeart) bpm, estimated from your age. "
                                  + "You can set your own in your profile.").unbroken)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Add your birthday to your profile, or set your own maximum heart rate there, to see the time you "
                      + "spent in each zone.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                 NavigationLink(value: HealthRoute.profile) {
                     Text("Open your profile")
@@ -556,7 +557,7 @@ private struct WorkoutZoneRow: View {
             Text("\(range), \(percent)% of the time")
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
@@ -566,7 +567,7 @@ private struct WorkoutZoneRow: View {
     private var heading: Text {
         let number = Text(title).font(.subheadline.weight(.semibold))
         guard let name else { return number }
-        return Text("\(number) \(Text(name).font(.subheadline).foregroundStyle(.secondary))")
+        return Text("\(number) \(Text(name).font(.subheadline).foregroundStyle(Palette.quiet))")
     }
 
     private var spokenLabel: String {
@@ -631,7 +632,7 @@ private struct WorkoutSplitsCard: View {
             }
             Text(note)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

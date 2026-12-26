@@ -191,7 +191,7 @@ extension View {
 struct Chip: View {
     let text: String
     var systemName: String? = nil
-    var tint: Color = .secondary
+    var tint: Color = Palette.quiet
 
     var body: some View {
         HStack(spacing: 4) {
@@ -199,7 +199,7 @@ struct Chip: View {
             Text(text)
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(tint)
+        .foregroundStyle(tint.ink)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(tint.opacity(0.14), in: Capsule())
@@ -267,7 +267,7 @@ struct ValueText: View {
                 .foregroundStyle(tint ?? .primary)
                 .contentTransition(.numericText())
             if let unit {
-                Text(unit).font(.unit).foregroundStyle(.secondary)
+                Text(unit).font(.unit).foregroundStyle(Palette.quiet)
             }
         }
         .lineLimit(large ? 1 : nil)

@@ -27,6 +27,7 @@ final class Logbook: ObservableObject {
         fileURL = dir.appendingPathComponent("tether-log.txt")
         stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.timeZone = .autoupdatingCurrent   // follows a flight while Tether runs
         stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
         if FileManager.default.fileExists(atPath: fileURL.path) { protectFile() }
         removeReadings()

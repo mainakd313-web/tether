@@ -44,7 +44,7 @@ private struct ConnectHelpStatus: View {
             if link != .ready {
                 Text(band.statusText)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
                     band.tryAgain()

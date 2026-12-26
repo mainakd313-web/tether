@@ -19,7 +19,7 @@ struct AppleHealthView: View {
                     .appearReveal(0)
                 Text("Tether writes only its own data to Apple Health. It never reads from Apple Health or changes what other apps wrote, and it sends nothing anywhere.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     .appearReveal(1)
@@ -105,7 +105,7 @@ struct AppleHealthView: View {
                 Label("Copying has stopped: this install of Tether can't use Apple Health.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.statusFair)
+                    .foregroundStyle(Palette.statusFair.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 lastLine
                 paragraph("Renew Tether to go on. siboot adds Apple Health's permission again, and Tether copies what was missed, up to 4 weeks back:")
@@ -119,7 +119,7 @@ struct AppleHealthView: View {
             if let stopped = health.setupStopped {
                 Label(stopped, systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
-                    .foregroundStyle(Palette.statusFair)
+                    .foregroundStyle(Palette.statusFair.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             InstallButton(title: health.setupStopped == nil ? install : "Try again",
@@ -181,7 +181,7 @@ struct AppleHealthView: View {
     private var lastLine: some View {
         Label(lastText, systemImage: health.working ? "arrow.triangle.2.circlepath" : "checkmark.circle")
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.quiet)
     }
 
     @ViewBuilder
@@ -189,7 +189,7 @@ struct AppleHealthView: View {
         if let problem = health.problem {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline)
-                .foregroundStyle(Palette.statusFair)
+                .foregroundStyle(Palette.statusFair.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -208,7 +208,7 @@ struct AppleHealthView: View {
 
     private func note(_ text: String) -> some View {
         paragraph(text)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.quiet)
     }
 }
 

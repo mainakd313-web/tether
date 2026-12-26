@@ -12,7 +12,7 @@ enum Palette {
     static let heart = Color(light: 0xDF3F58, dark: 0xF0607A)
     static let sleep = Color(light: 0x6553E0, dark: 0x8B7CF5)
     static let oxygen = Color(light: 0x1683CC, dark: 0x3AA3EC)
-    static let stress = Color(light: 0xD9811A, dark: 0xF0A040)
+    static let stress = Color(light: 0xC87310, dark: 0xF0A040)
     static let calories = Color(light: 0xE0583F, dark: 0xFF7A5C)
     static let active = Color(light: 0x0F93AE, dark: 0x3CCDE6)
 
@@ -38,7 +38,7 @@ enum Palette {
     /// card, nowhere else: green when things look good (Tether's own green), amber for fair, red for low.
     static let statusGood = steps
     static let statusGoodGlow = stepsGlow
-    static let statusFair = Color(light: 0xC98A00, dark: 0xF5B83D)
+    static let statusFair = Color(light: 0xB67C00, dark: 0xF5B83D)
     static let statusFairGlow = Color(light: 0xF0C045, dark: 0xFFD47A)
     static let statusLow = Color(light: 0xD8433B, dark: 0xFF6259)
     static let statusLowGlow = Color(light: 0xF2837C, dark: 0xFF9690)
@@ -52,9 +52,35 @@ enum Palette {
     static let surfaceRaised = Color(uiColor: .tertiarySystemFill)
     /// Grid lines and dividers. Translucent, so they take on the glass's colour.
     static let hairline = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
+
+    /// The grey of labels, units, times and notes. The system's own has a contrast of only 3.3 to 1 on the light cards,
+    /// too little for small text; this one has 5 to 1. In the dark it's the system's, which has 6 to 1 there.
+    static let quiet = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.secondaryLabel.resolvedColor(with: traits)
+            : UIColor(hex: 0x3C3C43).withAlphaComponent(traits.accessibilityContrast == .high ? 0.92 : 0.76)
+    })
+}
+
+/// A colour for a small word, as on a chip or in a line about a problem. The colours themselves are too pale for that on
+/// the light cards (2 to 3 to 1), so there two fifths of black go in, which makes it 4.5 to 1 or more.
+struct Ink: ShapeStyle {
+    let color: Color
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        var ink = color.resolve(in: environment)
+        guard environment.colorScheme == .light else { return Color(ink) }
+        ink.red *= 0.6
+        ink.green *= 0.6
+        ink.blue *= 0.6
+        return Color(ink)
+    }
 }
 
 extension Color {
+    /// This colour for a small word.
+    var ink: Ink { Ink(color: self) }
+
     init(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) {
         self.init(UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -275,7 +301,7 @@ struct Metric: View {
                 .monospacedDigit()
                 .foregroundStyle(tint ?? .primary)
                 .contentTransition(.numericText())
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Palette.quiet)
         }
         .accessibilityElement(children: .combine)
     }

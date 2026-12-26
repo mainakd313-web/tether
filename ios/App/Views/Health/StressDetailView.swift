@@ -43,8 +43,8 @@ private struct StressHeader: View {
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
             HealthHero(caption: "Latest", detail: HealthWords.measured(latest)) {
                 layout {
-                    HealthNumber(value: latest.value, tint: stale ? .secondary : Palette.stress)
-                    Chip(text: level.word, tint: stale ? .secondary : level.tint)
+                    HealthNumber(value: latest.value, tint: stale ? Palette.quiet : Palette.stress)
+                    Chip(text: level.word, tint: stale ? Palette.quiet : level.tint)
                 }
             }
         } else {
@@ -74,7 +74,7 @@ private struct StressLevelsCard: View {
             StressLevelRow(level: .high, range: "67 to 100")
             Text("Stress is measured by your band from your heart rate. Measure it on the band any time.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -97,7 +97,7 @@ private struct StressLevelRow: View {
             Text(range)
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         }
         .accessibilityElement(children: .combine)
     }

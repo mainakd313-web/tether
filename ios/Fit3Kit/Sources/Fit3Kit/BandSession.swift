@@ -147,6 +147,15 @@ public final class BandSession {
     /// The face `selectFace` asked for, until the band answers.
     private var pendingFace: WatchFaceCodec.Face?
     private var faceToken = 0
+    /// What the band is told with the time, and what makes its clock differ from the iPhone's once it changes.
+    private struct ClockStyle: Equatable {
+        /// Seconds from UTC, summer time included.
+        let offset: Int
+        let localeId: Int
+        let hour24: Bool
+    }
+    /// The one it was told last on this link. Nil before that, and once the iPhone's time was changed.
+    private var clockTold: ClockStyle?
 
     public init(store: HealthStore,
                 clock: @escaping () -> Date = { Date() },
@@ -192,6 +201,7 @@ public final class BandSession {
         iconFormat = 0
         iconSizes = []
         iconsAnnounced.removeAll()
+        clockTold = nil
         faceToken += 1
         if let asked = pendingFace {
             pendingFace = nil
@@ -307,7 +317,7 @@ public final class BandSession {
             send(service: SapService.oobe, message: OobeCodec.deviceStatusRequest)
         case (2, 2):
             setupStage = 3
-            send(service: SapService.oobe, message: initSettings())
+            sendTime()
         case (3, 3):
             setupStage = 4
             send(service: SapService.oobe, message: OobeCodec.userAgreementRequest)
@@ -407,6 +417,8 @@ public final class BandSession {
     private func becomeReady() {
         guard phase != .ready else { return }
         setPhase(.ready)
+        // Summer time may have begun, or the iPhone's time been changed, since the band was told in the setup.
+        syncTimeIfNeeded()
         // A call that rings on the phone rings the band too. Without one, the calls missed while it was away show.
         dropOldMissedCalls()
         if !ringForCall() && !missedCalls.isEmpty {
@@ -449,11 +461,21 @@ public final class BandSession {
         }
     }
 
-    private func initSettings() -> [UInt8] {
+    private var clockStyle: ClockStyle {
         let s = settings()
-        return OobeCodec.initSettingsRequest(date: clock(), timeZone: s.timeZone,
-                                             localeId: BandLanguages.localeId(forLanguageTag: s.languageTag),
-                                             hour24: s.hour24)
+        return ClockStyle(offset: s.timeZone.secondsFromGMT(for: clock()),
+                          localeId: BandLanguages.localeId(forLanguageTag: s.languageTag), hour24: s.hour24)
+    }
+
+    /// Tells the band the iPhone's time, offset, language and clock style.
+    @discardableResult
+    private func sendTime() -> Bool {
+        let style = clockStyle
+        guard send(service: SapService.oobe,
+                   message: OobeCodec.initSettingsRequest(date: clock(), offset: style.offset, localeId: style.localeId,
+                                                          hour24: style.hour24)) else { return false }
+        clockTold = style
+        return true
     }
 
     public func requestBattery() {
@@ -524,11 +546,24 @@ public final class BandSession {
         return send(service: SapService.media, message: message)
     }
 
-    /// Sets the band's clock, time zone and language from the phone.
+    /// Sets the band's clock, time zone and language from the phone. False before the band is ready: then it's done as
+    /// soon as it is, since the setup may have told it the old ones already.
     @discardableResult
     public func syncTime() -> Bool {
-        guard phase == .ready else { return false }
-        return send(service: SapService.oobe, message: initSettings())
+        guard phase == .ready else {
+            clockTold = nil
+            return false
+        }
+        return sendTime()
+    }
+
+    /// Does the same if the iPhone's offset from UTC, language or clock style is another one than the band was told.
+    /// iOS tells an app in the background late that summer time began or the time zone changed, or not at all.
+    @discardableResult
+    public func syncTimeIfNeeded() -> Bool {
+        guard phase == .ready, clockTold != clockStyle else { return false }
+        log("the iPhone's time isn't the one the band was told; setting the band's clock")
+        return sendTime()
     }
 
     /// Shows a notification on the band. Returns its sequence number, or nil when the band isn't ready.

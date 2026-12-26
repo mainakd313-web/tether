@@ -274,11 +274,11 @@ private struct HealthStatusCard: View {
                     } else {
                         Text("No status yet")
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.quiet)
                     }
                     Text(status.headline.unbroken)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -291,7 +291,7 @@ private struct HealthStatusCard: View {
             Text("Health status scores last night's sleep, yesterday's steps and today's resting heart rate. "
                  + "Tether's rules work it out on this iPhone.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -317,12 +317,12 @@ private struct HealthStatusRow: View {
                     Text(item.value?.unbroken ?? "No data")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(item.value == nil ? Color.secondary : Color.primary)
+                        .foregroundStyle(item.value == nil ? Palette.quiet : Color.primary)
                 }
                 ScoreBar(fraction: item.score.map { Double($0) / 100 }, tint: item.part.tint)
                 Text(item.detail.unbroken)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -383,7 +383,7 @@ private struct HealthAskCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(reply.question)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(reply.answer.unbroken)
                         .font(.body)
@@ -412,7 +412,7 @@ private struct HealthAskCard: View {
             }
             Text("Answered on this iPhone by Tether's rules, from your band's numbers.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

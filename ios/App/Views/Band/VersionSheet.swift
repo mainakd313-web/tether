@@ -52,7 +52,7 @@ struct VersionSheet: View {
                         .font(.title3.weight(.semibold))
                     Text(status.text)
                         .font(.subheadline)
-                        .foregroundStyle(status.tint)
+                        .foregroundStyle(status.style)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,7 +64,7 @@ struct VersionSheet: View {
             if let checked = updates.checkedAt {
                 Text("Checked GitHub \(BandFormat.ago(checked)).")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
             if let until = UpdateCheck.signedUntil, let state = UpdateCheck.endState() {
                 expiry(UpdateInstaller.day(until), state)
@@ -78,19 +78,19 @@ struct VersionSheet: View {
         }
     }
 
-    private var status: (text: String, tint: Color) {
+    private var status: (text: String, style: AnyShapeStyle) {
         if let build = updates.available {
-            return ("Build \(build) is ready to install.", Palette.accent)
+            return ("Build \(build) is ready to install.", AnyShapeStyle(Palette.accent.ink))
         }
         if updates.lastCheckFailed && !updates.checking {
             return updates.latest == nil
-                ? ("GitHub couldn't be reached, so Tether can't tell whether a newer build is out. Check the internet connection and try again.", Color.orange)
-                : ("GitHub couldn't be reached just now. At the last check this was the newest build.", Color.orange)
+                ? ("GitHub couldn't be reached, so Tether can't tell whether a newer build is out. Check the internet connection and try again.", AnyShapeStyle(Color.orange.ink))
+                : ("GitHub couldn't be reached just now. At the last check this was the newest build.", AnyShapeStyle(Color.orange.ink))
         }
         if updates.latest != nil {
-            return ("This is the newest build.", Color.secondary)
+            return ("This is the newest build.", AnyShapeStyle(Palette.quiet))
         }
-        return ("Looking for a newer build…", Color.secondary)
+        return ("Looking for a newer build…", AnyShapeStyle(Palette.quiet))
     }
 
     /// The day a free Apple Account's 7 days run out, orange in the last 2.
@@ -112,7 +112,7 @@ struct VersionSheet: View {
             Image(systemName: soon ? "exclamationmark.triangle.fill" : "calendar")
         }
         .font(.footnote)
-        .foregroundStyle(soon ? Color.orange : Color.secondary)
+        .foregroundStyle(soon ? AnyShapeStyle(Color.orange.ink) : AnyShapeStyle(Palette.quiet))
     }
 
     // MARK: - Installing

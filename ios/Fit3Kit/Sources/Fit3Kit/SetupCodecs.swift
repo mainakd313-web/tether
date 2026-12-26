@@ -11,8 +11,12 @@ public enum OobeCodec {
     /// Message 3: language, roaming, epoch seconds (ASCII), UTC offset, 24h flag.
     /// Also used on its own to sync the time.
     public static func initSettingsRequest(date: Date, timeZone: TimeZone, localeId: Int, hour24: Bool = true) -> [UInt8] {
+        initSettingsRequest(date: date, offset: timeZone.secondsFromGMT(for: date), localeId: localeId, hour24: hour24)
+    }
+
+    /// The same with the offset from UTC in seconds.
+    static func initSettingsRequest(date: Date, offset: Int, localeId: Int, hour24: Bool) -> [UInt8] {
         precondition((0...0xffff).contains(localeId))
-        let offset = timeZone.secondsFromGMT(for: date)
         let absOffset = abs(offset)
         let epoch = Array(String(Int64(date.timeIntervalSince1970.rounded(.down))).utf8)
         var out: [UInt8] = [0x83]                                           // variable request, id 3

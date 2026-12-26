@@ -75,7 +75,7 @@ struct WatchFaceCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle(info))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                     if !others.isEmpty {
                         HStack(spacing: 6) {
@@ -123,7 +123,7 @@ struct WatchFaceScreen: View {
                     .scrollReveal()
                 Text("Only faces already on your band appear here. New faces, other styles and your own photos reach the band only over Bluetooth Classic, which iPhone apps can't use. Face pictures come from Samsung's store.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     .scrollReveal()
@@ -175,14 +175,14 @@ private struct WatchFaceNowCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("On your band now")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                     Text(current?.label ?? "Not read yet")
                         .font(.title2.weight(.bold))
                         .fixedSize(horizontal: false, vertical: true)
                     if let current, styles > 1, current.sampler < styles {
                         Text("Style \(current.sampler + 1) of \(styles)")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.quiet)
                     }
                     if let switching = band.switchingFace {
                         Chip(text: "Switching to \(switching.label)", systemName: "arrow.triangle.2.circlepath",
@@ -223,12 +223,12 @@ private struct WatchFaceGridCard: View {
                 }
                 Text(band.isReady ? "Tap a face to show it on your band." : "Connect your band to switch faces.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(band.isReady ? "Reading the faces on your band…" : "Connect your band to see the faces on it.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let problem = band.faceProblem {
@@ -326,7 +326,7 @@ private struct BandSettingSwitch: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(detail)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -349,7 +349,7 @@ private struct BandScreenCard: View {
             if settings == nil {
                 Text(band.isReady ? "Reading your band's settings…" : "Connect your band to change its screen.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             BandSettingSwitch(title: "Always On Display",
@@ -385,7 +385,7 @@ private struct BandScreenCard: View {
                 Text("Brightness")
                 Spacer()
                 Text(level == nil ? "Not read yet" : "\(Int(brightness.rounded())) of 10")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .monospacedDigit()
             }
             // A drag writes once, when it ends; VoiceOver's steps write each level.
@@ -418,7 +418,7 @@ private struct BandScreenCard: View {
                 Text("Screen timeout")
                 Text("How long the screen stays on after you look.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -439,7 +439,7 @@ private struct BandScreenCard: View {
                 .disabled(!band.isReady)
             } else {
                 Text("Not read yet")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
         }
     }

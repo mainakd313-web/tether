@@ -126,7 +126,7 @@ struct ProfileAvatar: View {
                     } else {
                         Text(profile.initials)
                             .font(.system(size: side * 0.36, weight: .bold, design: .rounded))
-                            .foregroundStyle(Palette.accent)
+                            .foregroundStyle(Palette.accent.ink)
                     }
                 }
             }
@@ -174,7 +174,7 @@ struct HealthSectionHeader: View {
             if let detail {
                 Text(detail)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

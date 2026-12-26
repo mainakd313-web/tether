@@ -13,7 +13,7 @@ extension View {
         return chartXAxis {
             AxisMarks(values: .stride(by: unit, count: count)) { _ in
                 AxisGridLine().foregroundStyle(Palette.hairline)
-                AxisValueLabel(format: format).font(.caption)
+                AxisValueLabel(format: format).font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .chartTextSize()
@@ -25,7 +25,7 @@ extension View {
         chartXAxis {
             AxisMarks(values: .stride(by: .day, count: days)) { _ in
                 AxisGridLine().foregroundStyle(Palette.hairline)
-                AxisValueLabel(format: format, centered: days == 1).font(.caption)
+                AxisValueLabel(format: format, centered: days == 1).font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .chartTextSize()
@@ -36,7 +36,7 @@ extension View {
         chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisGridLine().foregroundStyle(Palette.hairline)
-                AxisValueLabel().font(.caption)
+                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .chartTextSize()

@@ -21,8 +21,11 @@ field, white light split into its spectrum behind the glass (see Glass below):
 - Health status levels have their own colours, used only on the ring round the profile picture, its level
   and the Worth a look card: `statusGood` (the accent green) for great and good, `statusFair` amber,
   `statusLow` red, each with a `…Glow` partner.
-- Small text is `.primary` or `.secondary`, never a data colour. Data colours are for numbers of 20 pt and
-  up, icons, rings and charts.
+- Small text is `.primary` or `Palette.quiet`, never a data colour. Data colours are for numbers of 20 pt and
+  up, icons, rings and charts. `Palette.quiet` is the grey for labels, units, times and notes: SwiftUI's `.secondary`
+  has a contrast of only 3.3 to 1 on the light cards, and small text needs 4.5.
+- A small word that has to be in a colour, as on a chip or in a line about a problem, takes that colour's `.ink`: in
+  light it has black in it, so it reaches 4.5 to 1. Numbers in a data colour reach 3 to 1.
 
 ## Type
 

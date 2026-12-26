@@ -28,7 +28,7 @@ struct BackupView: View {
                     .appearReveal(1)
                 Text("Backups go only to the folder you choose. Tether doesn't upload them anywhere.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     .appearReveal(2)
@@ -142,19 +142,19 @@ struct BackupView: View {
                 ProgressView()
                 Text("Working…")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
         } else if let problem = backups.problem {
             problemLabel(problem)
         } else if let last = backups.lastBackup {
             Label("The last backup was \(BackupManager.when(last)).", systemImage: "checkmark.circle.fill")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("No backup yet. Tether makes the first one once your band's data is here.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -173,7 +173,7 @@ struct BackupView: View {
     private func problemLabel(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle.fill")
             .font(.subheadline)
-            .foregroundStyle(Palette.statusFair)
+            .foregroundStyle(Palette.statusFair.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -188,7 +188,7 @@ struct BackupView: View {
             if let earlier = backups.earlier.first, let folder = backups.folderName {
                 Label("The folder \(folder) has a backup made \(BackupManager.when(earlier)), with data this iPhone doesn't have. To add it, choose the file with that day and \"earlier\" in its name.", systemImage: "info.circle.fill")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if reading {
@@ -196,7 +196,7 @@ struct BackupView: View {
                     ProgressView()
                     Text("Checking the backup…")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                 }
             }
             Button {

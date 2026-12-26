@@ -25,12 +25,12 @@ struct ProfileHistoryCard: View {
                 Text("Each day is scored the way the ring scores today: that night's sleep, the steps of the day "
                      + "before and that day's resting heart rate.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Each day's health status shows here once your band has synced a night's sleep or a day of steps.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -103,7 +103,7 @@ private struct StatusHistoryChart: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: [0, 40, 60, 80, 100]) { _ in
                 AxisGridLine().foregroundStyle(Palette.hairline)
-                AxisValueLabel().font(.caption)
+                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .healthDayAxis(every: 7, format: Date.FormatStyle.dateTime.day().month(.abbreviated))

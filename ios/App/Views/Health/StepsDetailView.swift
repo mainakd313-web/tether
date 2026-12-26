@@ -62,7 +62,7 @@ struct StepsDetailView: View {
             let steps = day.activity.steps
             if waiting(snapshot, day: day) {
                 return StepsHero(caption: "Steps", value: 0, unit: goal > 0 ? "of \(Format.number(goal))" : "steps",
-                                 detail: "Not synced today", tint: .secondary)
+                                 detail: "Not synced today", tint: Palette.quiet)
             }
             guard goal > 0 else { return StepsHero(caption: "Steps", value: steps, unit: "steps", detail: nil) }
             var detail: String?
@@ -284,7 +284,7 @@ private struct StepsDaysCard: View {
             if goal > 0 {
                 Text("The dashed line is your goal of \(Format.number(goal)) steps a day.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -326,7 +326,7 @@ private struct StepsDaysChart: View {
             if goal > 0 {
                 RuleMark(y: .value("Goal", goal))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
         }
         .chartXSelection(value: $selected)

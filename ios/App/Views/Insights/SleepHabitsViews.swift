@@ -68,7 +68,7 @@ struct SleepHabitsCard: View {
                 } else {
                     Text(habits.learning)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let balance = habits.balance {
@@ -80,7 +80,7 @@ struct SleepHabitsCard: View {
             if let naps = HabitWords.naps(habits) {
                 Text(naps)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -110,7 +110,7 @@ private struct HabitRow: View {
                 if let detail {
                     Text(detail)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -215,7 +215,7 @@ private struct HabitScheduleCard: View {
             .padding(.top, 4)
             Text(note)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -275,19 +275,19 @@ private struct HabitScheduleChart: View {
             if let bedtime {
                 RuleMark(x: .value("Usual bedtime", bedtime))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
             if let wake {
                 RuleMark(x: .value("Usual wake-up", wake))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Palette.quiet)
             }
         }
         .chartXScale(domain: bounds)
         .healthHourAxis(every: 3)
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
-                AxisValueLabel().font(.caption)
+                AxisValueLabel().font(.caption).foregroundStyle(Palette.quiet)
             }
         }
         .frame(height: CGFloat(nights.count) * min(row, 27) + 36)
@@ -305,7 +305,7 @@ private struct HabitLine: View {
             NameAndValue {
                 Text(label)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
             } value: {
                 Text(value)
                     .font(.subheadline.weight(.semibold))
@@ -313,7 +313,7 @@ private struct HabitLine: View {
             }
             Text(detail)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -335,7 +335,7 @@ private struct HabitShortNightsCard: View {
             Text("A short night is more than an hour under your goal of \(Format.minutes(habits.goal)). Averages from "
                  + "your band's numbers, not a medical finding.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -24,13 +24,13 @@ struct BandHeroCard: View {
             if link != .ready {
                 Text(band.statusText)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if link == .noBand && band.found.isEmpty && band.statusText != BandManager.noneFound {
                 Text("Wake the band's screen and keep it next to your iPhone, then search.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if band.hasBand, let battery = band.battery {
@@ -40,7 +40,7 @@ struct BandHeroCard: View {
                 // Smaller rather than broken between two letters at the largest text sizes.
                 Text("Software \(firmware)")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
             }
@@ -89,12 +89,12 @@ struct BandBatteryRow: View {
                 ValueText(value: "\(percent)", unit: "%", font: .rowNumber, tint: percent <= 20 ? colors.tint : nil)
                 Text(reading.charging ? "Battery, charging" : "Battery")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                 if let updated {
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
                         Text("Updated \(BandFormat.ago(updated))")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.quiet)
                     }
                 }
             }
@@ -249,7 +249,7 @@ struct BandActionsRow: View {
             TimelineView(.periodic(from: .now, by: 30)) { _ in
                 Text(syncLine)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 4)

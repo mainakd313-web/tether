@@ -68,8 +68,8 @@ private struct HeartHeader: View {
             let stale = HealthWords.isStale(latest.at)
             HealthHero(caption: "Latest", detail: HealthWords.measured(latest)) {
                 HStack(alignment: .center, spacing: 12) {
-                    LiveHeart(bpm: stale ? nil : latest.value, size: 34, tint: stale ? .secondary : Palette.heart)
-                    HealthNumber(value: latest.value, unit: "bpm", tint: stale ? .secondary : Palette.heart)
+                    LiveHeart(bpm: stale ? nil : latest.value, size: 34, tint: stale ? Palette.quiet : Palette.heart)
+                    HealthNumber(value: latest.value, unit: "bpm", tint: stale ? Palette.quiet : Palette.heart)
                 }
             }
         } else {

@@ -153,7 +153,7 @@ struct ShortcutGuideHeader: View {
             CardTitle(title: guide.name, systemName: guide.systemName, tint: Palette.accent)
             Text(guide.purpose)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 onToggle()

@@ -82,7 +82,7 @@ struct VitalNote: View {
         TimelineView(.everyMinute) { context in
             Text(text(now: context.date))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -99,7 +99,7 @@ struct VitalNoValue: View {
     var body: some View {
         Text(text)
             .font(.headline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.quiet)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -113,8 +113,8 @@ struct HeartVitalCard: View {
             if let latest {
                 let stale = HealthWords.isStale(latest.at)
                 HStack(alignment: .center, spacing: 8) {
-                    LiveHeart(bpm: stale ? nil : latest.value, size: 22, tint: stale ? .secondary : Palette.heart)
-                    ValueText(value: "\(latest.value)", unit: "bpm", tint: stale ? Color.secondary : Palette.heart)
+                    LiveHeart(bpm: stale ? nil : latest.value, size: 22, tint: stale ? Palette.quiet : Palette.heart)
+                    ValueText(value: "\(latest.value)", unit: "bpm", tint: stale ? Palette.quiet : Palette.heart)
                 }
                 if let today, today.points.count > 1 {
                     HeartSparkline(day: today)
@@ -165,20 +165,20 @@ struct SleepVitalCard: View {
         VitalCardFrame(title: "Sleep", systemName: "bed.double.fill", tint: Palette.sleep) {
             if let night {
                 let stale = HealthWords.isStale(night.ended)
-                SleepDurationText(minutes: night.asleepMinutes, tint: stale ? .secondary : Palette.sleep)
+                SleepDurationText(minutes: night.asleepMinutes, tint: stale ? Palette.quiet : Palette.sleep)
                 if !night.stages.isEmpty {
                     SleepStageBar(stages: night.stages, estimated: night.estimated)
                         .grayscale(stale ? 1 : 0)
                 }
                 Text(HealthWords.span(night.start, night.end))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.quiet)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 ForEach(night.naps) { nap in
                     Text(HealthWords.nap(nap))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -187,7 +187,7 @@ struct SleepVitalCard: View {
         } note: {
             Text(note)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -249,11 +249,11 @@ struct SleepDurationText: View {
         if hero {
             Text(text)
                 .font(.system(.title3, design: .rounded, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         } else {
             Text(text)
                 .font(.unit)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
         }
     }
 }
@@ -296,8 +296,8 @@ struct OxygenVitalCard: View {
             if let latest {
                 let level = OxygenLevel(percent: latest.value)
                 let stale = HealthWords.isStale(latest.at)
-                ValueText(value: "\(latest.value)", unit: "%", tint: stale ? Color.secondary : Palette.oxygen)
-                Chip(text: level.word, tint: stale ? .secondary : level.tint)
+                ValueText(value: "\(latest.value)", unit: "%", tint: stale ? Palette.quiet : Palette.oxygen)
+                Chip(text: level.word, tint: stale ? Palette.quiet : level.tint)
             } else {
                 VitalNoValue()
             }
@@ -315,8 +315,8 @@ struct StressVitalCard: View {
             if let latest {
                 let level = StressLevel(value: latest.value)
                 let stale = HealthWords.isStale(latest.at)
-                ValueText(value: "\(latest.value)", unit: nil, tint: stale ? Color.secondary : Palette.stress)
-                Chip(text: level.word, tint: stale ? .secondary : level.tint)
+                ValueText(value: "\(latest.value)", unit: nil, tint: stale ? Palette.quiet : Palette.stress)
+                Chip(text: level.word, tint: stale ? Palette.quiet : level.tint)
             } else {
                 VitalNoValue()
             }

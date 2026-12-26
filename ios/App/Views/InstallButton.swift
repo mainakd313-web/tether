@@ -28,7 +28,7 @@ struct InstallButton: View {
                 if notOpened {
                     Text("a-Shell mini didn't open. Get it from the App Store, then tap the button again.")
                         .font(.footnote)
-                        .foregroundStyle(Palette.statusFair)
+                        .foregroundStyle(Palette.statusFair.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.opacity)
                 }
@@ -43,7 +43,7 @@ struct InstallButton: View {
                 .font(.subheadline.weight(.semibold))
             Text("Go back to a-Shell mini and stay there until Tether opens by itself. If nothing moves there, swipe a-Shell mini away in the app switcher, then tap Start again.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -104,7 +104,7 @@ struct NumberedStep: View {
         layout {
             Text("\(number)")
                 .font(.footnote.weight(.bold).monospacedDigit())
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(Palette.accent.ink)
                 .frame(width: circle, height: circle)
                 .background(Palette.accent.opacity(0.16), in: Circle())
             Text(text)
