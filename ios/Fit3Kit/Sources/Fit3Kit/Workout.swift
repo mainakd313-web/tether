@@ -58,6 +58,13 @@ public struct Workout: Codable, Equatable, Identifiable, Sendable {
         self.complete = complete
     }
 
+    /// Lets go of the samples: no curve, no zones and no split times then. The numbers stay.
+    mutating func dropSamples() {
+        at = []
+        heart = []
+        metres = []
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, kind, start, end, activeMs, distance, steps, maxSpeed, meanSpeed, maxCadence, meanCadence
         case maxHeart, minHeart, at, heart, metres, complete

@@ -110,11 +110,11 @@ final class Logbook: ObservableObject {
     }
 
     /// Earlier builds wrote the start of every health message into the file, readings included, and the band's
-    /// serial number. Takes them out, once. A file that can't be read yet, before the first unlock after a restart,
-    /// waits for the next launch.
+    /// serial number. Takes them out, once for each install: one of those builds may have been put on in between. A file
+    /// that can't be read yet, before the first unlock after a restart, waits for the next launch.
     private func removeReadings() {
-        let key = "log.withoutReadings"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let key = "log.withoutReadings", install = Bundle.main.bundlePath
+        guard UserDefaults.standard.string(forKey: key) != install else { return }
         if FileManager.default.fileExists(atPath: fileURL.path) {
             guard let data = try? Data(contentsOf: fileURL) else { return }
             let clean = BandSession.withoutReadings(String(decoding: data, as: UTF8.self))
@@ -126,7 +126,7 @@ final class Logbook: ObservableObject {
             }
             protectFile()
         }
-        UserDefaults.standard.set(true, forKey: key)
+        UserDefaults.standard.set(install, forKey: key)
     }
 
     /// Out of backups, and locked until the first unlock after a restart. A rewritten file needs it again.
